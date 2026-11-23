@@ -1,4 +1,4 @@
-package dev.shrinejar.roomscanner_accountservice;
+package shrinejar.roomscanner_accountservice;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;

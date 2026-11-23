@@ -8,7 +8,7 @@
 		<version>4.2.0</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
-	<groupId>dev.shrinejar</groupId>
+	<groupId>shrinejar</groupId>
 	<artifactId>roomscanner_accountservice</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>roomscanner_accountservice</name>
@@ -32,16 +32,8 @@
 	<dependencies>
 
 		<dependency>
-			<groupId>org.postgresql</groupId>
-			<artifactId>postgresql</artifactId>
-			<version>42.7.7</version>
-		</dependency>
-
-
-		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-web</artifactId>
-			<version>3.5.3</version>
+			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 
 		<dependency>
