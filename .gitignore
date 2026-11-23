@@ -1,4 +1,0 @@
-# Ignore all MacOS directory management file
-.DS_Store
-# Ignore vscode config
-.vscode/
