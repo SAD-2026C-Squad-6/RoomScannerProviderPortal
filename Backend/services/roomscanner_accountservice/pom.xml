@@ -9,9 +9,9 @@
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>dev.shrinejar</groupId>
-	<artifactId>roomscanner</artifactId>
+	<artifactId>roomscanner_accountservice</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name>roomscanner</name>
+	<name>roomscanner_accountservice</name>
 	<description/>
 	<url/>
 	<licenses>

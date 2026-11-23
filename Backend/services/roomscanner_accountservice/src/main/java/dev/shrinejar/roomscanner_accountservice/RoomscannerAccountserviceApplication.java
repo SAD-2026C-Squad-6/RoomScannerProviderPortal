@@ -1,13 +1,13 @@
-package dev.shrinejar.roomscanner;
+package dev.shrinejar.roomscanner_accountservice;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-public class RoomscannerApplication {
+public class RoomscannerAccountserviceApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(RoomscannerApplication.class, args);
+		SpringApplication.run(RoomscannerAccountserviceApplication.class, args);
 	}
 
 }

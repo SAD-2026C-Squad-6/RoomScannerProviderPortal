@@ -1,10 +1,10 @@
-package dev.shrinejar.roomscanner;
+package dev.shrinejar.roomscanner_accountservice;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
-class RoomscannerApplicationTests {
+class RoomscannerAccountserviceApplicationTests {
 
 	@Test
 	void contextLoads() {
