@@ -8,6 +8,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -17,6 +20,7 @@ import com.zaxxer.hikari.HikariDataSource;
  * only changes this class and the repositories, not the services or controllers.
  */
 @Configuration
+@EnableTransactionManagement
 @EnableConfigurationProperties(DatabaseProperties.class)
 class DatabaseConfigs {
 
@@ -43,5 +47,11 @@ class DatabaseConfigs {
     @Bean
     JdbcClient catalogueDBClient(@Qualifier("catalogueDBDataSource") DataSource dataSource) {
         return JdbcClient.create(dataSource);
+    }
+
+    // Lets @Transactional service methods write a change and its outbox event together
+    @Bean
+    PlatformTransactionManager transactionManager(@Qualifier("catalogueDBDataSource") DataSource dataSource) {
+        return new JdbcTransactionManager(dataSource);
     }
 }

@@ -57,6 +57,15 @@ class BranchRepository {
         return rows == 1;
     }
 
+    boolean existsByIdAndProvider(UUID branchId, UUID providerId) {
+        return catalogueDBClient
+            .sql("SELECT EXISTS (SELECT 1 FROM branch WHERE branch_id = :branchId AND provider_id = :providerId)")
+            .param("branchId", branchId)
+            .param("providerId", providerId)
+            .query(Boolean.class)
+            .single();
+    }
+
     List<BranchView> findAllByProvider(UUID providerId) {
         return catalogueDBClient
             .sql(SELECT_VIEW + " WHERE b.provider_id = :providerId ORDER BY b.created_at")

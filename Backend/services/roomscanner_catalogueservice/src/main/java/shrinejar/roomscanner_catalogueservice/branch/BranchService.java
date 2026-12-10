@@ -16,7 +16,7 @@ import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
 import shrinejar.roomscanner_catalogueservice.shared.helper.Report;
 
 @Service
-class BranchService implements BranchInternalApi {
+class BranchService implements BranchInternalApi, BranchExternalApi {
 
     static final int NAME_MAX = 255;
     static final int ADDRESS_MAX = 500;
@@ -70,6 +70,11 @@ class BranchService implements BranchInternalApi {
         }
 
         return getBranch(providerId, branchId);
+    }
+
+    @Override
+    public boolean isOwnedBy(UUID branchId, UUID providerId) {
+        return branchRepository.existsByIdAndProvider(branchId, providerId);
     }
 
     private static BranchForm normalize(BranchForm form) {
