@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomPackageForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResultStatus;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
@@ -86,6 +87,25 @@ class RoomController {
         @PathVariable String amenityCode) {
 
         return toResponse(roomInternalApi.removeAmenity(providerId, roomId, amenityCode), "Room not found.");
+    }
+
+    // CAT-8: which Premium discount package applies to the room
+    @PutMapping("/rooms/{roomId}/discount-package")
+    ResponseEntity<?> assignPackage(
+        @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
+        @PathVariable UUID roomId,
+        @RequestBody RoomPackageForm form) {
+
+        UUID packageId = form == null ? null : form.packageId();
+        return toResponse(roomInternalApi.assignPackage(providerId, roomId, packageId), "Room not found.");
+    }
+
+    @DeleteMapping("/rooms/{roomId}/discount-package")
+    ResponseEntity<?> removePackage(
+        @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
+        @PathVariable UUID roomId) {
+
+        return toResponse(roomInternalApi.removePackage(providerId, roomId), "Room not found.");
     }
 
     private ResponseEntity<?> toResponse(RoomResult result, String notFoundDetail) {

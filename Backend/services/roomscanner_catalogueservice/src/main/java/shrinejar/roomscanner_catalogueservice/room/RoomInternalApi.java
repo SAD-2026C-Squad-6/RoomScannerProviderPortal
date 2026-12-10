@@ -23,4 +23,9 @@ interface RoomInternalApi {
     RoomResult addAmenity(UUID providerId, UUID roomId, String amenityCode);
 
     RoomResult removeAmenity(UUID providerId, UUID roomId, String amenityCode);
+
+    /** CAT-8: apply one of the provider's active discount packages to the room (replaces any current one). */
+    RoomResult assignPackage(UUID providerId, UUID roomId, UUID packageId);
+
+    RoomResult removePackage(UUID providerId, UUID roomId);
 }

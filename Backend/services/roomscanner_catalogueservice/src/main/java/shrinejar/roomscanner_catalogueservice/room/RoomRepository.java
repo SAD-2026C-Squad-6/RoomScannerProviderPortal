@@ -1,5 +1,6 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -82,6 +83,23 @@ class RoomRepository {
             .sql("UPDATE room_listing SET updated_at = now() WHERE room_id = :roomId")
             .param("roomId", roomId)
             .update();
+    }
+
+    // Sets or clears (null) the room's discount package
+    void setPackage(UUID roomId, UUID packageId) {
+        catalogueDBClient
+            .sql("UPDATE room_listing SET package_id = :packageId, updated_at = now() WHERE room_id = :roomId")
+            .param("roomId", roomId)
+            .param("packageId", packageId, Types.OTHER)
+            .update();
+    }
+
+    List<UUID> findIdsByPackage(UUID packageId) {
+        return catalogueDBClient
+            .sql("SELECT room_id FROM room_listing WHERE package_id = :packageId")
+            .param("packageId", packageId)
+            .query(UUID.class)
+            .list();
     }
 
     Optional<RoomModel> findById(UUID roomId) {

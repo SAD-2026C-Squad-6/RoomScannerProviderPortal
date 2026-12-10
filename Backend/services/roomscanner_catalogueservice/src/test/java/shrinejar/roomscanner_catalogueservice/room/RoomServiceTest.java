@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import shrinejar.roomscanner_catalogueservice.branch.BranchExternalApi;
+import shrinejar.roomscanner_catalogueservice.discount.DiscountExternalApi;
+import shrinejar.roomscanner_catalogueservice.shared.dto.DiscountPackageSummary;
 import shrinejar.roomscanner_catalogueservice.image.ImageExternalApi;
 import shrinejar.roomscanner_catalogueservice.outbox.OutboxExternalApi;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
@@ -39,6 +41,7 @@ class RoomServiceTest {
     private RoomRepository roomRepository;
     private BranchExternalApi branchExternalApi;
     private OutboxExternalApi outboxExternalApi;
+    private DiscountExternalApi discountExternalApi;
     private RoomService roomService;
 
     @BeforeEach
@@ -46,9 +49,12 @@ class RoomServiceTest {
         roomRepository = mock(RoomRepository.class);
         branchExternalApi = mock(BranchExternalApi.class);
         outboxExternalApi = mock(OutboxExternalApi.class);
+        discountExternalApi = mock(DiscountExternalApi.class);
         ImageExternalApi imageExternalApi = mock(ImageExternalApi.class);
         when(imageExternalApi.summariesFor(anyCollection())).thenReturn(Map.of());
-        roomService = new RoomService(roomRepository, branchExternalApi, outboxExternalApi, imageExternalApi);
+        // A real recorder over mocks, so the tests still see the outbox events it writes
+        RoomEventRecorder recorder = new RoomEventRecorder(outboxExternalApi, discountExternalApi);
+        roomService = new RoomService(roomRepository, branchExternalApi, imageExternalApi, discountExternalApi, recorder);
 
         when(branchExternalApi.isOwnedBy(BRANCH, PROVIDER)).thenReturn(true);
         when(branchExternalApi.isOwnedBy(BRANCH, OTHER_PROVIDER)).thenReturn(false);
@@ -162,5 +168,69 @@ class RoomServiceTest {
         assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
         verify(roomRepository).addAmenity(roomId, "PETS_ALLOWED");
         verify(outboxExternalApi).record(eq(Topics.ROOM_CHANGED), eq(roomId.toString()), any());
+    }
+
+    // ---------- Discount packages (CAT-8) ----------
+
+    private static DiscountPackageSummary discount(UUID packageId, UUID owner, String type, String currency, String status) {
+        return new DiscountPackageSummary(packageId, owner, "Premium", type,
+            "PERCENT".equals(type) ? new java.math.BigDecimal("15") : new java.math.BigDecimal("100000"),
+            currency, 1, status);
+    }
+
+    @Test
+    void assignsActiveOwnPackageAndPutsItsTermsInTheEvent() {
+        UUID roomId = UUID.randomUUID();
+        UUID packageId = UUID.randomUUID();
+        RoomModel withPackage = new RoomModel(roomId, BRANCH, packageId, "Deluxe Double", "DOUBLE_BED", 1_500_000L,
+            "VND", 2, 5, "ACTIVE", OffsetDateTime.now());
+        when(roomRepository.findById(roomId)).thenReturn(Optional.of(storedRoom(roomId)), Optional.of(withPackage));
+        when(roomRepository.findAmenities(anyCollection())).thenReturn(Map.of());
+        when(discountExternalApi.findPackage(packageId)).thenReturn(Optional.of(discount(packageId, PROVIDER, "PERCENT", null, "ACTIVE")));
+
+        RoomResult result = roomService.assignPackage(PROVIDER, roomId, packageId);
+
+        assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
+        verify(roomRepository).setPackage(roomId, packageId);
+        ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
+        verify(outboxExternalApi).record(eq(Topics.ROOM_CHANGED), eq(roomId.toString()), event.capture());
+        RoomChangedEvent changed = (RoomChangedEvent) event.getValue();
+        assertThat(changed.packageId()).isEqualTo(packageId);
+        assertThat(changed.packageType()).isEqualTo("PERCENT");
+        assertThat(changed.packageValue()).isEqualByComparingTo("15");
+        assertThat(changed.packageVersion()).isEqualTo(1);
+    }
+
+    @Test
+    void refusesCancelledForeignOrWrongCurrencyPackages() {
+        UUID roomId = UUID.randomUUID();
+        roomIsStoredAs(storedRoom(roomId), List.of());   // priced in VND
+        UUID cancelled = UUID.randomUUID();
+        UUID foreign = UUID.randomUUID();
+        UUID audFixed = UUID.randomUUID();
+        when(discountExternalApi.findPackage(cancelled)).thenReturn(Optional.of(discount(cancelled, PROVIDER, "PERCENT", null, "CANCELLED")));
+        when(discountExternalApi.findPackage(foreign)).thenReturn(Optional.of(discount(foreign, OTHER_PROVIDER, "PERCENT", null, "ACTIVE")));
+        when(discountExternalApi.findPackage(audFixed)).thenReturn(Optional.of(discount(audFixed, PROVIDER, "FIXED", "AUD", "ACTIVE")));
+
+        assertThat(roomService.assignPackage(PROVIDER, roomId, cancelled).errors().get("packageId").code()).isEqualTo("PACKAGE_CANCELLED");
+        assertThat(roomService.assignPackage(PROVIDER, roomId, foreign).errors().get("packageId").code()).isEqualTo("NOT_FOUND");
+        assertThat(roomService.assignPackage(PROVIDER, roomId, audFixed).errors().get("packageId").code()).isEqualTo("CURRENCY_MISMATCH");
+        assertThat(roomService.assignPackage(PROVIDER, roomId, null).errors().get("packageId").code()).isEqualTo("REQUIRED");
+        verify(roomRepository, never()).setPackage(any(), any());
+    }
+
+    @Test
+    void cannotChangeCurrencyAwayFromAFixedPackage() {
+        UUID roomId = UUID.randomUUID();
+        UUID packageId = UUID.randomUUID();
+        roomIsStoredAs(new RoomModel(roomId, BRANCH, packageId, "Deluxe", "DOUBLE_BED", 1_500_000L, "VND", 2, 5,
+            "ACTIVE", OffsetDateTime.now()), List.of());
+        when(discountExternalApi.findPackage(packageId)).thenReturn(Optional.of(discount(packageId, PROVIDER, "FIXED", "VND", "ACTIVE")));
+
+        RoomForm toAud = new RoomForm("Deluxe", "DOUBLE_BED", 9_000L, "AUD", 2, 5, null, null);
+        RoomResult result = roomService.updateRoom(PROVIDER, roomId, toAud);
+
+        assertThat(result.errors().get("currency").code()).isEqualTo("CURRENCY_MISMATCH");
+        verify(roomRepository, never()).update(any());
     }
 }

@@ -16,23 +16,23 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import shrinejar.roomscanner_catalogueservice.branch.BranchExternalApi;
+import shrinejar.roomscanner_catalogueservice.discount.DiscountExternalApi;
 import shrinejar.roomscanner_catalogueservice.image.ImageExternalApi;
-import shrinejar.roomscanner_catalogueservice.outbox.OutboxExternalApi;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 import shrinejar.roomscanner_catalogueservice.shared.dto.Amenity;
+import shrinejar.roomscanner_catalogueservice.shared.dto.DiscountPackageSummary;
 import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
 import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
 import shrinejar.roomscanner_catalogueservice.shared.dto.RoomType;
-import shrinejar.roomscanner_catalogueservice.shared.event.RoomChangedEvent;
-import shrinejar.roomscanner_catalogueservice.shared.event.Topics;
 import shrinejar.roomscanner_catalogueservice.shared.helper.Report;
 
 /**
- * CAT-3 create room, CAT-4 update room, CAT-6 edit amenities (PP-ROOM-S02, S03, S06, M01).
+ * CAT-3 create room, CAT-4 update room, CAT-6 edit amenities (PP-ROOM-S02, S03, S06, M01),
+ * and the room side of CAT-8: assigning a Premium discount package to a room (PP-DISCOUNT-S01).
  * Every change records a listing.room-changed event in the same transaction, for Booking's Room Copy.
  */
 @Service
@@ -50,18 +50,21 @@ class RoomService implements RoomInternalApi {
 
     private final RoomRepository roomRepository;
     private final BranchExternalApi branchExternalApi;
-    private final OutboxExternalApi outboxExternalApi;
     private final ImageExternalApi imageExternalApi;
+    private final DiscountExternalApi discountExternalApi;
+    private final RoomEventRecorder roomEventRecorder;
 
     RoomService(
         RoomRepository roomRepository,
         BranchExternalApi branchExternalApi,
-        OutboxExternalApi outboxExternalApi,
-        ImageExternalApi imageExternalApi) {
+        ImageExternalApi imageExternalApi,
+        DiscountExternalApi discountExternalApi,
+        RoomEventRecorder roomEventRecorder) {
         this.roomRepository = roomRepository;
         this.branchExternalApi = branchExternalApi;
-        this.outboxExternalApi = outboxExternalApi;
         this.imageExternalApi = imageExternalApi;
+        this.discountExternalApi = discountExternalApi;
+        this.roomEventRecorder = roomEventRecorder;
     }
 
     @Override
@@ -125,6 +128,15 @@ class RoomService implements RoomInternalApi {
         }
 
         RoomModel existing = current.get();
+
+        // A fixed-amount discount only makes sense in the room's own currency
+        Optional<String> packageCurrency = fixedPackageCurrency(existing.packageId());
+        if (packageCurrency.isPresent() && !packageCurrency.get().equals(clean.currency())) {
+            Report.error(errors, "currency", "CURRENCY_MISMATCH",
+                "The room's fixed discount package is in " + packageCurrency.get() + "; remove it before changing currency");
+            return RoomResult.invalid(errors);
+        }
+
         roomRepository.update(new RoomModel(
             roomId, existing.branchId(), existing.packageId(), clean.name(), clean.roomType(), clean.nightlyRate(),
             clean.currency(), clean.capacity(), clean.baseQuantity(),
@@ -172,6 +184,51 @@ class RoomService implements RoomInternalApi {
         return RoomResult.success(publishAndView(providerId, roomId));
     }
 
+    @Override
+    @Transactional
+    public RoomResult assignPackage(UUID providerId, UUID roomId, UUID packageId) {
+        Optional<RoomModel> room = findOwnedRoom(providerId, roomId);
+        if (room.isEmpty()) {
+            return RoomResult.notFound();
+        }
+
+        Map<String, FieldError> errors = new LinkedHashMap<>();
+        Optional<DiscountPackageSummary> discount = discountExternalApi.findPackage(packageId)
+            .filter(found -> found.providerId().equals(providerId));   // another provider's package looks missing
+        if (packageId == null) {
+            Report.error(errors, "packageId", "REQUIRED", "A discount package is required");
+        } else if (discount.isEmpty()) {
+            Report.error(errors, "packageId", "NOT_FOUND", "Discount package not found");
+        } else if (!discount.get().isActive()) {
+            Report.error(errors, "packageId", "PACKAGE_CANCELLED", "This discount program has been cancelled");
+        } else if ("FIXED".equals(discount.get().type()) && !discount.get().currency().equals(room.get().currency())) {
+            Report.error(errors, "packageId", "CURRENCY_MISMATCH",
+                "This fixed discount is in " + discount.get().currency() + " but the room is priced in " + room.get().currency());
+        }
+        if (!errors.isEmpty()) {
+            return RoomResult.invalid(errors);
+        }
+
+        roomRepository.setPackage(roomId, packageId);
+        return RoomResult.success(publishAndView(providerId, roomId));
+    }
+
+    @Override
+    @Transactional
+    public RoomResult removePackage(UUID providerId, UUID roomId) {
+        if (findOwnedRoom(providerId, roomId).isEmpty()) {
+            return RoomResult.notFound();
+        }
+        roomRepository.setPackage(roomId, null);
+        return RoomResult.success(publishAndView(providerId, roomId));
+    }
+
+    private Optional<String> fixedPackageCurrency(UUID packageId) {
+        return discountExternalApi.findPackage(packageId)
+            .filter(discount -> "FIXED".equals(discount.type()))
+            .map(DiscountPackageSummary::currency);
+    }
+
     // A room is "found" only when its branch belongs to the provider; another provider's room looks missing
     private Optional<RoomModel> findOwnedRoom(UUID providerId, UUID roomId) {
         return roomRepository.findById(roomId)
@@ -183,12 +240,7 @@ class RoomService implements RoomInternalApi {
         RoomModel saved = roomRepository.findById(roomId)
             .orElseThrow(() -> new IllegalStateException("Room " + roomId + " disappeared inside its own transaction"));
         RoomView view = fullView(saved);
-
-        outboxExternalApi.record(Topics.ROOM_CHANGED, roomId.toString(), new RoomChangedEvent(
-            view.roomId(), providerId, view.branchId(), view.name(), view.roomType(), view.nightlyRate(),
-            view.currency(), view.capacity(), view.baseQuantity(), view.status(), view.amenities(),
-            view.packageId(), view.updatedAt()));
-
+        roomEventRecorder.recordChanged(providerId, saved, view.amenities());
         return view;
     }
 
