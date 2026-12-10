@@ -1,0 +1,44 @@
+# Catalogue and Search Service on its own, for local development.
+# Merge these services into the shared Backend compose file once the Account Service branch reaches dev.
+#   cp .env.example .env   (then set the user and password)
+#   docker compose up --build
+
+x-postgres-healthcheck: &postgres-healthcheck
+  test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+  interval: 5s
+  timeout: 5s
+  retries: 5
+  start_period: 10s
+
+services:
+  catalogue-service:
+    build: .
+    ports:
+      - "8081:8081"
+    environment:
+      CATALOGUE_DB_USER: ${CATALOGUE_DB_USER}
+      CATALOGUE_DB_PASS: ${CATALOGUE_DB_PASS}
+      CATALOGUE_DB_POOL_MAX: ${CATALOGUE_DB_POOL_MAX:-10}
+      CATALOGUE_DB_URL: jdbc:postgresql://catalogue-db:5432/${CATALOGUE_DB_NAME}
+    depends_on:
+      catalogue-db:
+        condition: service_healthy
+    networks:
+      - app-net
+
+  # Catalogue DB (host port 5436 so it does not clash with the account databases on 5432-5435)
+  catalogue-db:
+    image: postgres:16-alpine
+    ports:
+      - "5436:5432"
+    environment:
+      POSTGRES_DB: ${CATALOGUE_DB_NAME}
+      POSTGRES_USER: ${CATALOGUE_DB_USER}
+      POSTGRES_PASSWORD: ${CATALOGUE_DB_PASS}
+    healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    driver: bridge
