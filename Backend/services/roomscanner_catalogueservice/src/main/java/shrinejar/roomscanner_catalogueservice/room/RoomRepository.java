@@ -1,6 +1,7 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
 import java.sql.Types;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -13,6 +14,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 
 @Repository
@@ -83,6 +85,44 @@ class RoomRepository {
             .sql("UPDATE room_listing SET updated_at = now() WHERE room_id = :roomId")
             .param("roomId", roomId)
             .update();
+    }
+
+    /**
+     * PP-ROOM-S04: moves the active listing into archived_room_listing in one statement, so the room is
+     * never in both tables or in neither. room_identity, amenities and images stay, keeping every reference.
+     * Returns the archive time, or empty when the room was not active (already archived or missing).
+     */
+    Optional<OffsetDateTime> archive(UUID roomId) {
+        return catalogueDBClient
+            .sql("""
+                WITH moved AS (
+                    DELETE FROM room_listing WHERE room_id = :roomId
+                    RETURNING room_id, package_id, name, room_type, nightly_rate, currency, capacity, base_quantity
+                )
+                INSERT INTO archived_room_listing (room_id, package_id, name, room_type, nightly_rate, currency,
+                                                   capacity, base_quantity)
+                SELECT room_id, package_id, name, room_type, nightly_rate, currency, capacity, base_quantity
+                FROM moved
+                RETURNING archived_at
+                """)
+            .param("roomId", roomId)
+            .query(OffsetDateTime.class)
+            .optional();
+    }
+
+    List<ArchivedRoomView> findArchivedByBranch(UUID branchId) {
+        return catalogueDBClient
+            .sql("""
+                SELECT a.room_id, ri.branch_id, a.name, a.room_type, a.nightly_rate, a.currency, a.capacity,
+                       a.base_quantity, a.package_id, a.archived_at
+                FROM archived_room_listing a
+                JOIN room_identity ri ON ri.room_id = a.room_id
+                WHERE ri.branch_id = :branchId
+                ORDER BY a.archived_at DESC
+                """)
+            .param("branchId", branchId)
+            .query(ArchivedRoomView.class)
+            .list();
     }
 
     // Sets or clears (null) the room's discount package

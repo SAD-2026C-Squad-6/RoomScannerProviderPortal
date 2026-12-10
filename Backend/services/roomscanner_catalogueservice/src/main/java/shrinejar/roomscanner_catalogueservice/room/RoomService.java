@@ -1,5 +1,6 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import shrinejar.roomscanner_catalogueservice.branch.BranchExternalApi;
 import shrinejar.roomscanner_catalogueservice.discount.DiscountExternalApi;
 import shrinejar.roomscanner_catalogueservice.image.ImageExternalApi;
+import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
@@ -53,18 +55,21 @@ class RoomService implements RoomInternalApi {
     private final ImageExternalApi imageExternalApi;
     private final DiscountExternalApi discountExternalApi;
     private final RoomEventRecorder roomEventRecorder;
+    private final ActiveBookingChecker activeBookingChecker;
 
     RoomService(
         RoomRepository roomRepository,
         BranchExternalApi branchExternalApi,
         ImageExternalApi imageExternalApi,
         DiscountExternalApi discountExternalApi,
-        RoomEventRecorder roomEventRecorder) {
+        RoomEventRecorder roomEventRecorder,
+        ActiveBookingChecker activeBookingChecker) {
         this.roomRepository = roomRepository;
         this.branchExternalApi = branchExternalApi;
         this.imageExternalApi = imageExternalApi;
         this.discountExternalApi = discountExternalApi;
         this.roomEventRecorder = roomEventRecorder;
+        this.activeBookingChecker = activeBookingChecker;
     }
 
     @Override
@@ -221,6 +226,39 @@ class RoomService implements RoomInternalApi {
         }
         roomRepository.setPackage(roomId, null);
         return RoomResult.success(publishAndView(providerId, roomId));
+    }
+
+    @Override
+    @Transactional
+    public RoomResult archiveRoom(UUID providerId, UUID roomId) {
+        Optional<RoomModel> room = findOwnedRoom(providerId, roomId);
+        if (room.isEmpty()) {
+            return RoomResult.notFound();
+        }
+
+        // PP-ROOM-S04: deletion is subject to booking-related restrictions
+        if (activeBookingChecker.hasActiveBookings(roomId)) {
+            Map<String, FieldError> errors = new LinkedHashMap<>();
+            Report.error(errors, "room", "ACTIVE_BOOKINGS", "The room has active bookings and cannot be deleted yet");
+            return RoomResult.conflict(errors);
+        }
+
+        // Empty when a parallel request archived it first
+        Optional<OffsetDateTime> archivedAt = roomRepository.archive(roomId);
+        if (archivedAt.isEmpty()) {
+            return RoomResult.notFound();
+        }
+
+        roomEventRecorder.recordArchived(providerId, roomId, room.get().branchId(), archivedAt.get());
+        return RoomResult.done();
+    }
+
+    @Override
+    public Optional<List<ArchivedRoomView>> listArchivedRooms(UUID providerId, UUID branchId) {
+        if (!branchExternalApi.isOwnedBy(branchId, providerId)) {
+            return Optional.empty();
+        }
+        return Optional.of(roomRepository.findArchivedByBranch(branchId));
     }
 
     private Optional<String> fixedPackageCurrency(UUID packageId) {

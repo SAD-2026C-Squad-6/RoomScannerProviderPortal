@@ -29,6 +29,7 @@ import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResultStatus;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
+import shrinejar.roomscanner_catalogueservice.shared.event.RoomArchivedEvent;
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomChangedEvent;
 import shrinejar.roomscanner_catalogueservice.shared.event.Topics;
 
@@ -42,6 +43,7 @@ class RoomServiceTest {
     private BranchExternalApi branchExternalApi;
     private OutboxExternalApi outboxExternalApi;
     private DiscountExternalApi discountExternalApi;
+    private ActiveBookingChecker activeBookingChecker;
     private RoomService roomService;
 
     @BeforeEach
@@ -54,7 +56,9 @@ class RoomServiceTest {
         when(imageExternalApi.summariesFor(anyCollection())).thenReturn(Map.of());
         // A real recorder over mocks, so the tests still see the outbox events it writes
         RoomEventRecorder recorder = new RoomEventRecorder(outboxExternalApi, discountExternalApi);
-        roomService = new RoomService(roomRepository, branchExternalApi, imageExternalApi, discountExternalApi, recorder);
+        activeBookingChecker = mock(ActiveBookingChecker.class);
+        roomService = new RoomService(roomRepository, branchExternalApi, imageExternalApi, discountExternalApi, recorder,
+            activeBookingChecker);
 
         when(branchExternalApi.isOwnedBy(BRANCH, PROVIDER)).thenReturn(true);
         when(branchExternalApi.isOwnedBy(BRANCH, OTHER_PROVIDER)).thenReturn(false);
@@ -232,5 +236,52 @@ class RoomServiceTest {
 
         assertThat(result.errors().get("currency").code()).isEqualTo("CURRENCY_MISMATCH");
         verify(roomRepository, never()).update(any());
+    }
+
+    // ---------- Archive (CAT-7) ----------
+
+    @Test
+    void archivesRoomAndRecordsRoomArchivedEvent() {
+        UUID roomId = UUID.randomUUID();
+        roomIsStoredAs(storedRoom(roomId), List.of());
+        OffsetDateTime archivedAt = OffsetDateTime.now();
+        when(roomRepository.archive(roomId)).thenReturn(Optional.of(archivedAt));
+
+        RoomResult result = roomService.archiveRoom(PROVIDER, roomId);
+
+        assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
+        ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
+        verify(outboxExternalApi).record(eq(Topics.ROOM_ARCHIVED), eq(roomId.toString()), event.capture());
+        RoomArchivedEvent archived = (RoomArchivedEvent) event.getValue();
+        assertThat(archived.providerId()).isEqualTo(PROVIDER);
+        assertThat(archived.branchId()).isEqualTo(BRANCH);
+        assertThat(archived.archivedAt()).isEqualTo(archivedAt);
+    }
+
+    @Test
+    void refusesToArchiveARoomWithActiveBookings() {
+        UUID roomId = UUID.randomUUID();
+        roomIsStoredAs(storedRoom(roomId), List.of());
+        when(activeBookingChecker.hasActiveBookings(roomId)).thenReturn(true);
+
+        RoomResult result = roomService.archiveRoom(PROVIDER, roomId);
+
+        assertThat(result.status()).isEqualTo(RoomResultStatus.CONFLICT);
+        assertThat(result.errors().get("room").code()).isEqualTo("ACTIVE_BOOKINGS");
+        verify(roomRepository, never()).archive(any());
+        verify(outboxExternalApi, never()).record(anyString(), anyString(), any());
+    }
+
+    @Test
+    void anotherProvidersOrAnAlreadyArchivedRoomIsNotFound() {
+        UUID roomId = UUID.randomUUID();
+        roomIsStoredAs(storedRoom(roomId), List.of());
+        assertThat(roomService.archiveRoom(OTHER_PROVIDER, roomId).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
+        verify(roomRepository, never()).archive(any());
+
+        // Archived by a parallel request between the ownership check and the move
+        when(roomRepository.archive(roomId)).thenReturn(Optional.empty());
+        assertThat(roomService.archiveRoom(PROVIDER, roomId).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
+        verify(outboxExternalApi, never()).record(anyString(), anyString(), any());
     }
 }

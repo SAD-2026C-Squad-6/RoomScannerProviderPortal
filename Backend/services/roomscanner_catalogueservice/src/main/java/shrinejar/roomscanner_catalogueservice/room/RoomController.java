@@ -108,11 +108,35 @@ class RoomController {
         return toResponse(roomInternalApi.removePackage(providerId, roomId), "Room not found.");
     }
 
+    // CAT-7: deleting a room moves it to the archive (PP-ROOM-S04); 204 on success
+    @DeleteMapping("/rooms/{roomId}")
+    ResponseEntity<?> archiveRoom(
+        @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
+        @PathVariable UUID roomId) {
+
+        RoomResult result = roomInternalApi.archiveRoom(providerId, roomId);
+        if (result.status() == RoomResultStatus.SUCCESS) {
+            return ResponseEntity.noContent().build();
+        }
+        return toResponse(result, "Room not found.");
+    }
+
+    @GetMapping("/branches/{branchId}/archived-rooms")
+    ResponseEntity<?> listArchivedRooms(
+        @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
+        @PathVariable UUID branchId) {
+
+        return roomInternalApi.listArchivedRooms(providerId, branchId)
+            .<ResponseEntity<?>>map(ResponseEntity::ok)
+            .orElseGet(() -> Problems.of(HttpStatus.NOT_FOUND, "Branch not found.", null));
+    }
+
     private ResponseEntity<?> toResponse(RoomResult result, String notFoundDetail) {
         return switch (result.status()) {
             case SUCCESS -> ResponseEntity.ok(result.room());
             case INVALID_FORM -> Problems.of(HttpStatus.BAD_REQUEST, "Some fields are invalid.", result.errors());
             case NOT_FOUND -> Problems.of(HttpStatus.NOT_FOUND, notFoundDetail, null);
+            case CONFLICT -> Problems.of(HttpStatus.CONFLICT, "The room cannot be changed in its current state.", result.errors());
         };
     }
 }

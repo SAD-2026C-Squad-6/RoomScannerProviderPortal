@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
@@ -28,4 +29,10 @@ interface RoomInternalApi {
     RoomResult assignPackage(UUID providerId, UUID roomId, UUID packageId);
 
     RoomResult removePackage(UUID providerId, UUID roomId);
+
+    /** CAT-7: delete the room by moving it to the archive (PP-ROOM-S04). Refused while it has active bookings. */
+    RoomResult archiveRoom(UUID providerId, UUID roomId);
+
+    /** Empty when the branch does not exist or belongs to another provider. */
+    Optional<List<ArchivedRoomView>> listArchivedRooms(UUID providerId, UUID branchId);
 }

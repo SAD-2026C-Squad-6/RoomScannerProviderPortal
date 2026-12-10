@@ -1,5 +1,6 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,6 +11,7 @@ import shrinejar.roomscanner_catalogueservice.discount.DiscountExternalApi;
 import shrinejar.roomscanner_catalogueservice.outbox.OutboxExternalApi;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 import shrinejar.roomscanner_catalogueservice.shared.dto.DiscountPackageSummary;
+import shrinejar.roomscanner_catalogueservice.shared.event.RoomArchivedEvent;
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomChangedEvent;
 import shrinejar.roomscanner_catalogueservice.shared.event.Topics;
 
@@ -23,6 +25,11 @@ class RoomEventRecorder {
     RoomEventRecorder(OutboxExternalApi outboxExternalApi, DiscountExternalApi discountExternalApi) {
         this.outboxExternalApi = outboxExternalApi;
         this.discountExternalApi = discountExternalApi;
+    }
+
+    void recordArchived(UUID providerId, UUID roomId, UUID branchId, OffsetDateTime archivedAt) {
+        outboxExternalApi.record(Topics.ROOM_ARCHIVED, roomId.toString(),
+            new RoomArchivedEvent(roomId, providerId, branchId, archivedAt));
     }
 
     void recordChanged(UUID providerId, RoomModel room, List<String> amenities) {
