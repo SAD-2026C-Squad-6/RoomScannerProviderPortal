@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import shrinejar.roomscanner_catalogueservice.branch.BranchExternalApi;
+import shrinejar.roomscanner_catalogueservice.image.ImageExternalApi;
 import shrinejar.roomscanner_catalogueservice.outbox.OutboxExternalApi;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
@@ -24,6 +25,7 @@ import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 import shrinejar.roomscanner_catalogueservice.shared.dto.Amenity;
 import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
+import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
 import shrinejar.roomscanner_catalogueservice.shared.dto.RoomType;
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomChangedEvent;
 import shrinejar.roomscanner_catalogueservice.shared.event.Topics;
@@ -49,11 +51,17 @@ class RoomService implements RoomInternalApi {
     private final RoomRepository roomRepository;
     private final BranchExternalApi branchExternalApi;
     private final OutboxExternalApi outboxExternalApi;
+    private final ImageExternalApi imageExternalApi;
 
-    RoomService(RoomRepository roomRepository, BranchExternalApi branchExternalApi, OutboxExternalApi outboxExternalApi) {
+    RoomService(
+        RoomRepository roomRepository,
+        BranchExternalApi branchExternalApi,
+        OutboxExternalApi outboxExternalApi,
+        ImageExternalApi imageExternalApi) {
         this.roomRepository = roomRepository;
         this.branchExternalApi = branchExternalApi;
         this.outboxExternalApi = outboxExternalApi;
+        this.imageExternalApi = imageExternalApi;
     }
 
     @Override
@@ -86,16 +94,19 @@ class RoomService implements RoomInternalApi {
             return Optional.empty();
         }
         List<RoomModel> rooms = roomRepository.findByBranch(branchId);
-        Map<UUID, List<String>> amenities = roomRepository.findAmenities(rooms.stream().map(RoomModel::roomId).toList());
+        List<UUID> roomIds = rooms.stream().map(RoomModel::roomId).toList();
+        Map<UUID, List<String>> amenities = roomRepository.findAmenities(roomIds);
+        Map<UUID, List<ImageSummary>> images = imageExternalApi.summariesFor(roomIds);
         return Optional.of(rooms.stream()
-            .map(room -> toView(room, amenities.getOrDefault(room.roomId(), List.of())))
+            .map(room -> toView(room, amenities.getOrDefault(room.roomId(), List.of()),
+                images.getOrDefault(room.roomId(), List.of())))
             .toList());
     }
 
     @Override
     public RoomResult getRoom(UUID providerId, UUID roomId) {
         return findOwnedRoom(providerId, roomId)
-            .map(room -> RoomResult.success(toView(room, amenitiesOf(room.roomId()))))
+            .map(room -> RoomResult.success(fullView(room)))
             .orElseGet(RoomResult::notFound);
     }
 
@@ -171,7 +182,7 @@ class RoomService implements RoomInternalApi {
     private RoomView publishAndView(UUID providerId, UUID roomId) {
         RoomModel saved = roomRepository.findById(roomId)
             .orElseThrow(() -> new IllegalStateException("Room " + roomId + " disappeared inside its own transaction"));
-        RoomView view = toView(saved, amenitiesOf(roomId));
+        RoomView view = fullView(saved);
 
         outboxExternalApi.record(Topics.ROOM_CHANGED, roomId.toString(), new RoomChangedEvent(
             view.roomId(), providerId, view.branchId(), view.name(), view.roomType(), view.nightlyRate(),
@@ -181,13 +192,16 @@ class RoomService implements RoomInternalApi {
         return view;
     }
 
-    private List<String> amenitiesOf(UUID roomId) {
-        return roomRepository.findAmenities(List.of(roomId)).getOrDefault(roomId, List.of());
+    // One room with its amenities and images
+    private RoomView fullView(RoomModel room) {
+        List<String> amenities = roomRepository.findAmenities(List.of(room.roomId())).getOrDefault(room.roomId(), List.of());
+        List<ImageSummary> images = imageExternalApi.summariesFor(List.of(room.roomId())).getOrDefault(room.roomId(), List.of());
+        return toView(room, amenities, images);
     }
 
-    private static RoomView toView(RoomModel room, List<String> amenities) {
+    private static RoomView toView(RoomModel room, List<String> amenities, List<ImageSummary> images) {
         return new RoomView(room.roomId(), room.branchId(), room.name(), room.roomType(), room.nightlyRate(),
-            room.currency(), room.capacity(), room.baseQuantity(), room.status(), amenities,
+            room.currency(), room.capacity(), room.baseQuantity(), room.status(), amenities, images,
             room.packageId(), room.updatedAt());
     }
 

@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import shrinejar.roomscanner_catalogueservice.branch.BranchExternalApi;
+import shrinejar.roomscanner_catalogueservice.image.ImageExternalApi;
 import shrinejar.roomscanner_catalogueservice.outbox.OutboxExternalApi;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
@@ -45,7 +46,9 @@ class RoomServiceTest {
         roomRepository = mock(RoomRepository.class);
         branchExternalApi = mock(BranchExternalApi.class);
         outboxExternalApi = mock(OutboxExternalApi.class);
-        roomService = new RoomService(roomRepository, branchExternalApi, outboxExternalApi);
+        ImageExternalApi imageExternalApi = mock(ImageExternalApi.class);
+        when(imageExternalApi.summariesFor(anyCollection())).thenReturn(Map.of());
+        roomService = new RoomService(roomRepository, branchExternalApi, outboxExternalApi, imageExternalApi);
 
         when(branchExternalApi.isOwnedBy(BRANCH, PROVIDER)).thenReturn(true);
         when(branchExternalApi.isOwnedBy(BRANCH, OTHER_PROVIDER)).thenReturn(false);
