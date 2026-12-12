@@ -1,5 +1,9 @@
 package shrinejar.roomscanner_catalogueservice.shared;
 
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -20,8 +24,10 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
 import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
+import tools.jackson.core.JacksonException;
 
 /** Turns framework and unexpected errors into the guide's error replies (a "code" on every error). */
 @RestControllerAdvice
@@ -36,8 +42,42 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         HttpHeaders headers,
         HttpStatusCode status,
         WebRequest request) {
-        return body(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.status(),
+        ResponseEntity<Object> response = body(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.status(),
             "The request body is not valid JSON or has a field with the wrong type. See the API documentation for the expected format.");
+        wrongField(ex).ifPresent(field -> ((ProblemDetail) response.getBody()).setProperty("errors",
+            Map.of(field, new FieldError("INVALID", "The value has the wrong type or format"))));
+        return response;
+    }
+
+    // The field of the request body that could not be read, when the JSON itself is valid
+    private static Optional<String> wrongField(HttpMessageNotReadableException ex) {
+        if (!(ex.getCause() instanceof JacksonException cause)) {
+            return Optional.empty();
+        }
+        return cause.getPath().stream().map(JacksonException.Reference::getPropertyName).filter(Objects::nonNull).findFirst();
+    }
+
+    // Spring's own errors (unknown path, wrong method or content type) get a "code" too
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+        Exception ex,
+        Object body,
+        HttpHeaders headers,
+        HttpStatusCode status,
+        WebRequest request) {
+        ResponseEntity<Object> response = super.handleExceptionInternal(ex, body, headers, status, request);
+        if (response != null && response.getBody() instanceof ProblemDetail problem
+            && (problem.getProperties() == null || !problem.getProperties().containsKey("code"))) {
+            problem.setProperty("code", codeFor(status).name());
+        }
+        return response;
+    }
+
+    private static ErrorCode codeFor(HttpStatusCode status) {
+        if (status.value() == HttpStatus.NOT_FOUND.value()) {
+            return ErrorCode.NOT_FOUND;
+        }
+        return status.is4xxClientError() ? ErrorCode.VALIDATION_FAILED : ErrorCode.INTERNAL;
     }
 
     // The provider id header is missing. The gateway sets X-Provider-Id after it checks the JWE.

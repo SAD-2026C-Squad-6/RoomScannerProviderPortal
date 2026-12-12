@@ -22,6 +22,7 @@ import shrinejar.roomscanner_catalogueservice.room.dto.RoomAmenitiesForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomPatchForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 import shrinejar.roomscanner_catalogueservice.shared.dto.Amenity;
@@ -94,7 +95,7 @@ class RoomService implements RoomInternalApi {
         }
 
         RoomModel room = new RoomModel(UUID.randomUUID(), form.branchId(), providerId, name, roomType,
-            form.capacity(), "DRAFT", null, null, 0, 1);
+            form.capacity(), RoomStatus.DRAFT, null, null, 0, 1);
         roomRepository.insert(room);
         roomRepository.replaceAmenities(room.roomId(), amenities == null ? List.of() : amenities);
 
@@ -217,7 +218,7 @@ class RoomService implements RoomInternalApi {
             return RoomResult.notFound();
         }
         RoomModel room = locked.get();
-        if (!"ACTIVE".equals(room.status())) {
+        if (room.status() != RoomStatus.ACTIVE) {
             Map<String, FieldError> errors = new LinkedHashMap<>();
             Report.error(errors, "status", "NOT_ACTIVE", "Only an active room can be archived; this one is " + room.status());
             return RoomResult.conflict(fullView(room), errors);
@@ -238,7 +239,7 @@ class RoomService implements RoomInternalApi {
 
     // C4, C6: only an ACTIVE room is edited, and only from the version the client last read (R7)
     private Optional<RoomResult> checkEditable(RoomModel room, Integer version, Map<String, FieldError> errors) {
-        if (!"ACTIVE".equals(room.status())) {
+        if (room.status() != RoomStatus.ACTIVE) {
             Report.error(errors, "status", "NOT_ACTIVE", "Only an active room can be edited; this one is " + room.status());
             return Optional.of(RoomResult.conflict(fullView(room), errors));
         }
@@ -334,7 +335,7 @@ class RoomService implements RoomInternalApi {
 
     // Until this service reads Booking's read model, no room has a price to show (C8)
     private static PriceStatus priceStatusOf(RoomModel room) {
-        return "DRAFT".equals(room.status()) ? PriceStatus.BEING_SET_UP : PriceStatus.UNAVAILABLE;
+        return room.status() == RoomStatus.DRAFT ? PriceStatus.BEING_SET_UP : PriceStatus.UNAVAILABLE;
     }
 
     private static String trim(String value) {

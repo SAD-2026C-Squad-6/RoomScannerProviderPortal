@@ -70,8 +70,7 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
             return ImageResult.failed(ImageResultStatus.UNSUPPORTED_FILE, "file", "Only JPEG and PNG images are accepted");
         }
 
-        // Uploads of one room take turns, so two cannot both see 9 images (R8); the unique position backs this up
-        imageRepository.lockRoomImages(roomId);
+        // The room's row is locked, so two uploads cannot both see 9 images (R8); the unique position backs this up
         int count = imageRepository.countByRoom(roomId);
         if (count >= maxPerRoom) {
             return ImageResult.failed(ImageResultStatus.LIMIT_REACHED, "file", "A room can have at most " + maxPerRoom + " images");
@@ -99,7 +98,6 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
             return blocked.get();
         }
 
-        imageRepository.lockRoomImages(roomId);
         List<ImageView> current = imageRepository.findByRoom(roomId);
         Set<UUID> currentIds = current.stream().map(ImageView::imageId).collect(Collectors.toSet());
 
@@ -125,7 +123,6 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
             return blocked.get();
         }
 
-        imageRepository.lockRoomImages(roomId);
         Optional<ImageView> image = imageRepository.findMeta(imageId);
         if (image.isEmpty() || !image.get().roomId().equals(roomId)) {
             return ImageResult.notFound();
@@ -158,9 +155,10 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
                     Collectors.toList())));
     }
 
-    // C5 step 1: the room belongs to the provider and is ACTIVE
+    // C5 step 1: the room belongs to the provider and is ACTIVE. Its row stays locked until this change commits,
+    // so changes to one room's images take turns and the room cannot be archived halfway through (R8)
     private Optional<ImageResult> requireActive(UUID roomId, UUID providerId) {
-        return switch (roomExternalApi.accessFor(roomId, providerId)) {
+        return switch (roomExternalApi.lockForChange(roomId, providerId)) {
             case MISSING -> Optional.of(ImageResult.notFound());
             case NOT_ACTIVE -> Optional.of(ImageResult.failed(ImageResultStatus.STATE_CONFLICT, "room",
                 "Images can be changed only on an active room"));

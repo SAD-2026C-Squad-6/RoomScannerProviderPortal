@@ -30,6 +30,7 @@ import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomPatchForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResultStatus;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 import shrinejar.roomscanner_catalogueservice.shared.dto.BranchLocation;
@@ -69,9 +70,9 @@ class RoomServiceTest {
             12_000L, "usd", 5, null);
     }
 
-    private static RoomModel room(UUID roomId, String status, int version) {
+    private static RoomModel room(UUID roomId, RoomStatus status, int version) {
         return new RoomModel(roomId, BRANCH, PROVIDER, "Deluxe", "DOUBLE", 2, status, null,
-            "ARCHIVE_PENDING".equals(status) ? UUID.randomUUID() : null, 0, version);
+            status == RoomStatus.ARCHIVE_PENDING ? UUID.randomUUID() : null, 0, version);
     }
 
     private void stored(RoomModel room) {
@@ -84,12 +85,12 @@ class RoomServiceTest {
     @Test
     void createsDraftRoomAndPassesPriceAndQuantityOnInRoomCreated() {
         ArgumentCaptor<RoomModel> inserted = ArgumentCaptor.forClass(RoomModel.class);
-        when(roomRepository.findById(any())).thenAnswer(inv -> Optional.of(room(inv.getArgument(0), "DRAFT", 1)));
+        when(roomRepository.findById(any())).thenAnswer(inv -> Optional.of(room(inv.getArgument(0), RoomStatus.DRAFT, 1)));
 
         RoomResult result = roomService.createRoom(PROVIDER, validForm());
 
         assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
-        assertThat(result.room().status()).isEqualTo("DRAFT");
+        assertThat(result.room().status()).isEqualTo(RoomStatus.DRAFT);
         verify(roomRepository).insert(inserted.capture());
         assertThat(inserted.getValue().name()).isEqualTo("Deluxe Double");
         assertThat(inserted.getValue().roomType()).isEqualTo("DOUBLE");
@@ -132,7 +133,7 @@ class RoomServiceTest {
     @Test
     void patchKeepsMissingFieldsAndNeedsTheCurrentVersion() {
         UUID roomId = UUID.randomUUID();
-        stored(room(roomId, "ACTIVE", 4));
+        stored(room(roomId, RoomStatus.ACTIVE, 4));
 
         assertThat(roomService.patchRoom(PROVIDER, roomId, new RoomPatchForm(3, "New", null, null)).status())
             .isEqualTo(RoomResultStatus.STATE_CONFLICT);
@@ -150,8 +151,8 @@ class RoomServiceTest {
     void draftOrPendingRoomsCannotBeEditedAndOtherProvidersRoomsAreMissing() {
         UUID draft = UUID.randomUUID();
         UUID pending = UUID.randomUUID();
-        stored(room(draft, "DRAFT", 1));
-        stored(room(pending, "ARCHIVE_PENDING", 2));
+        stored(room(draft, RoomStatus.DRAFT, 1));
+        stored(room(pending, RoomStatus.ARCHIVE_PENDING, 2));
 
         assertThat(roomService.patchRoom(PROVIDER, draft, new RoomPatchForm(1, "N", null, null)).status())
             .isEqualTo(RoomResultStatus.STATE_CONFLICT);
@@ -165,7 +166,7 @@ class RoomServiceTest {
     @Test
     void replacesTheWholeAmenitySetAndRaisesTheVersion() {
         UUID roomId = UUID.randomUUID();
-        stored(room(roomId, "ACTIVE", 1));
+        stored(room(roomId, RoomStatus.ACTIVE, 1));
 
         assertThat(roomService.replaceAmenities(PROVIDER, roomId, new RoomAmenitiesForm(1, List.of("kitchen", "pets_allowed"))).status())
             .isEqualTo(RoomResultStatus.SUCCESS);
@@ -181,7 +182,7 @@ class RoomServiceTest {
     @Test
     void sendingTheSameAmenitySetAgainChangesNothing() {
         UUID roomId = UUID.randomUUID();
-        stored(room(roomId, "ACTIVE", 3));
+        stored(room(roomId, RoomStatus.ACTIVE, 3));
         when(roomRepository.findAmenities(anyCollection())).thenReturn(Map.of(roomId, List.of("FREE_WIFI", "KITCHEN")));
 
         RoomResult result = roomService.replaceAmenities(PROVIDER, roomId, new RoomAmenitiesForm(3, List.of("kitchen", "FREE_WIFI", "KITCHEN")));
@@ -201,7 +202,7 @@ class RoomServiceTest {
         UUID active = UUID.randomUUID();
         when(branchExternalApi.isOwnedBy(BRANCH, PROVIDER)).thenReturn(true);
         when(roomRepository.findByBranch(BRANCH)).thenReturn(List.of(
-            room(draft, "DRAFT", 1), room(active, "ACTIVE", 2), room(UUID.randomUUID(), "ARCHIVE_PENDING", 3)));
+            room(draft, RoomStatus.DRAFT, 1), room(active, RoomStatus.ACTIVE, 2), room(UUID.randomUUID(), RoomStatus.ARCHIVE_PENDING, 3)));
 
         assertThat(roomService.listRooms(PROVIDER, BRANCH).orElseThrow()).extracting(RoomView::priceStatus)
             .containsExactly(PriceStatus.BEING_SET_UP, PriceStatus.UNAVAILABLE, PriceStatus.UNAVAILABLE);
@@ -214,11 +215,11 @@ class RoomServiceTest {
         OffsetDateTime archivedAt = OffsetDateTime.now();
         when(roomRepository.findById(roomId)).thenReturn(Optional.empty());
         when(roomRepository.findArchived(roomId, PROVIDER)).thenReturn(Optional.of(new RoomView(
-            roomId, BRANCH, "Old", "DOUBLE", 2, "ARCHIVED", null, 0, List.of(), List.of(), null, archivedAt)));
+            roomId, BRANCH, "Old", "DOUBLE", 2, RoomStatus.ARCHIVED, null, 0, List.of(), List.of(), null, archivedAt)));
 
         RoomResult result = roomService.getRoom(PROVIDER, roomId);
 
-        assertThat(result.room().status()).isEqualTo("ARCHIVED");
+        assertThat(result.room().status()).isEqualTo(RoomStatus.ARCHIVED);
         assertThat(result.room().priceStatus()).isNull();
         assertThat(result.room().archivedAt()).isEqualTo(archivedAt);
         assertThat(roomService.getRoom(OTHER_PROVIDER, roomId).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
@@ -229,7 +230,7 @@ class RoomServiceTest {
     @Test
     void archiveMarksTheRoomPendingAndAsksBookingToCloseIt() {
         UUID roomId = UUID.randomUUID();
-        stored(room(roomId, "ACTIVE", 1));
+        stored(room(roomId, RoomStatus.ACTIVE, 1));
 
         assertThat(roomService.requestArchive(PROVIDER, roomId).status()).isEqualTo(RoomResultStatus.SUCCESS);
 
@@ -245,7 +246,7 @@ class RoomServiceTest {
     @Test
     void onlyAnActiveRoomCanBeArchived() {
         UUID pending = UUID.randomUUID();
-        stored(room(pending, "ARCHIVE_PENDING", 2));
+        stored(room(pending, RoomStatus.ARCHIVE_PENDING, 2));
 
         assertThat(roomService.requestArchive(PROVIDER, pending).status()).isEqualTo(RoomResultStatus.STATE_CONFLICT);
         assertThat(roomService.requestArchive(OTHER_PROVIDER, pending).status()).isEqualTo(RoomResultStatus.NOT_FOUND);

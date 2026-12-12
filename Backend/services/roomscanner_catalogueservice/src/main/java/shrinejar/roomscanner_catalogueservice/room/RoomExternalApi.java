@@ -14,6 +14,12 @@ public interface RoomExternalApi {
 
     RoomAccess accessFor(UUID roomId, UUID providerId);
 
+    /**
+     * Same answer, but also locks the room's row until the caller's transaction ends. Use it before changing
+     * anything that belongs to the room, so the room cannot be archived or edited meanwhile (R8).
+     */
+    RoomAccess lockForChange(UUID roomId, UUID providerId);
+
     /** Number of ACTIVE rooms per branch of the provider; branches without any are absent. */
     Map<UUID, Integer> activeRoomCountsByBranch(UUID providerId);
 

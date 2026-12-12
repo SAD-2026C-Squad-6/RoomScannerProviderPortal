@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 
@@ -92,7 +93,7 @@ class RoomRepository {
             .param("providerId", providerId)
             .query((rs, rowNum) -> new RoomView(
                 rs.getObject("room_id", UUID.class), rs.getObject("branch_id", UUID.class), rs.getString("name"),
-                rs.getString("room_type"), rs.getInt("capacity"), "ARCHIVED", null, 0, List.of(), List.of(),
+                rs.getString("room_type"), rs.getInt("capacity"), RoomStatus.ARCHIVED, null, 0, List.of(), List.of(),
                 null, rs.getObject("archived_at", OffsetDateTime.class)))
             .optional();
     }

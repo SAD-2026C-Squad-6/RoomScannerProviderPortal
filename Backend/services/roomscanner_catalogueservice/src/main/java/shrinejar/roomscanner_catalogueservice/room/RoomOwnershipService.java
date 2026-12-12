@@ -1,9 +1,15 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
+import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 
 /**
  * Room facts for other modules. Kept apart from RoomService, and depending only on the room repository,
@@ -20,9 +26,20 @@ class RoomOwnershipService implements RoomExternalApi {
 
     @Override
     public RoomAccess accessFor(UUID roomId, UUID providerId) {
-        return roomRepository.findById(roomId)
+        return accessTo(roomRepository.findById(roomId), roomId, providerId);
+    }
+
+    // MANDATORY: without the caller's transaction the lock would be released at once
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RoomAccess lockForChange(UUID roomId, UUID providerId) {
+        return accessTo(roomRepository.lockById(roomId), roomId, providerId);
+    }
+
+    private RoomAccess accessTo(Optional<RoomModel> found, UUID roomId, UUID providerId) {
+        return found
             .filter(room -> room.providerId().equals(providerId))
-            .map(room -> "ACTIVE".equals(room.status()) ? RoomAccess.ACTIVE : RoomAccess.NOT_ACTIVE)
+            .map(room -> room.status() == RoomStatus.ACTIVE ? RoomAccess.ACTIVE : RoomAccess.NOT_ACTIVE)
             // An archived room stays readable to its owner, who can open it from a booking (C7, C8)
             .orElseGet(() -> roomRepository.findArchived(roomId, providerId).isPresent() ? RoomAccess.NOT_ACTIVE : RoomAccess.MISSING);
     }

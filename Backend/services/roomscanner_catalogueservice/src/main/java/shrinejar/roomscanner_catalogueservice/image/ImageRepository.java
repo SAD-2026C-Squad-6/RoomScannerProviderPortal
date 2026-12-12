@@ -34,16 +34,6 @@ class ImageRepository {
         this.catalogueDBClient = catalogueDBClient;
     }
 
-    // Serializes uploads/reorders/deletes of one room until the transaction ends,
-    // so two parallel uploads cannot both pass the per-room limit or take the same position
-    void lockRoomImages(UUID roomId) {
-        catalogueDBClient
-            .sql("SELECT pg_advisory_xact_lock(hashtext(:key))")
-            .param("key", "room-images:" + roomId)
-            .query()
-            .singleRow();
-    }
-
     int countByRoom(UUID roomId) {
         return catalogueDBClient
             .sql("SELECT count(*) FROM room_image WHERE room_id = :roomId")

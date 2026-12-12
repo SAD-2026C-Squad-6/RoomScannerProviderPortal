@@ -35,15 +35,19 @@ class ImageServiceTest {
     private static final byte[] GIF = { 'G', 'I', 'F', '8', '9', 'a', 1, 2 };
 
     private ImageRepository imageRepository;
+    private RoomExternalApi roomExternalApi;
     private ImageService imageService;
 
     @BeforeEach
     void setUp() {
         imageRepository = mock(ImageRepository.class);
-        RoomExternalApi roomExternalApi = mock(RoomExternalApi.class);
+        roomExternalApi = mock(RoomExternalApi.class);
         when(roomExternalApi.accessFor(ROOM, PROVIDER)).thenReturn(RoomAccess.ACTIVE);
+        when(roomExternalApi.lockForChange(ROOM, PROVIDER)).thenReturn(RoomAccess.ACTIVE);
         when(roomExternalApi.accessFor(ROOM, OTHER_PROVIDER)).thenReturn(RoomAccess.MISSING);
+        when(roomExternalApi.lockForChange(ROOM, OTHER_PROVIDER)).thenReturn(RoomAccess.MISSING);
         when(roomExternalApi.accessFor(DRAFT_ROOM, PROVIDER)).thenReturn(RoomAccess.NOT_ACTIVE);
+        when(roomExternalApi.lockForChange(DRAFT_ROOM, PROVIDER)).thenReturn(RoomAccess.NOT_ACTIVE);
         imageService = new ImageService(imageRepository, roomExternalApi, 20, 3);   // tiny limits for the tests
 
         when(imageRepository.findMeta(any())).thenAnswer(inv -> Optional.of(view(inv.getArgument(0), ROOM, 1)));
@@ -68,7 +72,7 @@ class ImageServiceTest {
         ImageResult result = imageService.upload(PROVIDER, ROOM, JPEG);
 
         assertThat(result.status()).isEqualTo(ImageResultStatus.SUCCESS);
-        verify(imageRepository).lockRoomImages(ROOM);
+        verify(roomExternalApi).lockForChange(ROOM, PROVIDER);   // not accessFor: an archive must wait (R8)
         verify(imageRepository).insert(any(), eq(ROOM), eq(JPEG), eq(ImageTypes.JPEG), eq(3));   // positions start at 1
     }
 

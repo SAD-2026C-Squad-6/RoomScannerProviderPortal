@@ -18,7 +18,7 @@ public record RoomView(
     String name,
     String roomType,
     int capacity,
-    String status,
+    RoomStatus status,
     String draftReason,
     int version,
     List<String> amenities,
