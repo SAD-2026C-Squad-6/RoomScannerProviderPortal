@@ -1,0 +1,302 @@
+x-postgres-healthcheck: &postgres-healthcheck
+  test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+  interval: 5s
+  timeout: 5s
+  retries: 5
+  start_period: 10s
+
+services:
+  # Account Service
+  account-service:
+    build: ./roomscanner_accountservice
+    ports:
+      - "8080:8080"
+    environment:
+      ACCOUNT_DB_USER: ${ACCOUNT_DB_USER:?Set ACCOUNT_DB_USER in .env}
+      ACCOUNT_DB_PASS: ${ACCOUNT_DB_PASS:?Set ACCOUNT_DB_PASS in .env}
+      ACCOUNT_DB_POOL_MAX: ${ACCOUNT_DB_POOL_MAX:-10}
+      ACCOUNT_SHARD_0_URL: jdbc:postgresql://account-shard-0:5432/${ACCOUNT_DB_NAME:?Set ACCOUNT_DB_NAME in .env}
+      ACCOUNT_SHARD_1_URL: jdbc:postgresql://account-shard-1:5432/${ACCOUNT_DB_NAME:?Set ACCOUNT_DB_NAME in .env}
+      ACCOUNT_SHARD_2_URL: jdbc:postgresql://account-shard-2:5432/${ACCOUNT_DB_NAME:?Set ACCOUNT_DB_NAME in .env}
+      ACCOUNT_DIRECTORY_URL: jdbc:postgresql://account-directory-db:5432/${ACCOUNT_DIRECTORY_DB_NAME:?Set ACCOUNT_DIRECTORY_DB_NAME in .env}
+      SPRING_DATA_REDIS_HOST: account-routing-redis
+    depends_on:
+      account-shard-0:
+        condition: service_healthy
+      account-shard-1:
+        condition: service_healthy
+      account-shard-2:
+        condition: service_healthy
+      account-directory-db:
+        condition: service_healthy
+      account-routing-redis:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: rebuild
+          path: ./roomscanner_accountservice
+          ignore:
+            - target/
+            - .vscode/
+    networks:
+      - app-net
+  
+  # Account shard 0: every country without a dedicated shard
+  account-shard-0:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: ${ACCOUNT_DB_NAME:?Set ACCOUNT_DB_NAME in .env}
+      POSTGRES_USER: ${ACCOUNT_DB_USER:?Set ACCOUNT_DB_USER in .env}
+      POSTGRES_PASSWORD: ${ACCOUNT_DB_PASS:?Set ACCOUNT_DB_PASS in .env}
+    healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
+  # Account shard 1: Vietnam (VN)
+  account-shard-1:
+    image: postgres:16-alpine
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_DB: ${ACCOUNT_DB_NAME:?Set ACCOUNT_DB_NAME in .env}
+      POSTGRES_USER: ${ACCOUNT_DB_USER:?Set ACCOUNT_DB_USER in .env}
+      POSTGRES_PASSWORD: ${ACCOUNT_DB_PASS:?Set ACCOUNT_DB_PASS in .env}
+    healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
+  # Account shard 2: Australia (AU)
+  account-shard-2:
+    image: postgres:16-alpine
+    ports:
+      - "5435:5432"
+    environment:
+      POSTGRES_DB: ${ACCOUNT_DB_NAME:?Set ACCOUNT_DB_NAME in .env}
+      POSTGRES_USER: ${ACCOUNT_DB_USER:?Set ACCOUNT_DB_USER in .env}
+      POSTGRES_PASSWORD: ${ACCOUNT_DB_PASS:?Set ACCOUNT_DB_PASS in .env}
+    healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
+  # Account directory
+  account-directory-db:
+    image: postgres:16-alpine
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_DB: ${ACCOUNT_DIRECTORY_DB_NAME:?Set ACCOUNT_DIRECTORY_DB_NAME in .env}
+      POSTGRES_USER: ${ACCOUNT_DB_USER:?Set ACCOUNT_DB_USER in .env}
+      POSTGRES_PASSWORD: ${ACCOUNT_DB_PASS:?Set ACCOUNT_DB_PASS in .env}
+    healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
+  # Account directory Redis cache
+  account-routing-redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-net
+  
+  # Kafka Node
+  kafka:
+    image: confluentinc/cp-kafka:8.3.3
+    container_name: kafka
+    hostname: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      # Controller settings
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      ADMIN_USERNAME: ${KAFKA_ADMIN_USERNAME:?Set KAFKA_ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${KAFKA_ADMIN_PASSWORD:?Set KAFKA_ADMIN_PASSWORD in .env}
+
+      # Networking settings
+      KAFKA_LISTENERS: HOST://0.0.0.0:9092,DOCKER://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://${KAFKA_PUBLIC_HOST:-localhost}:9092,DOCKER://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:SASL_PLAINTEXT,DOCKER:SASL_PLAINTEXT,CONTROLLER:SASL_PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+
+      # Authentication settings
+      KAFKA_SASL_ENABLED_MECHANISMS: PLAIN
+      KAFKA_LISTENER_NAME_HOST_SASL_ENABLED_MECHANISMS: SCRAM-SHA-512
+      KAFKA_LISTENER_NAME_DOCKER_SASL_ENABLED_MECHANISMS: PLAIN,SCRAM-SHA-512
+      KAFKA_SASL_MECHANISM_INTER_BROKER_PROTOCOL: PLAIN
+      KAFKA_SASL_MECHANISM_CONTROLLER_PROTOCOL: PLAIN
+      KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+      KAFKA_SUPER_USERS: User:${KAFKA_ADMIN_USERNAME:?Set KAFKA_ADMIN_USERNAME in .env}
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "false"
+
+      # Broker settings
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      # Storage settings
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 168
+
+      # Topic settings
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server kafka:29092 --command-config /tmp/admin.properties --list > /dev/null"]
+      interval: 10s
+      timeout: 20s
+      retries: 10
+      start_period: 30s
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - app-net
+    entrypoint: ["bash", "/scripts/start-kafka.sh"]
+    configs:
+      - source: kafka-start
+        target: /scripts/start-kafka.sh
+
+  kafka-setup:
+    image: confluentinc/cp-kafka:8.3.3
+    entrypoint: ["bash", "/scripts/kafka-setup.sh"]
+    configs:
+      - source: kafka-setup
+        target: /scripts/kafka-setup.sh
+    environment:
+      ADMIN_USERNAME: ${KAFKA_ADMIN_USERNAME:?Set KAFKA_ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${KAFKA_ADMIN_PASSWORD:?Set KAFKA_ADMIN_PASSWORD in .env}
+      PROVIDER_PORTAL_USERNAME: ${KAFKA_PROVIDER_PORTAL_USERNAME:?Set KAFKA_PROVIDER_PORTAL_USERNAME in .env}
+      PROVIDER_PORTAL_PASSWORD: ${KAFKA_PROVIDER_PORTAL_PASSWORD:?Set KAFKA_PROVIDER_PORTAL_PASSWORD in .env}
+      CUSTOMER_PORTAL_USERNAME: ${KAFKA_CUSTOMER_PORTAL_USERNAME:?Set KAFKA_CUSTOMER_PORTAL_USERNAME in .env}
+      CUSTOMER_PORTAL_PASSWORD: ${KAFKA_CUSTOMER_PORTAL_PASSWORD:?Set KAFKA_CUSTOMER_PORTAL_PASSWORD in .env}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    driver: bridge
+
+volumes:
+  kafka_data:
+
+configs:
+  kafka-start:
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      : "$${ADMIN_USERNAME:?ADMIN_USERNAME is not set}"
+      : "$${ADMIN_PASSWORD:?ADMIN_PASSWORD is not set}"
+
+      cat > /tmp/kafka_server_jaas.conf <<EOF
+      KafkaServer {
+        org.apache.kafka.common.security.plain.PlainLoginModule required
+          username="$${ADMIN_USERNAME}"
+          password="$${ADMIN_PASSWORD}"
+          user_$${ADMIN_USERNAME}="$${ADMIN_PASSWORD}";
+        org.apache.kafka.common.security.scram.ScramLoginModule required
+          username="$${ADMIN_USERNAME}"
+          password="$${ADMIN_PASSWORD}";
+      };
+      EOF
+
+      cat > /tmp/admin.properties <<EOF
+      security.protocol=SASL_PLAINTEXT
+      sasl.mechanism=PLAIN
+      sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="$${ADMIN_USERNAME}" password="$${ADMIN_PASSWORD}";
+      EOF
+
+      export KAFKA_OPTS="$${KAFKA_OPTS:-} -Djava.security.auth.login.config=/tmp/kafka_server_jaas.conf"
+      exec /etc/confluent/docker/run
+  kafka-setup:
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      BOOTSTRAP=kafka:29092
+      ADMIN_CFG=/tmp/admin.properties
+      DEFAULT_PARTITIONS=3
+
+      PROVIDER="$${PROVIDER_PORTAL_USERNAME:?PROVIDER_PORTAL_USERNAME is not set}"
+      CUSTOMER="$${CUSTOMER_PORTAL_USERNAME:?CUSTOMER_PORTAL_USERNAME is not set}"
+
+      cat > "$$ADMIN_CFG" <<EOF
+      security.protocol=SASL_PLAINTEXT
+      sasl.mechanism=PLAIN
+      sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="$${ADMIN_USERNAME}" password="$${ADMIN_PASSWORD}";
+      EOF
+
+      create_account() {
+        echo "==> Account $$1"
+        kafka-configs --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" \
+          --alter --entity-type users --entity-name "$$1" \
+          --add-config "SCRAM-SHA-512=[iterations=8192,password=$$2]"
+      }
+
+      acl() {
+        kafka-acls --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" --add "$$@" > /dev/null
+      }
+
+      owns() {
+        echo "    $$1: owns $${2}*  (groups $$1.*)"
+        acl --allow-principal "User:$$1" --producer --topic "$$2" --resource-pattern-type prefixed
+        acl --allow-principal "User:$$1" --consumer --topic "$$2" --group "$$1." --resource-pattern-type prefixed
+      }
+
+      can_read() {
+        echo "    $$1: can read $$2"
+        acl --allow-principal "User:$$1" --operation Read --operation Describe --topic "$$2"
+      }
+
+      create_topic() {
+        echo "==> Topic $$1 ($$2 partitions)"
+        kafka-topics --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" \
+          --create --if-not-exists --topic "$$1" --partitions "$$2" --replication-factor 1
+      }
+
+      create_account "$$PROVIDER" "$${PROVIDER_PORTAL_PASSWORD}"
+      create_account "$$CUSTOMER" "$${CUSTOMER_PORTAL_PASSWORD}"
+
+      echo "==> Ownership"
+      owns "$$PROVIDER" provider.
+      owns "$$CUSTOMER" customer.
+
+      TOPICS="p:account.events"
+      IFS=',' read -ra ENTRIES <<< "$$TOPICS"
+      for entry in "$${ENTRIES[@]}"; do
+        entry="$${entry//[[:space:]]/}"
+        [ -z "$$entry" ] && continue
+        IFS=':' read -r side name partitions <<< "$$entry"
+        partitions="$${partitions:-$$DEFAULT_PARTITIONS}"
+
+        case "$$side" in
+          p) owner_prefix=provider.; reader="$$CUSTOMER" ;;
+          c) owner_prefix=customer.; reader="$$PROVIDER" ;;
+          *) echo "Bad TOPICS entry '$$entry': must start with p: or c:" >&2; exit 1 ;;
+        esac
+        if [[ ! "$$name" =~ ^[A-Za-z0-9._-]+$$ ]]; then
+          echo "Bad TOPICS entry '$$entry': topic name may only use letters, digits, . _ -" >&2; exit 1
+        fi
+        if [[ ! "$$partitions" =~ ^[1-9][0-9]*$$ ]]; then
+          echo "Bad TOPICS entry '$$entry': partitions must be a whole number" >&2; exit 1
+        fi
+
+        topic="$$owner_prefix$$name"
+        create_topic "$$topic" "$$partitions"
+        can_read "$$reader" "$$topic"
+      done
+
+      echo "==> Done. Permissions now in place:"
+      kafka-acls --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" --list
