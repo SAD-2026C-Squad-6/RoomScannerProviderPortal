@@ -2,11 +2,8 @@ package shrinejar.roomscanner_catalogueservice.branch;
 
 import java.net.URI;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,10 +18,11 @@ import shrinejar.roomscanner_catalogueservice.branch.dto.BranchForm;
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchResult;
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchResultStatus;
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchView;
-import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
+import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
+import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 
-/** CAT-2: a provider creates, lists, views and edits its branches (PP-ROOM-S01). */
+/** C1, C2 and the branch part of C8 (PP-ROOM-S01). */
 @RestController
 @RequestMapping("/branches")
 class BranchController {
@@ -72,17 +70,10 @@ class BranchController {
     private ResponseEntity<?> toResponse(BranchResult result) {
         return switch (result.status()) {
             case SUCCESS -> ResponseEntity.ok(result.branch());
-            case INVALID_FORM -> problem(HttpStatus.BAD_REQUEST, "Some fields are invalid.", result.errors());
-            case NOT_FOUND -> problem(HttpStatus.NOT_FOUND, "Branch not found.", Map.of());
+            case INVALID_FORM -> Problems.of(ErrorCode.VALIDATION_FAILED, "Some fields are invalid.", result.errors());
+            case NOT_FOUND -> Problems.of(ErrorCode.NOT_FOUND, "Branch not found.", null);
+            case STATE_CONFLICT -> Problems.of(ErrorCode.STATE_CONFLICT, "The branch cannot be saved in its current state.",
+                result.errors(), result.branch());
         };
-    }
-
-    // Error body: RFC 9457 ProblemDetail plus an "errors" map of field -> {code, message}, as in the Account Service
-    private ResponseEntity<ProblemDetail> problem(HttpStatus status, String detail, Map<String, FieldError> errors) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
-        if (!errors.isEmpty()) {
-            problem.setProperty("errors", errors);
-        }
-        return ResponseEntity.status(status).body(problem);
     }
 }

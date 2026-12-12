@@ -3,6 +3,7 @@ package shrinejar.roomscanner_catalogueservice.room;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -21,16 +22,19 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import shrinejar.roomscanner_catalogueservice.branch.BranchExternalApi;
-import shrinejar.roomscanner_catalogueservice.discount.DiscountExternalApi;
-import shrinejar.roomscanner_catalogueservice.shared.dto.DiscountPackageSummary;
 import shrinejar.roomscanner_catalogueservice.image.ImageExternalApi;
 import shrinejar.roomscanner_catalogueservice.outbox.OutboxExternalApi;
+import shrinejar.roomscanner_catalogueservice.room.dto.PriceStatus;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomAmenitiesForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomPatchForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResultStatus;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
-import shrinejar.roomscanner_catalogueservice.shared.event.RoomArchivedEvent;
-import shrinejar.roomscanner_catalogueservice.shared.event.RoomChangedEvent;
+import shrinejar.roomscanner_catalogueservice.shared.dto.BranchLocation;
+import shrinejar.roomscanner_catalogueservice.shared.event.RoomArchiveRequestedEvent;
+import shrinejar.roomscanner_catalogueservice.shared.event.RoomCreatedEvent;
 import shrinejar.roomscanner_catalogueservice.shared.event.Topics;
 
 class RoomServiceTest {
@@ -38,12 +42,11 @@ class RoomServiceTest {
     private static final UUID PROVIDER = UUID.randomUUID();
     private static final UUID OTHER_PROVIDER = UUID.randomUUID();
     private static final UUID BRANCH = UUID.randomUUID();
+    private static final BranchLocation DA_NANG = new BranchLocation(BRANCH, "VN-DAD", "Asia/Ho_Chi_Minh");
 
     private RoomRepository roomRepository;
     private BranchExternalApi branchExternalApi;
     private OutboxExternalApi outboxExternalApi;
-    private DiscountExternalApi discountExternalApi;
-    private ActiveBookingChecker activeBookingChecker;
     private RoomService roomService;
 
     @BeforeEach
@@ -51,237 +54,202 @@ class RoomServiceTest {
         roomRepository = mock(RoomRepository.class);
         branchExternalApi = mock(BranchExternalApi.class);
         outboxExternalApi = mock(OutboxExternalApi.class);
-        discountExternalApi = mock(DiscountExternalApi.class);
         ImageExternalApi imageExternalApi = mock(ImageExternalApi.class);
         when(imageExternalApi.summariesFor(anyCollection())).thenReturn(Map.of());
-        // A real recorder over mocks, so the tests still see the outbox events it writes
-        RoomEventRecorder recorder = new RoomEventRecorder(outboxExternalApi, discountExternalApi);
-        activeBookingChecker = mock(ActiveBookingChecker.class);
-        roomService = new RoomService(roomRepository, branchExternalApi, imageExternalApi, discountExternalApi, recorder,
-            activeBookingChecker);
+        when(roomRepository.findAmenities(anyCollection())).thenReturn(Map.of());
+        // A real recorder over a mock outbox, so the tests see the events it writes
+        roomService = new RoomService(roomRepository, branchExternalApi, imageExternalApi, new RoomEventRecorder(outboxExternalApi));
 
-        when(branchExternalApi.isOwnedBy(BRANCH, PROVIDER)).thenReturn(true);
-        when(branchExternalApi.isOwnedBy(BRANCH, OTHER_PROVIDER)).thenReturn(false);
+        when(branchExternalApi.lockOwnedBranch(BRANCH, PROVIDER)).thenReturn(Optional.of(DA_NANG));
+        when(branchExternalApi.lockOwnedBranch(BRANCH, OTHER_PROVIDER)).thenReturn(Optional.empty());
     }
 
     private static RoomForm validForm() {
-        return new RoomForm(" Deluxe Double ", "double_bed", 1_500_000L, "vnd", 2, 5, null,
-            List.of("free_wifi", "AIR_CONDITIONING", "FREE_WIFI"));
+        return new RoomForm(BRANCH, " Deluxe Double ", "double", 2, List.of("free_wifi", "AIR_CONDITIONING", "FREE_WIFI"),
+            12_000L, "usd", 5, null);
     }
 
-    private void roomIsStoredAs(RoomModel room, List<String> amenities) {
+    private static RoomModel room(UUID roomId, String status, int version) {
+        return new RoomModel(roomId, BRANCH, PROVIDER, "Deluxe", "DOUBLE", 2, status, null,
+            "ARCHIVE_PENDING".equals(status) ? UUID.randomUUID() : null, 0, version);
+    }
+
+    private void stored(RoomModel room) {
         when(roomRepository.findById(room.roomId())).thenReturn(Optional.of(room));
-        when(roomRepository.findAmenities(anyCollection())).thenReturn(Map.of(room.roomId(), amenities));
+        when(roomRepository.lockById(room.roomId())).thenReturn(Optional.of(room));
     }
 
-    private static RoomModel storedRoom(UUID roomId) {
-        return new RoomModel(roomId, BRANCH, null, "Deluxe Double", "DOUBLE_BED", 1_500_000L, "VND", 2, 5, "ACTIVE",
-            OffsetDateTime.now());
-    }
+    // ---------- C3 ----------
 
     @Test
-    void createsRoomWithNormalizedFieldsAndRecordsRoomChangedEvent() {
+    void createsDraftRoomAndPassesPriceAndQuantityOnInRoomCreated() {
         ArgumentCaptor<RoomModel> inserted = ArgumentCaptor.forClass(RoomModel.class);
-        when(roomRepository.findById(any())).thenAnswer(inv -> Optional.of(storedRoom(inv.getArgument(0))));
-        when(roomRepository.findAmenities(anyCollection())).thenReturn(Map.of());
+        when(roomRepository.findById(any())).thenAnswer(inv -> Optional.of(room(inv.getArgument(0), "DRAFT", 1)));
 
-        RoomResult result = roomService.createRoom(PROVIDER, BRANCH, validForm());
+        RoomResult result = roomService.createRoom(PROVIDER, validForm());
 
         assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
+        assertThat(result.room().status()).isEqualTo("DRAFT");
         verify(roomRepository).insert(inserted.capture());
         assertThat(inserted.getValue().name()).isEqualTo("Deluxe Double");
-        assertThat(inserted.getValue().roomType()).isEqualTo("DOUBLE_BED");
-        assertThat(inserted.getValue().currency()).isEqualTo("VND");
-        assertThat(inserted.getValue().status()).isEqualTo("ACTIVE");
-        // Duplicates removed, codes upper-cased
+        assertThat(inserted.getValue().roomType()).isEqualTo("DOUBLE");
         verify(roomRepository).replaceAmenities(inserted.getValue().roomId(), List.of("FREE_WIFI", "AIR_CONDITIONING"));
 
         ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
-        verify(outboxExternalApi).record(eq(Topics.ROOM_CHANGED), eq(inserted.getValue().roomId().toString()), event.capture());
-        assertThat(((RoomChangedEvent) event.getValue()).providerId()).isEqualTo(PROVIDER);
+        verify(outboxExternalApi).record(eq(Topics.ROOM_EVENTS), eq(inserted.getValue().roomId().toString()), event.capture());
+        RoomCreatedEvent created = (RoomCreatedEvent) event.getValue();
+        assertThat(created.type()).isEqualTo("room.created");
+        assertThat(created.cityId()).isEqualTo("VN-DAD");
+        assertThat(created.timeZone()).isEqualTo("Asia/Ho_Chi_Minh");
+        assertThat(created.nightlyPrice()).isEqualTo(12_000L);
+        assertThat(created.currency()).isEqualTo("USD");
+        assertThat(created.startingQuantity()).isEqualTo(5);
     }
 
     @Test
     void rejectsInvalidFieldsWithoutSavingOrPublishing() {
-        RoomForm bad = new RoomForm("", "KING_BED", -1L, "EUR", 0, 5000, "CLOSED", List.of("SWIMMING_POOL"));
+        RoomForm bad = new RoomForm(BRANCH, "", "KING", 0, List.of("SWIMMING_POOL"), -1L, "VND", 5000, null);
 
-        RoomResult result = roomService.createRoom(PROVIDER, BRANCH, bad);
+        RoomResult result = roomService.createRoom(PROVIDER, bad);
 
         assertThat(result.status()).isEqualTo(RoomResultStatus.INVALID_FORM);
         assertThat(result.errors()).containsOnlyKeys(
-            "name", "roomType", "nightlyRate", "currency", "capacity", "baseQuantity", "status", "amenities");
+            "name", "roomType", "capacity", "amenities", "nightlyPrice", "currency", "startingQuantity");
         verify(roomRepository, never()).insert(any());
         verify(outboxExternalApi, never()).record(anyString(), anyString(), any());
     }
 
     @Test
-    void cannotCreateRoomInAnotherProvidersBranch() {
-        RoomResult result = roomService.createRoom(OTHER_PROVIDER, BRANCH, validForm());
-
-        assertThat(result.status()).isEqualTo(RoomResultStatus.NOT_FOUND);
+    void anotherProvidersBranchIsNotFoundAndAMissingBranchIdIsInvalid() {
+        assertThat(roomService.createRoom(OTHER_PROVIDER, validForm()).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
+        RoomForm noBranch = new RoomForm(null, "R", "DOUBLE", 2, null, 1L, "USD", 1, null);
+        assertThat(roomService.createRoom(PROVIDER, noBranch).errors()).containsOnlyKeys("branchId");
         verify(roomRepository, never()).insert(any());
     }
 
-    @Test
-    void anotherProvidersRoomLooksMissing() {
-        UUID roomId = UUID.randomUUID();
-        roomIsStoredAs(storedRoom(roomId), List.of());
+    // ---------- C4, C6 ----------
 
-        assertThat(roomService.getRoom(OTHER_PROVIDER, roomId).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
-        assertThat(roomService.updateRoom(OTHER_PROVIDER, roomId, validForm()).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
-        verify(roomRepository, never()).update(any());
+    @Test
+    void patchKeepsMissingFieldsAndNeedsTheCurrentVersion() {
+        UUID roomId = UUID.randomUUID();
+        stored(room(roomId, "ACTIVE", 4));
+
+        assertThat(roomService.patchRoom(PROVIDER, roomId, new RoomPatchForm(3, "New", null, null)).status())
+            .isEqualTo(RoomResultStatus.STATE_CONFLICT);
+        assertThat(roomService.patchRoom(PROVIDER, roomId, new RoomPatchForm(null, "New", null, null)).status())
+            .isEqualTo(RoomResultStatus.INVALID_FORM);
+        verify(roomRepository, never()).updateContent(any(), any(), any(), anyInt());
+
+        assertThat(roomService.patchRoom(PROVIDER, roomId, new RoomPatchForm(4, " New name ", null, null)).status())
+            .isEqualTo(RoomResultStatus.SUCCESS);
+        verify(roomRepository).updateContent(roomId, "New name", "DOUBLE", 2);
+        verify(outboxExternalApi, never()).record(anyString(), anyString(), any());   // Booking holds no content
     }
 
     @Test
-    void updateWithoutAmenitiesKeepsThemAndKeepsStatus() {
-        UUID roomId = UUID.randomUUID();
-        RoomModel stored = new RoomModel(roomId, BRANCH, null, "Old", "DOUBLE_BED", 1L, "VND", 2, 5, "INACTIVE",
-            OffsetDateTime.now());
-        roomIsStoredAs(stored, List.of("KITCHEN"));
-        ArgumentCaptor<RoomModel> updated = ArgumentCaptor.forClass(RoomModel.class);
+    void draftOrPendingRoomsCannotBeEditedAndOtherProvidersRoomsAreMissing() {
+        UUID draft = UUID.randomUUID();
+        UUID pending = UUID.randomUUID();
+        stored(room(draft, "DRAFT", 1));
+        stored(room(pending, "ARCHIVE_PENDING", 2));
 
-        RoomForm form = new RoomForm("New name", "SINGLE_TWIN_BED", 900_000L, "VND", 1, 3, null, null);
-        RoomResult result = roomService.updateRoom(PROVIDER, roomId, form);
+        assertThat(roomService.patchRoom(PROVIDER, draft, new RoomPatchForm(1, "N", null, null)).status())
+            .isEqualTo(RoomResultStatus.STATE_CONFLICT);
+        assertThat(roomService.replaceAmenities(PROVIDER, pending, new RoomAmenitiesForm(2, List.of())).status())
+            .isEqualTo(RoomResultStatus.STATE_CONFLICT);
+        assertThat(roomService.patchRoom(OTHER_PROVIDER, draft, new RoomPatchForm(1, "N", null, null)).status())
+            .isEqualTo(RoomResultStatus.NOT_FOUND);
+        assertThat(roomService.getRoom(OTHER_PROVIDER, draft).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
+    }
+
+    @Test
+    void replacesTheWholeAmenitySetAndRaisesTheVersion() {
+        UUID roomId = UUID.randomUUID();
+        stored(room(roomId, "ACTIVE", 1));
+
+        assertThat(roomService.replaceAmenities(PROVIDER, roomId, new RoomAmenitiesForm(1, List.of("kitchen", "pets_allowed"))).status())
+            .isEqualTo(RoomResultStatus.SUCCESS);
+        verify(roomRepository).replaceAmenities(roomId, List.of("KITCHEN", "PETS_ALLOWED"));
+        verify(roomRepository).bumpVersion(roomId);
+
+        assertThat(roomService.replaceAmenities(PROVIDER, roomId, new RoomAmenitiesForm(1, List.of("POOL"))).errors())
+            .containsKey("amenities");
+        assertThat(roomService.replaceAmenities(PROVIDER, roomId, new RoomAmenitiesForm(1, null)).errors())
+            .containsKey("amenities");
+    }
+
+    @Test
+    void sendingTheSameAmenitySetAgainChangesNothing() {
+        UUID roomId = UUID.randomUUID();
+        stored(room(roomId, "ACTIVE", 3));
+        when(roomRepository.findAmenities(anyCollection())).thenReturn(Map.of(roomId, List.of("FREE_WIFI", "KITCHEN")));
+
+        RoomResult result = roomService.replaceAmenities(PROVIDER, roomId, new RoomAmenitiesForm(3, List.of("kitchen", "FREE_WIFI", "KITCHEN")));
 
         assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
-        verify(roomRepository).update(updated.capture());
-        assertThat(updated.getValue().status()).isEqualTo("INACTIVE");
+        assertThat(result.room().version()).isEqualTo(3);
+        assertThat(result.room().amenities()).containsExactlyInAnyOrder("FREE_WIFI", "KITCHEN");
         verify(roomRepository, never()).replaceAmenities(any(), anyCollection());
-        verify(outboxExternalApi).record(eq(Topics.ROOM_CHANGED), eq(roomId.toString()), any());
+        verify(roomRepository, never()).bumpVersion(any());
+    }
+
+    // ---------- C8 ----------
+
+    @Test
+    void priceShowsAsBeingSetUpForADraftRoomAndUnavailableAfterwards() {
+        UUID draft = UUID.randomUUID();
+        UUID active = UUID.randomUUID();
+        when(branchExternalApi.isOwnedBy(BRANCH, PROVIDER)).thenReturn(true);
+        when(roomRepository.findByBranch(BRANCH)).thenReturn(List.of(
+            room(draft, "DRAFT", 1), room(active, "ACTIVE", 2), room(UUID.randomUUID(), "ARCHIVE_PENDING", 3)));
+
+        assertThat(roomService.listRooms(PROVIDER, BRANCH).orElseThrow()).extracting(RoomView::priceStatus)
+            .containsExactly(PriceStatus.BEING_SET_UP, PriceStatus.UNAVAILABLE, PriceStatus.UNAVAILABLE);
+        assertThat(roomService.listRooms(OTHER_PROVIDER, BRANCH)).isEmpty();
     }
 
     @Test
-    void addAmenityRejectsUnknownCode() {
+    void anArchivedRoomOpensReadOnlyByItsIdWithoutAPrice() {
         UUID roomId = UUID.randomUUID();
-        roomIsStoredAs(storedRoom(roomId), List.of());
-
-        RoomResult result = roomService.addAmenity(PROVIDER, roomId, "swimming_pool");
-
-        assertThat(result.status()).isEqualTo(RoomResultStatus.INVALID_FORM);
-        assertThat(result.errors()).containsKey("amenity");
-        verify(roomRepository, never()).addAmenity(any(), any());
-    }
-
-    @Test
-    void addAmenityStoresUpperCaseCodeAndPublishes() {
-        UUID roomId = UUID.randomUUID();
-        roomIsStoredAs(storedRoom(roomId), List.of("PETS_ALLOWED"));
-
-        RoomResult result = roomService.addAmenity(PROVIDER, roomId, "pets_allowed");
-
-        assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
-        verify(roomRepository).addAmenity(roomId, "PETS_ALLOWED");
-        verify(outboxExternalApi).record(eq(Topics.ROOM_CHANGED), eq(roomId.toString()), any());
-    }
-
-    // ---------- Discount packages (CAT-8) ----------
-
-    private static DiscountPackageSummary discount(UUID packageId, UUID owner, String type, String currency, String status) {
-        return new DiscountPackageSummary(packageId, owner, "Premium", type,
-            "PERCENT".equals(type) ? new java.math.BigDecimal("15") : new java.math.BigDecimal("100000"),
-            currency, 1, status);
-    }
-
-    @Test
-    void assignsActiveOwnPackageAndPutsItsTermsInTheEvent() {
-        UUID roomId = UUID.randomUUID();
-        UUID packageId = UUID.randomUUID();
-        RoomModel withPackage = new RoomModel(roomId, BRANCH, packageId, "Deluxe Double", "DOUBLE_BED", 1_500_000L,
-            "VND", 2, 5, "ACTIVE", OffsetDateTime.now());
-        when(roomRepository.findById(roomId)).thenReturn(Optional.of(storedRoom(roomId)), Optional.of(withPackage));
-        when(roomRepository.findAmenities(anyCollection())).thenReturn(Map.of());
-        when(discountExternalApi.findPackage(packageId)).thenReturn(Optional.of(discount(packageId, PROVIDER, "PERCENT", null, "ACTIVE")));
-
-        RoomResult result = roomService.assignPackage(PROVIDER, roomId, packageId);
-
-        assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
-        verify(roomRepository).setPackage(roomId, packageId);
-        ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
-        verify(outboxExternalApi).record(eq(Topics.ROOM_CHANGED), eq(roomId.toString()), event.capture());
-        RoomChangedEvent changed = (RoomChangedEvent) event.getValue();
-        assertThat(changed.packageId()).isEqualTo(packageId);
-        assertThat(changed.packageType()).isEqualTo("PERCENT");
-        assertThat(changed.packageValue()).isEqualByComparingTo("15");
-        assertThat(changed.packageVersion()).isEqualTo(1);
-    }
-
-    @Test
-    void refusesCancelledForeignOrWrongCurrencyPackages() {
-        UUID roomId = UUID.randomUUID();
-        roomIsStoredAs(storedRoom(roomId), List.of());   // priced in VND
-        UUID cancelled = UUID.randomUUID();
-        UUID foreign = UUID.randomUUID();
-        UUID audFixed = UUID.randomUUID();
-        when(discountExternalApi.findPackage(cancelled)).thenReturn(Optional.of(discount(cancelled, PROVIDER, "PERCENT", null, "CANCELLED")));
-        when(discountExternalApi.findPackage(foreign)).thenReturn(Optional.of(discount(foreign, OTHER_PROVIDER, "PERCENT", null, "ACTIVE")));
-        when(discountExternalApi.findPackage(audFixed)).thenReturn(Optional.of(discount(audFixed, PROVIDER, "FIXED", "AUD", "ACTIVE")));
-
-        assertThat(roomService.assignPackage(PROVIDER, roomId, cancelled).errors().get("packageId").code()).isEqualTo("PACKAGE_CANCELLED");
-        assertThat(roomService.assignPackage(PROVIDER, roomId, foreign).errors().get("packageId").code()).isEqualTo("NOT_FOUND");
-        assertThat(roomService.assignPackage(PROVIDER, roomId, audFixed).errors().get("packageId").code()).isEqualTo("CURRENCY_MISMATCH");
-        assertThat(roomService.assignPackage(PROVIDER, roomId, null).errors().get("packageId").code()).isEqualTo("REQUIRED");
-        verify(roomRepository, never()).setPackage(any(), any());
-    }
-
-    @Test
-    void cannotChangeCurrencyAwayFromAFixedPackage() {
-        UUID roomId = UUID.randomUUID();
-        UUID packageId = UUID.randomUUID();
-        roomIsStoredAs(new RoomModel(roomId, BRANCH, packageId, "Deluxe", "DOUBLE_BED", 1_500_000L, "VND", 2, 5,
-            "ACTIVE", OffsetDateTime.now()), List.of());
-        when(discountExternalApi.findPackage(packageId)).thenReturn(Optional.of(discount(packageId, PROVIDER, "FIXED", "VND", "ACTIVE")));
-
-        RoomForm toAud = new RoomForm("Deluxe", "DOUBLE_BED", 9_000L, "AUD", 2, 5, null, null);
-        RoomResult result = roomService.updateRoom(PROVIDER, roomId, toAud);
-
-        assertThat(result.errors().get("currency").code()).isEqualTo("CURRENCY_MISMATCH");
-        verify(roomRepository, never()).update(any());
-    }
-
-    // ---------- Archive (CAT-7) ----------
-
-    @Test
-    void archivesRoomAndRecordsRoomArchivedEvent() {
-        UUID roomId = UUID.randomUUID();
-        roomIsStoredAs(storedRoom(roomId), List.of());
         OffsetDateTime archivedAt = OffsetDateTime.now();
-        when(roomRepository.archive(roomId)).thenReturn(Optional.of(archivedAt));
+        when(roomRepository.findById(roomId)).thenReturn(Optional.empty());
+        when(roomRepository.findArchived(roomId, PROVIDER)).thenReturn(Optional.of(new RoomView(
+            roomId, BRANCH, "Old", "DOUBLE", 2, "ARCHIVED", null, 0, List.of(), List.of(), null, archivedAt)));
 
-        RoomResult result = roomService.archiveRoom(PROVIDER, roomId);
+        RoomResult result = roomService.getRoom(PROVIDER, roomId);
 
-        assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
+        assertThat(result.room().status()).isEqualTo("ARCHIVED");
+        assertThat(result.room().priceStatus()).isNull();
+        assertThat(result.room().archivedAt()).isEqualTo(archivedAt);
+        assertThat(roomService.getRoom(OTHER_PROVIDER, roomId).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
+    }
+
+    // ---------- C7 ----------
+
+    @Test
+    void archiveMarksTheRoomPendingAndAsksBookingToCloseIt() {
+        UUID roomId = UUID.randomUUID();
+        stored(room(roomId, "ACTIVE", 1));
+
+        assertThat(roomService.requestArchive(PROVIDER, roomId).status()).isEqualTo(RoomResultStatus.SUCCESS);
+
+        ArgumentCaptor<UUID> requestId = ArgumentCaptor.forClass(UUID.class);
+        verify(roomRepository).requestArchive(eq(roomId), requestId.capture());
         ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
-        verify(outboxExternalApi).record(eq(Topics.ROOM_ARCHIVED), eq(roomId.toString()), event.capture());
-        RoomArchivedEvent archived = (RoomArchivedEvent) event.getValue();
-        assertThat(archived.providerId()).isEqualTo(PROVIDER);
-        assertThat(archived.branchId()).isEqualTo(BRANCH);
-        assertThat(archived.archivedAt()).isEqualTo(archivedAt);
+        verify(outboxExternalApi).record(eq(Topics.ROOM_EVENTS), eq(roomId.toString()), event.capture());
+        RoomArchiveRequestedEvent requested = (RoomArchiveRequestedEvent) event.getValue();
+        assertThat(requested.type()).isEqualTo("room.archive-requested");
+        assertThat(requested.requestId()).isEqualTo(requestId.getValue());
     }
 
     @Test
-    void refusesToArchiveARoomWithActiveBookings() {
-        UUID roomId = UUID.randomUUID();
-        roomIsStoredAs(storedRoom(roomId), List.of());
-        when(activeBookingChecker.hasActiveBookings(roomId)).thenReturn(true);
+    void onlyAnActiveRoomCanBeArchived() {
+        UUID pending = UUID.randomUUID();
+        stored(room(pending, "ARCHIVE_PENDING", 2));
 
-        RoomResult result = roomService.archiveRoom(PROVIDER, roomId);
-
-        assertThat(result.status()).isEqualTo(RoomResultStatus.CONFLICT);
-        assertThat(result.errors().get("room").code()).isEqualTo("ACTIVE_BOOKINGS");
-        verify(roomRepository, never()).archive(any());
-        verify(outboxExternalApi, never()).record(anyString(), anyString(), any());
-    }
-
-    @Test
-    void anotherProvidersOrAnAlreadyArchivedRoomIsNotFound() {
-        UUID roomId = UUID.randomUUID();
-        roomIsStoredAs(storedRoom(roomId), List.of());
-        assertThat(roomService.archiveRoom(OTHER_PROVIDER, roomId).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
-        verify(roomRepository, never()).archive(any());
-
-        // Archived by a parallel request between the ownership check and the move
-        when(roomRepository.archive(roomId)).thenReturn(Optional.empty());
-        assertThat(roomService.archiveRoom(PROVIDER, roomId).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
+        assertThat(roomService.requestArchive(PROVIDER, pending).status()).isEqualTo(RoomResultStatus.STATE_CONFLICT);
+        assertThat(roomService.requestArchive(OTHER_PROVIDER, pending).status()).isEqualTo(RoomResultStatus.NOT_FOUND);
+        verify(roomRepository, never()).requestArchive(any(), any());
         verify(outboxExternalApi, never()).record(anyString(), anyString(), any());
     }
 }

@@ -20,8 +20,8 @@ public record ImageResult(
         return new ImageResult(ImageResultStatus.SUCCESS, null, images, Map.of());
     }
 
-    public static ImageResult invalid(Map<String, FieldError> errors) {
-        return new ImageResult(ImageResultStatus.INVALID, null, null, errors);
+    public static ImageResult failed(ImageResultStatus status, String field, String message) {
+        return new ImageResult(status, null, null, Map.of(field, new FieldError(status.name(), message)));
     }
 
     public static ImageResult notFound() {

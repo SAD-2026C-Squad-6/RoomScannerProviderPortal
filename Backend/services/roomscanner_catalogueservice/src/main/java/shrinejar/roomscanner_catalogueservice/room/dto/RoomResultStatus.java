@@ -4,6 +4,6 @@ public enum RoomResultStatus {
     SUCCESS,
     INVALID_FORM,
     NOT_FOUND,
-    /** The request is valid but the room's current state blocks it (e.g. active bookings on delete). */
-    CONFLICT
+    /** Not allowed in the room's current state (e.g. not ACTIVE), or a stale version. */
+    STATE_CONFLICT
 }

@@ -17,17 +17,20 @@ import org.springframework.transaction.annotation.Transactional;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageData;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageOrderForm;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResult;
+import shrinejar.roomscanner_catalogueservice.image.dto.ImageResultStatus;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageView;
 import shrinejar.roomscanner_catalogueservice.image.helper.ImageTypes;
 import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi;
-import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
+import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi.RoomAccess;
 import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
-import shrinejar.roomscanner_catalogueservice.shared.helper.Report;
 
 /**
- * CAT-5 room images (PP-ROOM-S05) and CAT-13 serving them.
- * Limits are team-defined (PP SRS 2.4): JPEG/PNG only, at most max-bytes each, at most max-per-room per room.
- * Positions are 0-based and kept without gaps.
+ * C5 Manage images (PP-ROOM-S05). Limits are Agreed (team): JPEG or PNG by content, at most 5 MB, at most
+ * 10 per room. Positions run from 1 (the cover) to 10 without gaps; the database keeps them unique.
+ *
+ * Storage: the files are still kept in the Catalogue DB and served by this service. The guide moves them to
+ * Cloudinary behind an Image Storage adapter (thumbnail and full size, storage keys only); that needs the
+ * team's Cloudinary account and is the next step for this module.
  */
 @Service
 class ImageService implements ImageInternalApi, ImageExternalApi {
@@ -51,39 +54,38 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
     @Override
     @Transactional
     public ImageResult upload(UUID providerId, UUID roomId, byte[] bytes) {
-        if (!roomExternalApi.isOwnedBy(roomId, providerId)) {
-            return ImageResult.notFound();
+        Optional<ImageResult> blocked = requireActive(roomId, providerId);
+        if (blocked.isPresent()) {
+            return blocked.get();
         }
 
-        Map<String, FieldError> errors = new LinkedHashMap<>();
-        Optional<String> contentType = ImageTypes.detect(bytes);
         if (bytes == null || bytes.length == 0) {
-            Report.error(errors, "file", "REQUIRED", "An image file is required");
-        } else if (bytes.length > maxBytes) {
-            Report.error(errors, "file", "TOO_LARGE", "Images must be at most " + maxBytes / (1024 * 1024) + " MB");
-        } else if (contentType.isEmpty()) {
-            Report.error(errors, "file", "UNSUPPORTED_TYPE", "Only JPEG and PNG images are accepted");
+            return ImageResult.failed(ImageResultStatus.INVALID, "file", "An image file is required");
         }
-        if (!errors.isEmpty()) {
-            return ImageResult.invalid(errors);
+        if (bytes.length > maxBytes) {
+            return ImageResult.failed(ImageResultStatus.FILE_TOO_LARGE, "file", "Images must be at most " + maxBytes / (1024 * 1024) + " MB");
+        }
+        Optional<String> contentType = ImageTypes.detect(bytes);
+        if (contentType.isEmpty()) {
+            return ImageResult.failed(ImageResultStatus.UNSUPPORTED_FILE, "file", "Only JPEG and PNG images are accepted");
         }
 
+        // Uploads of one room take turns, so two cannot both see 9 images (R8); the unique position backs this up
         imageRepository.lockRoomImages(roomId);
         int count = imageRepository.countByRoom(roomId);
         if (count >= maxPerRoom) {
-            Report.error(errors, "file", "TOO_MANY_IMAGES", "A room can have at most " + maxPerRoom + " images");
-            return ImageResult.invalid(errors);
+            return ImageResult.failed(ImageResultStatus.LIMIT_REACHED, "file", "A room can have at most " + maxPerRoom + " images");
         }
 
         UUID imageId = UUID.randomUUID();
-        imageRepository.insert(imageId, roomId, bytes, contentType.get(), count);
+        imageRepository.insert(imageId, roomId, bytes, contentType.get(), count + 1);
         return ImageResult.uploaded(imageRepository.findMeta(imageId)
             .orElseThrow(() -> new IllegalStateException("Image " + imageId + " disappeared inside its own transaction")));
     }
 
     @Override
     public ImageResult list(UUID providerId, UUID roomId) {
-        if (!roomExternalApi.isOwnedBy(roomId, providerId)) {
+        if (roomExternalApi.accessFor(roomId, providerId) == RoomAccess.MISSING) {
             return ImageResult.notFound();
         }
         return ImageResult.images(imageRepository.findByRoom(roomId));
@@ -92,26 +94,25 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
     @Override
     @Transactional
     public ImageResult reorder(UUID providerId, UUID roomId, ImageOrderForm form) {
-        if (!roomExternalApi.isOwnedBy(roomId, providerId)) {
-            return ImageResult.notFound();
+        Optional<ImageResult> blocked = requireActive(roomId, providerId);
+        if (blocked.isPresent()) {
+            return blocked.get();
         }
 
         imageRepository.lockRoomImages(roomId);
         List<ImageView> current = imageRepository.findByRoom(roomId);
         Set<UUID> currentIds = current.stream().map(ImageView::imageId).collect(Collectors.toSet());
 
-        // The new order must list every image of the room exactly once
+        // The new order must list exactly the room's current image ids
         List<UUID> requested = form == null || form.imageIds() == null ? List.of() : form.imageIds();
         if (requested.size() != currentIds.size()
             || new HashSet<>(requested).size() != requested.size()
             || !currentIds.containsAll(requested)) {
-            Map<String, FieldError> errors = new LinkedHashMap<>();
-            Report.error(errors, "imageIds", "MUST_LIST_ALL_IMAGES", "List every image of the room exactly once, in the new order");
-            return ImageResult.invalid(errors);
+            return ImageResult.failed(ImageResultStatus.INVALID, "imageIds", "List every image of the room exactly once, in the new order");
         }
 
-        for (int position = 0; position < requested.size(); position++) {
-            imageRepository.updatePosition(requested.get(position), position);
+        for (int index = 0; index < requested.size(); index++) {
+            imageRepository.updatePosition(requested.get(index), index + 1);
         }
         return ImageResult.images(imageRepository.findByRoom(roomId));
     }
@@ -119,8 +120,9 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
     @Override
     @Transactional
     public ImageResult delete(UUID providerId, UUID roomId, UUID imageId) {
-        if (!roomExternalApi.isOwnedBy(roomId, providerId)) {
-            return ImageResult.notFound();
+        Optional<ImageResult> blocked = requireActive(roomId, providerId);
+        if (blocked.isPresent()) {
+            return blocked.get();
         }
 
         imageRepository.lockRoomImages(roomId);
@@ -131,11 +133,11 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
 
         imageRepository.delete(imageId);
 
-        // Close the gap left by the deleted image
+        // Close the gap left by the deleted image: positions stay 1..n
         List<ImageView> remaining = imageRepository.findByRoom(roomId);
-        for (int position = 0; position < remaining.size(); position++) {
-            if (remaining.get(position).position() != position) {
-                imageRepository.updatePosition(remaining.get(position).imageId(), position);
+        for (int index = 0; index < remaining.size(); index++) {
+            if (remaining.get(index).position() != index + 1) {
+                imageRepository.updatePosition(remaining.get(index).imageId(), index + 1);
             }
         }
         return ImageResult.images(imageRepository.findByRoom(roomId));
@@ -154,5 +156,15 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
                 LinkedHashMap::new,
                 Collectors.mapping(image -> new ImageSummary(image.imageId(), image.url(), image.position()),
                     Collectors.toList())));
+    }
+
+    // C5 step 1: the room belongs to the provider and is ACTIVE
+    private Optional<ImageResult> requireActive(UUID roomId, UUID providerId) {
+        return switch (roomExternalApi.accessFor(roomId, providerId)) {
+            case MISSING -> Optional.of(ImageResult.notFound());
+            case NOT_ACTIVE -> Optional.of(ImageResult.failed(ImageResultStatus.STATE_CONFLICT, "room",
+                "Images can be changed only on an active room"));
+            case ACTIVE -> Optional.empty();
+        };
     }
 }

@@ -20,6 +20,8 @@ services:
       CATALOGUE_DB_PASS: ${CATALOGUE_DB_PASS}
       CATALOGUE_DB_POOL_MAX: ${CATALOGUE_DB_POOL_MAX:-10}
       CATALOGUE_DB_URL: jdbc:postgresql://catalogue-db:5432/${CATALOGUE_DB_NAME}
+      # "dev" turns on /dev/booking-replies, which stands in for Booking's Kafka replies. Local use only.
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
     depends_on:
       catalogue-db:
         condition: service_healthy

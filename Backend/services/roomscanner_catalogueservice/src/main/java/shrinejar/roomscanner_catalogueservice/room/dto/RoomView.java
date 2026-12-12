@@ -6,18 +6,22 @@ import java.util.UUID;
 
 import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
 
-/** What the provider frontend gets back for a room, with its images in display order (PP-ROOM-S05). */
+/**
+ * A room for the provider frontend (C8): content, lifecycle status and the version the next edit must send.
+ * Price, package, base quantity and free rooms come from Booking's Availability Read Model, which this
+ * service does not read yet; priceStatus says what to show instead. An archived room has no priceStatus,
+ * because its price is never shown, and is the only one with archivedAt.
+ */
 public record RoomView(
     UUID roomId,
     UUID branchId,
     String name,
     String roomType,
-    long nightlyRate,
-    String currency,
     int capacity,
-    int baseQuantity,
     String status,
+    String draftReason,
+    int version,
     List<String> amenities,
     List<ImageSummary> images,
-    UUID packageId,
-    OffsetDateTime updatedAt) {}
+    PriceStatus priceStatus,
+    OffsetDateTime archivedAt) {}

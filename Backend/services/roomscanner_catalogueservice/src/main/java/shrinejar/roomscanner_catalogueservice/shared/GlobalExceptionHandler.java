@@ -1,5 +1,7 @@
 package shrinejar.roomscanner_catalogueservice.shared;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.TransientDataAccessException;
@@ -12,32 +14,33 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-
-import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
+import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
+
+/** Turns framework and unexpected errors into the guide's error replies (a "code" on every error). */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
-    // Exception handler: Request body could not be parsed
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    // The request body is not valid JSON, or a field has the wrong type
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(
-        HttpMessageNotReadableException ex, 
-        HttpHeaders headers, 
-        HttpStatusCode status, 
+        HttpMessageNotReadableException ex,
+        HttpHeaders headers,
+        HttpStatusCode status,
         WebRequest request) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-            HttpStatus.BAD_REQUEST,
+        return body(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.status(),
             "The request body is not valid JSON or has a field with the wrong type. See the API documentation for the expected format.");
-
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(problem);
     }
 
-    // Exception handler: the caller's provider id header is missing.
-    // Until the gateway checks the JWE, the provider id arrives in the X-Provider-Id header.
+    // The provider id header is missing. The gateway sets X-Provider-Id after it checks the JWE.
     @Override
     protected ResponseEntity<Object> handleServletRequestBindingException(
         ServletRequestBindingException ex,
@@ -45,51 +48,45 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         HttpStatusCode status,
         WebRequest request) {
         if (ex instanceof MissingRequestHeaderException missing && ProviderIdHeader.NAME.equals(missing.getHeaderName())) {
-            ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.UNAUTHORIZED,
+            return body(ErrorCode.UNAUTHENTICATED, ErrorCode.UNAUTHENTICATED.status(),
                 "The request does not identify the provider. Sign in and try again.");
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(problem);
         }
         return super.handleServletRequestBindingException(ex, headers, status, request);
     }
 
-    // Exception: a path variable or header has the wrong format (e.g. a branch id that is not a UUID)
+    // An uploaded file is above the multipart limit, so it never reached the image service
+    @Override
+    protected ResponseEntity<Object> handleMaxUploadSizeExceededException(
+        MaxUploadSizeExceededException ex,
+        HttpHeaders headers,
+        HttpStatusCode status,
+        WebRequest request) {
+        return body(ErrorCode.FILE_TOO_LARGE, ErrorCode.FILE_TOO_LARGE.status(), "The image is larger than the size limit.");
+    }
+
+    // A path variable has the wrong format (e.g. a branch id that is not a UUID)
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    ResponseEntity<ProblemDetail> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-            HttpStatus.BAD_REQUEST,
+    ResponseEntity<Object> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return body(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.status(),
             "The value of '" + ex.getName() + "' has the wrong format.");
-
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(problem);
     }
 
-    // Exception: Database connection error
+    // The database cannot be reached: a temporary fault, so 503 lets clients retry
     @ExceptionHandler({ DataAccessResourceFailureException.class, TransientDataAccessException.class })
-    ResponseEntity<ProblemDetail> handleDatabaseUnavailable(DataAccessException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-            HttpStatus.SERVICE_UNAVAILABLE,
-            "The service is temporarily unavailable. Please try again later.");
-
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(problem);
+    ResponseEntity<Object> handleDatabaseUnavailable(DataAccessException ex) {
+        log.warn("Database unavailable", ex);
+        return body(ErrorCode.INTERNAL, HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable. Please try again later.");
     }
 
-    // Exeption: Other database unexpected error
-    @ExceptionHandler(DataAccessException.class)
-    ResponseEntity<ProblemDetail> handleDatabaseError(DataAccessException ex) {
-        return internalServerError();
-    }
-
-    // Catch all unhandled exceptions
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ProblemDetail> handleUnexpected(Exception ex) {
-        return internalServerError();
+    ResponseEntity<Object> handleUnexpected(Exception ex) {
+        log.error("Unexpected error", ex);
+        return body(ErrorCode.INTERNAL, ErrorCode.INTERNAL.status(), "Something went wrong on our side. Please try again later.");
     }
 
-    private ResponseEntity<ProblemDetail> internalServerError() {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-            HttpStatus.INTERNAL_SERVER_ERROR,
-            "Something went wrong on our side. Please try again later.");
-
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(problem);
+    private static ResponseEntity<Object> body(ErrorCode code, HttpStatusCode status, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setProperty("code", code.name());
+        return ResponseEntity.status(status).body(problem);
     }
 }

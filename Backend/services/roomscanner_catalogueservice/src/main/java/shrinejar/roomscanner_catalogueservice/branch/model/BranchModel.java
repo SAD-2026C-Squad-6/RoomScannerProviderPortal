@@ -7,4 +7,5 @@ public record BranchModel(
     UUID providerId,
     String cityId,
     String name,
-    String address) {}
+    String address,
+    int version) {}

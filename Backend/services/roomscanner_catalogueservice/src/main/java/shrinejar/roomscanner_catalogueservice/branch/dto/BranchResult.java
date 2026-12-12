@@ -4,6 +4,7 @@ import java.util.Map;
 
 import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
 
+/** On STATE_CONFLICT, branch holds the current data so the client can show it (Shared rules, "Concurrent edits"). */
 public record BranchResult(
     BranchResultStatus status,
     BranchView branch,
@@ -19,5 +20,9 @@ public record BranchResult(
 
     public static BranchResult notFound() {
         return new BranchResult(BranchResultStatus.NOT_FOUND, null, Map.of());
+    }
+
+    public static BranchResult conflict(BranchView current, Map<String, FieldError> errors) {
+        return new BranchResult(BranchResultStatus.STATE_CONFLICT, current, errors);
     }
 }

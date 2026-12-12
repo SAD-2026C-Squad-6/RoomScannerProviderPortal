@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -14,14 +15,16 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomAmenitiesForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
-import shrinejar.roomscanner_catalogueservice.room.dto.RoomPackageForm;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomPatchForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResultStatus;
+import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 
-/** CAT-3, CAT-4, CAT-6: a provider manages the rooms of its branches. */
+/** C3, C4, C6, C7 and the room part of C8, on the paths proposed in the development guide. */
 @RestController
 class RoomController {
 
@@ -31,13 +34,13 @@ class RoomController {
         this.roomInternalApi = roomInternalApi;
     }
 
-    @PostMapping("/branches/{branchId}/rooms")
+    // C3: the room starts as DRAFT until Booking and payment accepts its price and quantity
+    @PostMapping("/rooms")
     ResponseEntity<?> createRoom(
         @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
-        @PathVariable UUID branchId,
         @RequestBody RoomForm form) {
 
-        RoomResult result = roomInternalApi.createRoom(providerId, branchId, form);
+        RoomResult result = roomInternalApi.createRoom(providerId, form);
         if (result.status() == RoomResultStatus.SUCCESS) {
             return ResponseEntity.created(URI.create("/rooms/" + result.room().roomId())).body(result.room());
         }
@@ -51,7 +54,7 @@ class RoomController {
 
         return roomInternalApi.listRooms(providerId, branchId)
             .<ResponseEntity<?>>map(ResponseEntity::ok)
-            .orElseGet(() -> Problems.of(HttpStatus.NOT_FOUND, "Branch not found.", null));
+            .orElseGet(() -> Problems.of(ErrorCode.NOT_FOUND, "Branch not found.", null));
     }
 
     @GetMapping("/rooms/{roomId}")
@@ -62,81 +65,44 @@ class RoomController {
         return toResponse(roomInternalApi.getRoom(providerId, roomId), "Room not found.");
     }
 
-    @PutMapping("/rooms/{roomId}")
-    ResponseEntity<?> updateRoom(
+    @PatchMapping("/rooms/{roomId}")
+    ResponseEntity<?> patchRoom(
         @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
         @PathVariable UUID roomId,
-        @RequestBody RoomForm form) {
+        @RequestBody RoomPatchForm form) {
 
-        return toResponse(roomInternalApi.updateRoom(providerId, roomId, form), "Room not found.");
+        return toResponse(roomInternalApi.patchRoom(providerId, roomId, form), "Room not found.");
     }
 
-    @PutMapping("/rooms/{roomId}/amenities/{amenityCode}")
-    ResponseEntity<?> addAmenity(
+    @PutMapping("/rooms/{roomId}/amenities")
+    ResponseEntity<?> replaceAmenities(
         @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
         @PathVariable UUID roomId,
-        @PathVariable String amenityCode) {
+        @RequestBody RoomAmenitiesForm form) {
 
-        return toResponse(roomInternalApi.addAmenity(providerId, roomId, amenityCode), "Room not found.");
+        return toResponse(roomInternalApi.replaceAmenities(providerId, roomId, form), "Room not found.");
     }
 
-    @DeleteMapping("/rooms/{roomId}/amenities/{amenityCode}")
-    ResponseEntity<?> removeAmenity(
-        @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
-        @PathVariable UUID roomId,
-        @PathVariable String amenityCode) {
-
-        return toResponse(roomInternalApi.removeAmenity(providerId, roomId, amenityCode), "Room not found.");
-    }
-
-    // CAT-8: which Premium discount package applies to the room
-    @PutMapping("/rooms/{roomId}/discount-package")
-    ResponseEntity<?> assignPackage(
-        @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
-        @PathVariable UUID roomId,
-        @RequestBody RoomPackageForm form) {
-
-        UUID packageId = form == null ? null : form.packageId();
-        return toResponse(roomInternalApi.assignPackage(providerId, roomId, packageId), "Room not found.");
-    }
-
-    @DeleteMapping("/rooms/{roomId}/discount-package")
-    ResponseEntity<?> removePackage(
-        @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
-        @PathVariable UUID roomId) {
-
-        return toResponse(roomInternalApi.removePackage(providerId, roomId), "Room not found.");
-    }
-
-    // CAT-7: deleting a room moves it to the archive (PP-ROOM-S04); 204 on success
+    // C7: 202 Accepted, because the archive finishes when Booking and payment answers room.closed
     @DeleteMapping("/rooms/{roomId}")
     ResponseEntity<?> archiveRoom(
         @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
         @PathVariable UUID roomId) {
 
-        RoomResult result = roomInternalApi.archiveRoom(providerId, roomId);
+        RoomResult result = roomInternalApi.requestArchive(providerId, roomId);
         if (result.status() == RoomResultStatus.SUCCESS) {
-            return ResponseEntity.noContent().build();
+            return ResponseEntity.status(HttpStatus.ACCEPTED).body(result.room());
         }
         return toResponse(result, "Room not found.");
-    }
-
-    @GetMapping("/branches/{branchId}/archived-rooms")
-    ResponseEntity<?> listArchivedRooms(
-        @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
-        @PathVariable UUID branchId) {
-
-        return roomInternalApi.listArchivedRooms(providerId, branchId)
-            .<ResponseEntity<?>>map(ResponseEntity::ok)
-            .orElseGet(() -> Problems.of(HttpStatus.NOT_FOUND, "Branch not found.", null));
     }
 
     private ResponseEntity<?> toResponse(RoomResult result, String notFoundDetail) {
         return switch (result.status()) {
             case SUCCESS -> ResponseEntity.ok(result.room());
-            case INVALID_FORM -> Problems.of(HttpStatus.BAD_REQUEST, "Some fields are invalid.", result.errors());
-            case NOT_FOUND -> Problems.of(HttpStatus.NOT_FOUND, notFoundDetail, null);
-            case CONFLICT -> Problems.of(HttpStatus.CONFLICT, "The room cannot be changed in its current state.", result.errors());
+            case INVALID_FORM -> Problems.of(ErrorCode.VALIDATION_FAILED, "Some fields are invalid.", result.errors());
+            case NOT_FOUND -> Problems.of(ErrorCode.NOT_FOUND, notFoundDetail, null);
+            case STATE_CONFLICT -> Problems.of(ErrorCode.STATE_CONFLICT, "The room cannot be changed in its current state.",
+                result.errors(), result.room());
         };
     }
 }

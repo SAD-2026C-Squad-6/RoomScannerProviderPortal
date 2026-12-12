@@ -1,10 +1,22 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
+import java.util.Map;
 import java.util.UUID;
 
-/** Room information other modules may use (e.g. the image module checks ownership). */
+/** Room information other modules may use (branch counts and city lock, image access checks). */
 public interface RoomExternalApi {
 
-    /** True when the active room exists and its branch belongs to the provider. */
-    boolean isOwnedBy(UUID roomId, UUID providerId);
+    /**
+     * How the provider may treat a room: MISSING covers another provider's room too, so its existence is not
+     * revealed; NOT_ACTIVE covers DRAFT, ARCHIVE_PENDING and archived rooms, which can be read but not changed.
+     */
+    enum RoomAccess { MISSING, NOT_ACTIVE, ACTIVE }
+
+    RoomAccess accessFor(UUID roomId, UUID providerId);
+
+    /** Number of ACTIVE rooms per branch of the provider; branches without any are absent. */
+    Map<UUID, Integer> activeRoomCountsByBranch(UUID providerId);
+
+    /** True when any room was ever created in the branch, active or archived. */
+    boolean branchHasRooms(UUID branchId);
 }

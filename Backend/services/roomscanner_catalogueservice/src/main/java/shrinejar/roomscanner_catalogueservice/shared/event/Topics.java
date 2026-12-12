@@ -1,13 +1,16 @@
 package shrinejar.roomscanner_catalogueservice.shared.event;
 
-/** Kafka topic names this service publishes to. Agree any change with the consuming service. */
+/**
+ * Kafka topics this service publishes to. Names are Proposed (development guide) and must be agreed
+ * with the consuming team before the API contract freezes; changing one here changes every publisher.
+ */
 public final class Topics {
 
-    /** Room created or changed, consumed by the Booking and Payment Service to keep its Room Copy. */
-    public static final String ROOM_CHANGED = "listing.room-changed";
-
-    /** Room deleted by its provider and moved to the archive, consumed by Booking to stop offering it. */
-    public static final String ROOM_ARCHIVED = "listing.room-archived";
+    /**
+     * Room lifecycle events to Booking and payment: room.created and room.archive-requested share this
+     * topic, keyed by roomId, so Booking always sees a room's events in order (guide, risk R4).
+     */
+    public static final String ROOM_EVENTS = "catalogue.room-events";
 
     private Topics() {}
 }

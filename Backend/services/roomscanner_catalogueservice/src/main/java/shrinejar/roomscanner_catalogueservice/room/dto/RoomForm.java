@@ -1,18 +1,19 @@
 package shrinejar.roomscanner_catalogueservice.room.dto;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
- * Body of create/update room requests (CAT-3, CAT-4).
- * nightlyRate is in minor units (cents; whole dong for VND).
- * On update, a null status or amenities list keeps the room's current value.
+ * Body of the create-room request (C3). Room content is stored here; nightlyPrice (cents), currency (USD),
+ * startingQuantity and the optional packageId are passed on to Booking and payment in room.created and not stored.
  */
 public record RoomForm(
+    UUID branchId,
     String name,
     String roomType,
-    Long nightlyRate,
-    String currency,
     Integer capacity,
-    Integer baseQuantity,
-    String status,
-    List<String> amenities) {}
+    List<String> amenities,
+    Long nightlyPrice,
+    String currency,
+    Integer startingQuantity,
+    UUID packageId) {}

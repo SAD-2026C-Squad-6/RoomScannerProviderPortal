@@ -10,12 +10,15 @@ import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchView;
 import shrinejar.roomscanner_catalogueservice.branch.model.BranchModel;
+import shrinejar.roomscanner_catalogueservice.shared.dto.BranchLocation;
 
 @Repository
 class BranchRepository {
 
+    // activeRoomCount is filled in by the service from the room module
     private static final String SELECT_VIEW = """
-        SELECT b.branch_id, b.name, b.address, b.city_id, c.name AS city_name, c.country_code
+        SELECT b.branch_id, b.name, b.address, b.city_id, c.name AS city_name, c.country_code,
+               b.version, 0 AS active_room_count
         FROM branch b
         JOIN city c ON c.city_id = b.city_id
         """;
@@ -40,12 +43,12 @@ class BranchRepository {
             .update();
     }
 
-    // Returns false when no branch with this id belongs to the provider
-    boolean update(BranchModel branch) {
-        int rows = catalogueDBClient
+    // Raises the version; the caller has already locked the row and checked the version it was sent
+    void update(BranchModel branch) {
+        catalogueDBClient
             .sql("""
                 UPDATE branch
-                SET city_id = :cityId, name = :name, address = :address, updated_at = now()
+                SET city_id = :cityId, name = :name, address = :address, version = version + 1, updated_at = now()
                 WHERE branch_id = :branchId AND provider_id = :providerId
                 """)
             .param("branchId", branch.branchId())
@@ -54,7 +57,34 @@ class BranchRepository {
             .param("name", branch.name())
             .param("address", branch.address())
             .update();
-        return rows == 1;
+    }
+
+    // Locks the provider's branch row until the transaction ends (R14)
+    Optional<BranchModel> lockOwned(UUID branchId, UUID providerId) {
+        return catalogueDBClient
+            .sql("""
+                SELECT branch_id, provider_id, city_id, name, address, version
+                FROM branch WHERE branch_id = :branchId AND provider_id = :providerId
+                FOR UPDATE
+                """)
+            .param("branchId", branchId)
+            .param("providerId", providerId)
+            .query(BranchModel.class)
+            .optional();
+    }
+
+    Optional<BranchLocation> lockOwnedLocation(UUID branchId, UUID providerId) {
+        return catalogueDBClient
+            .sql("""
+                SELECT b.branch_id, b.city_id, c.time_zone
+                FROM branch b JOIN city c ON c.city_id = b.city_id
+                WHERE b.branch_id = :branchId AND b.provider_id = :providerId
+                FOR UPDATE OF b
+                """)
+            .param("branchId", branchId)
+            .param("providerId", providerId)
+            .query(BranchLocation.class)
+            .optional();
     }
 
     boolean existsByIdAndProvider(UUID branchId, UUID providerId) {

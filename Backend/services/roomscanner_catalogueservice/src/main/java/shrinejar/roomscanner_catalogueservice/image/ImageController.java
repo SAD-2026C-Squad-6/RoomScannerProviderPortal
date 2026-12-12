@@ -6,7 +6,7 @@ import java.time.Duration;
 import java.util.UUID;
 
 import org.springframework.http.CacheControl;
-import org.springframework.http.HttpStatus;
+
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -22,6 +22,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageOrderForm;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResult;
+import shrinejar.roomscanner_catalogueservice.image.dto.ImageResultStatus;
+import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 
@@ -44,11 +46,10 @@ class ImageController {
 
         byte[] bytes = file == null ? null : file.getBytes();
         ImageResult result = imageInternalApi.upload(providerId, roomId, bytes);
-        return switch (result.status()) {
-            case SUCCESS -> ResponseEntity.created(URI.create(result.image().url())).body(result.image());
-            case INVALID -> Problems.of(HttpStatus.BAD_REQUEST, "The image was not accepted.", result.errors());
-            case NOT_FOUND -> Problems.of(HttpStatus.NOT_FOUND, "Room not found.", null);
-        };
+        if (result.status() == ImageResultStatus.SUCCESS) {
+            return ResponseEntity.created(URI.create(result.image().url())).body(result.image());
+        }
+        return error(result, "Room not found.");
     }
 
     @GetMapping("/rooms/{roomId}/images")
@@ -85,14 +86,26 @@ class ImageController {
                 .contentType(MediaType.parseMediaType(image.contentType()))
                 .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
                 .body(image.bytes()))
-            .orElseGet(() -> Problems.of(HttpStatus.NOT_FOUND, "Image not found.", null));
+            .orElseGet(() -> Problems.of(ErrorCode.NOT_FOUND, "Image not found.", null));
     }
 
     private ResponseEntity<?> toListResponse(ImageResult result, String notFoundDetail) {
+        if (result.status() == ImageResultStatus.SUCCESS) {
+            return ResponseEntity.ok(result.images());
+        }
+        return error(result, notFoundDetail);
+    }
+
+    // Each outcome maps to the guide's error code and HTTP status
+    private ResponseEntity<?> error(ImageResult result, String notFoundDetail) {
         return switch (result.status()) {
-            case SUCCESS -> ResponseEntity.ok(result.images());
-            case INVALID -> Problems.of(HttpStatus.BAD_REQUEST, "Some fields are invalid.", result.errors());
-            case NOT_FOUND -> Problems.of(HttpStatus.NOT_FOUND, notFoundDetail, null);
+            case SUCCESS -> throw new IllegalStateException("Not an error");
+            case INVALID -> Problems.of(ErrorCode.VALIDATION_FAILED, "Some fields are invalid.", result.errors());
+            case NOT_FOUND -> Problems.of(ErrorCode.NOT_FOUND, notFoundDetail, null);
+            case STATE_CONFLICT -> Problems.of(ErrorCode.STATE_CONFLICT, "Images can be changed only on an active room.", result.errors());
+            case LIMIT_REACHED -> Problems.of(ErrorCode.LIMIT_REACHED, "The room already has the maximum number of images.", result.errors());
+            case FILE_TOO_LARGE -> Problems.of(ErrorCode.FILE_TOO_LARGE, "The image is larger than the size limit.", result.errors());
+            case UNSUPPORTED_FILE -> Problems.of(ErrorCode.UNSUPPORTED_FILE, "Only JPEG and PNG images are accepted.", result.errors());
         };
     }
 }
