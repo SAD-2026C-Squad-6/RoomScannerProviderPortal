@@ -13,6 +13,8 @@ npm run dev            # http://localhost:5173, /api proxied to the gateway
 npm run typecheck
 npm run lint           # oxlint
 npm test               # Vitest (happy-dom + Testing Library)
+npx playwright install chromium   # once per machine or after upgrading Playwright
+npm run test:e2e       # Chromium smoke test; starts Vite on port 5174
 npm run test:coverage  # target: hooks + services >= 70%
 npm run build
 ```
