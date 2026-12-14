@@ -8,4 +8,5 @@ public record AccountDirectoryEntryModel(
     String email,
     String phoneDialCode,
     String phoneNumber,
-    short shardId) {}
+    short shardId,
+    String googleSubject) {}

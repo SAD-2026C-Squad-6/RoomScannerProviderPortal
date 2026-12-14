@@ -34,7 +34,7 @@ class AccountServiceTest {
 
     @BeforeEach
     void directoryAcceptsTheClaim() {
-        when(directory.insert(any())).thenReturn(new AccountIdentifierUsage(false, false));
+        when(directory.insert(any())).thenReturn(new AccountIdentifierUsage(false, false, false));
     }
 
     @Test
@@ -59,11 +59,12 @@ class AccountServiceTest {
         ArgumentCaptor<AccountModel> stored = ArgumentCaptor.forClass(AccountModel.class);
         verify(shards).insert(anyShort(), stored.capture());
         assertThat(stored.getValue().passwordHash()).isNull();
+        assertThat(claimedEntry().googleSubject()).isEqualTo("google-sub-1");
     }
 
     @Test
     void takenIdentifierStopsBeforeTheShard() {
-        when(directory.insert(any())).thenReturn(new AccountIdentifierUsage(true, true));
+        when(directory.insert(any())).thenReturn(new AccountIdentifierUsage(true, true, false));
 
         assertThat(service.createAccount(request("Sample#Pass1"))).containsOnlyKeys("email", "phoneNumber");
 
@@ -93,17 +94,28 @@ class AccountServiceTest {
 
     @Test
     void availabilityNamesOnlyTheTakenIdentifiers() {
-        when(directory.checkIdentifierUsage("provider@example.com", "+84", "912345678"))
-            .thenReturn(new AccountIdentifierUsage(false, true));
+        when(directory.checkIdentifierUsage("provider@example.com", "+84", "912345678", null))
+            .thenReturn(new AccountIdentifierUsage(false, true, false));
 
-        assertThat(service.checkAccountIdentifierAvailability("provider@example.com", "+84", "912345678"))
+        assertThat(service.checkAccountIdentifierAvailability("provider@example.com", "+84", "912345678", null))
             .containsOnlyKeys("phoneNumber")
             .allSatisfy((field, error) -> assertThat(error.code()).isEqualTo("OCCUPIED"));
     }
 
+    @Test
+    void registeredGoogleAccountAdvisesGoogleSignIn() {
+        when(directory.checkIdentifierUsage("provider@example.com", null, null, "google-sub-1"))
+            .thenReturn(new AccountIdentifierUsage(true, false, true));
+
+        assertThat(service.checkAccountIdentifierAvailability("provider@example.com", null, null, "google-sub-1"))
+            .containsOnlyKeys("email")
+            .allSatisfy((field, error) -> assertThat(error.message()).contains("Sign in with Google"));
+    }
+
     private static NewAccountRequest request(String password) {
         return new NewAccountRequest("provider@example.com", "+84", "912345678", "VN", "Acme Stay", "1 Test Street",
-            password, password == null ? AuthProvider.GOOGLE : AuthProvider.LOCAL, Role.USER, password == null);
+            password, password == null ? AuthProvider.GOOGLE : AuthProvider.LOCAL, Role.USER, password == null,
+            password == null ? "google-sub-1" : null);
     }
 
     private AccountDirectoryEntryModel claimedEntry() {

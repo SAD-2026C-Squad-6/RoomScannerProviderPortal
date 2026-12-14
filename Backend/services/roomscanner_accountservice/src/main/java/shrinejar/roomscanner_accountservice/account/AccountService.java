@@ -35,8 +35,8 @@ class AccountService implements AccountExternalApi {
     }
 
     @Override
-    public Map<String, FieldError> checkAccountIdentifierAvailability(String email, String phoneDialCode, String phoneNumber) {
-        return takenErrors(accountDirectoryRepository.checkIdentifierUsage(email, phoneDialCode, phoneNumber));
+    public Map<String, FieldError> checkAccountIdentifierAvailability(String email, String phoneDialCode, String phoneNumber, String googleSubject) {
+        return takenErrors(accountDirectoryRepository.checkIdentifierUsage(email, phoneDialCode, phoneNumber, googleSubject));
     }
 
     @Override
@@ -55,7 +55,8 @@ class AccountService implements AccountExternalApi {
                     account.email(),
                     account.phoneDialCode(),
                     account.phoneNumber(),
-                    shard)));
+                    shard,
+                    request.googleSubject())));
         if (!errors.isEmpty()) {
             return errors;
         }
@@ -87,6 +88,10 @@ class AccountService implements AccountExternalApi {
         }
         if (usage.phoneTaken()) {
             errors.put("phoneNumber", new FieldError("OCCUPIED", "Phone number has been registered by another account"));
+        }
+        // Checked last, so it replaces the email message with more useful advice
+        if (usage.googleSubjectTaken()) {
+            errors.put("email", new FieldError("OCCUPIED", "You already have an account. Sign in with Google instead"));
         }
 
         return errors;

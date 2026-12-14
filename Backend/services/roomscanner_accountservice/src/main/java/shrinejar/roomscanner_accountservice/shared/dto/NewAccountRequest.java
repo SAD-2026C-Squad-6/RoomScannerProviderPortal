@@ -13,4 +13,5 @@ public record NewAccountRequest(
     String password,      // as typed; the account module hashes it. Null for SSO accounts
     AuthProvider authProvider,
     Role role,
-    boolean emailVerified) {}
+    boolean emailVerified,
+    String googleSubject) {}   // null for form accounts

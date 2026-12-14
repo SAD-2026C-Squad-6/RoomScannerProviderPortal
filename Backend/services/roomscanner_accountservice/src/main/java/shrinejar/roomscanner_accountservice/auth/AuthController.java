@@ -8,6 +8,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import shrinejar.roomscanner_accountservice.auth.dto.AccountRegisterForm;
+import shrinejar.roomscanner_accountservice.auth.dto.SSORegisterForm;
+import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInRequest;
+import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInResponse;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -23,5 +26,16 @@ class AuthController {
     @ResponseStatus(HttpStatus.CREATED)
     void formRegister(@RequestBody AccountRegisterForm registerForm) {
         authInternalApi.formRegister(registerForm);
+    }
+
+    @PostMapping("/sso-sign-in")
+    SSOSignInResponse ssoSignIn(@RequestBody SSOSignInRequest request) {
+        return authInternalApi.ssoSignIn(request);
+    }
+
+    @PostMapping("/sso-register")
+    @ResponseStatus(HttpStatus.CREATED)
+    void ssoRegister(@RequestBody SSORegisterForm registerForm) {
+        authInternalApi.ssoRegister(registerForm);
     }
 }
