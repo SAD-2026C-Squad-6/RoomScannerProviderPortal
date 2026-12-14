@@ -89,7 +89,7 @@ Edits to a branch, a room or its amenities must send the `version` you last read
 
 A double-click or a retry after a lost connection could create the same thing twice. To prevent that, send an `Idempotency-Key` header with the three creates: `POST /branches`, `POST /rooms` and `POST /rooms/{roomId}/images`.
 
-- Make a new random key (`crypto.randomUUID()`) when the form opens, and send **the same key** every time that form is submitted or retried. Use a new key for the next create.
+- Make a new random key when the form opens, for example with the `uuid` package. Don't use `crypto.randomUUID()`: browsers only have it on HTTPS and `localhost`, so it fails in a demo over plain HTTP. Send **the same key** every time that form is submitted or retried. Use a new key for the next create.
 - **Same key, same request:** nothing new is created. You get the first reply again, with 201.
 - **Same key, different request:** 409 `STATE_CONFLICT`, with `errors["Idempotency-Key"].code` set to `REUSED`.
 - **If the create fails,** the key is free again, so the provider can correct the form and resend it with the same key.

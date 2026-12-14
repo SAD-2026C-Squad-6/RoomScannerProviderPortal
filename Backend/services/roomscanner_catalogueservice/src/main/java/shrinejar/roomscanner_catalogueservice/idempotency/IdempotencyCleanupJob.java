@@ -19,7 +19,7 @@ class IdempotencyCleanupJob {
         this.idempotencyRepository = idempotencyRepository;
     }
 
-    @Scheduled(cron = "${app.idempotency.cleanup-cron}")
+    @Scheduled(cron = "${app.idempotency.cleanup-cron}", zone = "Asia/Ho_Chi_Minh")
     void deleteExpiredKeys() {
         log.info("Deleted {} expired idempotency keys", idempotencyRepository.deleteExpired(OffsetDateTime.now()));
     }
