@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import shrinejar.roomscanner_accountservice.auth.dto.AccountRegisterForm;
 
 @RestController
-@RequestMapping("/auth")
+@RequestMapping("/api/v1/auth")
 class AuthController {
 
     private final AuthInternalApi authInternalApi;
@@ -19,9 +19,9 @@ class AuthController {
         this.authInternalApi = authInternalApi;
     }
 
-    @PostMapping("/register")
+    @PostMapping("/form-register")
     @ResponseStatus(HttpStatus.CREATED)
-    void formRegister(@RequestBody AccountRegisterForm formData) {
-        authInternalApi.registerAccountWithForm(formData);
+    void formRegister(@RequestBody AccountRegisterForm registerForm) {
+        authInternalApi.formRegister(registerForm);
     }
 }

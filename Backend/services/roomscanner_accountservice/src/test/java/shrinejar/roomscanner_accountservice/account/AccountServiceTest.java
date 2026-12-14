@@ -1,0 +1,114 @@
+package shrinejar.roomscanner_accountservice.account;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyShort;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryModel;
+import shrinejar.roomscanner_accountservice.account.model.AccountModel;
+import shrinejar.roomscanner_accountservice.shared.dto.NewAccountRequest;
+import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
+import shrinejar.roomscanner_accountservice.shared.enums.Role;
+
+/** Account creation with both repositories faked; the SQL itself is not covered here. */
+class AccountServiceTest {
+
+    private final AccountDirectoryRepository directory = mock(AccountDirectoryRepository.class);
+    private final AccountRepository shards = mock(AccountRepository.class);
+    private final PasswordEncoder encoder = new BCryptPasswordEncoder(4);   // lowest cost, to keep tests fast
+    private final AccountService service = new AccountService(directory, shards, encoder);
+
+    @BeforeEach
+    void directoryAcceptsTheClaim() {
+        when(directory.insert(any())).thenReturn(new AccountIdentifierUsage(false, false));
+    }
+
+    @Test
+    void storesAccountInItsCountryShardWithHashedPassword() {
+        assertThat(service.createAccount(request("Sample#Pass1"))).isEmpty();
+
+        AccountDirectoryEntryModel entry = claimedEntry();
+        ArgumentCaptor<AccountModel> stored = ArgumentCaptor.forClass(AccountModel.class);
+        verify(shards).insert(eq((short) 1), stored.capture());
+
+        assertThat(entry.shardId()).isEqualTo((short) 1);
+        assertThat(stored.getValue().id()).isEqualTo(entry.id());
+        assertThat(stored.getValue().email()).isEqualTo("provider@example.com");
+        assertThat(stored.getValue().passwordHash()).isNotEqualTo("Sample#Pass1");
+        assertThat(encoder.matches("Sample#Pass1", stored.getValue().passwordHash())).isTrue();
+    }
+
+    @Test
+    void accountWithoutPasswordStoresNoHash() {
+        service.createAccount(request(null));
+
+        ArgumentCaptor<AccountModel> stored = ArgumentCaptor.forClass(AccountModel.class);
+        verify(shards).insert(anyShort(), stored.capture());
+        assertThat(stored.getValue().passwordHash()).isNull();
+    }
+
+    @Test
+    void takenIdentifierStopsBeforeTheShard() {
+        when(directory.insert(any())).thenReturn(new AccountIdentifierUsage(true, true));
+
+        assertThat(service.createAccount(request("Sample#Pass1"))).containsOnlyKeys("email", "phoneNumber");
+
+        verifyNoInteractions(shards);
+        verify(directory, never()).delete(any());
+    }
+
+    @Test
+    void failedShardInsertReleasesTheClaim() {
+        RuntimeException failure = new IllegalStateException("shard down");
+        doThrow(failure).when(shards).insert(anyShort(), any());
+
+        assertThatThrownBy(() -> service.createAccount(request("Sample#Pass1"))).isSameAs(failure);
+
+        AccountDirectoryEntryModel entry = claimedEntry();
+        verify(directory).delete(entry.id());
+    }
+
+    @Test
+    void failedCleanupStillReportsTheOriginalError() {
+        RuntimeException failure = new IllegalStateException("shard down");
+        doThrow(failure).when(shards).insert(anyShort(), any());
+        doThrow(new IllegalStateException("directory down")).when(directory).delete(any());
+
+        assertThatThrownBy(() -> service.createAccount(request("Sample#Pass1"))).isSameAs(failure);
+    }
+
+    @Test
+    void availabilityNamesOnlyTheTakenIdentifiers() {
+        when(directory.checkIdentifierUsage("provider@example.com", "+84", "912345678"))
+            .thenReturn(new AccountIdentifierUsage(false, true));
+
+        assertThat(service.checkAccountIdentifierAvailability("provider@example.com", "+84", "912345678"))
+            .containsOnlyKeys("phoneNumber")
+            .allSatisfy((field, error) -> assertThat(error.code()).isEqualTo("OCCUPIED"));
+    }
+
+    private static NewAccountRequest request(String password) {
+        return new NewAccountRequest("provider@example.com", "+84", "912345678", "VN", "Acme Stay", "1 Test Street",
+            password, password == null ? AuthProvider.GOOGLE : AuthProvider.LOCAL, Role.USER, password == null);
+    }
+
+    private AccountDirectoryEntryModel claimedEntry() {
+        ArgumentCaptor<AccountDirectoryEntryModel> entry = ArgumentCaptor.forClass(AccountDirectoryEntryModel.class);
+        verify(directory).insert(entry.capture());
+        return entry.getValue();
+    }
+}

@@ -1,4 +1,4 @@
-package shrinejar.roomscanner_accountservice.auth.config;
+package shrinejar.roomscanner_accountservice.account.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

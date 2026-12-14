@@ -32,7 +32,6 @@ class AccountDirectoryRepository {
             .single();
     }
 
-    // Returns which identifiers were already taken; both false means the entry was inserted
     AccountIdentifierUsage insert(AccountDirectoryEntryModel entry) {
         try {
             directory

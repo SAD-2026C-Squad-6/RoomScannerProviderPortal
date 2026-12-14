@@ -2,8 +2,8 @@ package shrinejar.roomscanner_accountservice.account.model;
 
 import java.util.UUID;
 
-import shrinejar.roomscanner_accountservice.shared.dto.AuthProvider;
-import shrinejar.roomscanner_accountservice.shared.dto.Role;
+import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
+import shrinejar.roomscanner_accountservice.shared.enums.Role;
 
 /** A row of the accounts table in a shard. */
 public record AccountModel(

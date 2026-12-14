@@ -20,11 +20,11 @@ class DatabaseConfigs {
 
     // ---------- Account shards ----------
     @Bean
-    Map<Integer, DataSource> accountDBDataSources(DatabaseProperties dbProps) {
-        Map<Integer, DataSource> shards = new LinkedHashMap<>();
+    Map<Short, DataSource> accountDBDataSources(DatabaseProperties dbProps) {
+        Map<Short, DataSource> shards = new LinkedHashMap<>();
 
-        // Create a connection pool for each shard and applies starter schema if needed
-        for (int i = 0; i < dbProps.shardUrls().size(); i++) {
+        // Create a connection pool for each shard and apply the starter schema if needed
+        for (short i = 0; i < dbProps.shardUrls().size(); i++) {
             HikariDataSource pool = createHikariPool(dbProps.shardUrls().get(i), dbProps, "shard-" + i + "-pool");
             migrate(pool, "classpath:db/migration/account_shards");
             shards.put(i, pool);
@@ -34,10 +34,10 @@ class DatabaseConfigs {
     }
 
     @Bean
-    Map<Integer, JdbcClient> accountDBClients(@Qualifier("accountDBDataSources") Map<Integer, DataSource> shards) {
-        Map<Integer, JdbcClient> clients = new LinkedHashMap<>();
+    Map<Short, JdbcClient> accountDBClients(@Qualifier("accountDBDataSources") Map<Short, DataSource> shards) {
+        Map<Short, JdbcClient> clients = new LinkedHashMap<>();
 
-        // Create a client for each of the connection pool
+        // Create a client for each of the connection pools
         shards.forEach((number, dataSource) -> clients.put(number, JdbcClient.create(dataSource)));
 
         return clients;
@@ -46,7 +46,7 @@ class DatabaseConfigs {
     // ---------- Account directory ----------
     @Bean
     DataSource directoryDBDataSource(DatabaseProperties dbProps) {
-        // Create a connection pool and applies starter schema if needed for account directory database
+        // Create a connection pool for the account directory and apply the starter schema if needed
         HikariDataSource pool = createHikariPool(dbProps.directoryUrl(), dbProps, "directory-pool");
         migrate(pool, "classpath:db/migration/account_directory");
         return pool;

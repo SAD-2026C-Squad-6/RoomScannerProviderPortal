@@ -12,13 +12,13 @@ import shrinejar.roomscanner_accountservice.account.model.AccountModel;
 @Repository
 class AccountRepository {
 
-    private final Map<Integer, JdbcClient> shardClients;
+    private final Map<Short, JdbcClient> shardClients;
 
-    AccountRepository(@Qualifier("accountDBClients") Map<Integer, JdbcClient> shardClients) {
+    AccountRepository(@Qualifier("accountDBClients") Map<Short, JdbcClient> shardClients) {
         this.shardClients = shardClients;
     }
 
-    void insert(int shardId, AccountModel account) {
+    void insert(short shardId, AccountModel account) {
         clientFor(shardId)
             .sql("""
                 INSERT INTO accounts (id, email, phone_dial_code, phone_number, country, company_name,
@@ -41,7 +41,7 @@ class AccountRepository {
             .update();
     }
 
-    private JdbcClient clientFor(int shardId) {
+    private JdbcClient clientFor(short shardId) {
         JdbcClient client = shardClients.get(shardId);
         if (client == null) {
             throw new IllegalStateException("No database configured for shard " + shardId);
