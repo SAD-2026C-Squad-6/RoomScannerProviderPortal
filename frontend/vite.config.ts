@@ -31,7 +31,8 @@ export default defineConfig(({ mode }) => {
       css: false,
       coverage: {
         provider: 'v8',
-        include: ['src/**/hooks/**', 'src/**/services/**', 'src/shared/**'],
+        include: ['src/**/hooks/**', 'src/**/services/**', 'src/shared/**', 'src/state/**', 'src/headless/**'],
+        exclude: ['**/*.test.*', '**/index.ts', '**/types.ts', '**/*.styles.ts'],
       },
     },
   }
