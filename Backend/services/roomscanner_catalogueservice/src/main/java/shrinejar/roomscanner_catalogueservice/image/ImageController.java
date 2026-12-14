@@ -20,10 +20,13 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi;
+import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi.CreateRequest;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageOrderForm;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResult;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResultStatus;
 import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
+import shrinejar.roomscanner_catalogueservice.shared.web.IdempotencyKeyHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 
@@ -32,20 +35,26 @@ import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 class ImageController {
 
     private final ImageInternalApi imageInternalApi;
+    private final IdempotencyExternalApi idempotencyExternalApi;
 
-    ImageController(ImageInternalApi imageInternalApi) {
+    ImageController(ImageInternalApi imageInternalApi, IdempotencyExternalApi idempotencyExternalApi) {
         this.imageInternalApi = imageInternalApi;
+        this.idempotencyExternalApi = idempotencyExternalApi;
     }
 
     // Multipart upload with one part named "file"
     @PostMapping(path = "/rooms/{roomId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     ResponseEntity<?> upload(
         @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
+        @RequestHeader(name = IdempotencyKeyHeader.NAME, required = false) String idempotencyKey,
         @PathVariable UUID roomId,
         @RequestPart(name = "file", required = false) MultipartFile file) throws IOException {
 
         byte[] bytes = file == null ? null : file.getBytes();
-        ImageResult result = imageInternalApi.upload(providerId, roomId, bytes);
+        ImageResult result = idempotencyExternalApi.once(
+            new CreateRequest(providerId, idempotencyKey, "POST /rooms/" + roomId + "/images", bytes), ImageResult.class,
+            uploaded -> uploaded.status() == ImageResultStatus.SUCCESS,
+            () -> imageInternalApi.upload(providerId, roomId, bytes));
         if (result.status() == ImageResultStatus.SUCCESS) {
             return ResponseEntity.created(URI.create(result.image().url())).body(result.image());
         }

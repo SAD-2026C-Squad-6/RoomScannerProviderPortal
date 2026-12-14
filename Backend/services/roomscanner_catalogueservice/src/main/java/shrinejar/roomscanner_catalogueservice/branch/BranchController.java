@@ -18,7 +18,10 @@ import shrinejar.roomscanner_catalogueservice.branch.dto.BranchForm;
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchResult;
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchResultStatus;
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchView;
+import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi;
+import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi.CreateRequest;
 import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
+import shrinejar.roomscanner_catalogueservice.shared.web.IdempotencyKeyHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 
@@ -28,17 +31,23 @@ import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 class BranchController {
 
     private final BranchInternalApi branchInternalApi;
+    private final IdempotencyExternalApi idempotencyExternalApi;
 
-    BranchController(BranchInternalApi branchInternalApi) {
+    BranchController(BranchInternalApi branchInternalApi, IdempotencyExternalApi idempotencyExternalApi) {
         this.branchInternalApi = branchInternalApi;
+        this.idempotencyExternalApi = idempotencyExternalApi;
     }
 
     @PostMapping
     ResponseEntity<?> createBranch(
         @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
+        @RequestHeader(name = IdempotencyKeyHeader.NAME, required = false) String idempotencyKey,
         @RequestBody BranchForm form) {
 
-        BranchResult result = branchInternalApi.createBranch(providerId, form);
+        BranchResult result = idempotencyExternalApi.once(
+            new CreateRequest(providerId, idempotencyKey, "POST /branches", form), BranchResult.class,
+            created -> created.status() == BranchResultStatus.SUCCESS,
+            () -> branchInternalApi.createBranch(providerId, form));
         if (result.status() == BranchResultStatus.SUCCESS) {
             return ResponseEntity.created(URI.create("/branches/" + result.branch().branchId())).body(result.branch());
         }

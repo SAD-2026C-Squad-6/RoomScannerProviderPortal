@@ -26,6 +26,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
 import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
+import shrinejar.roomscanner_catalogueservice.shared.web.IdempotencyKeyException;
+import shrinejar.roomscanner_catalogueservice.shared.web.IdempotencyKeyHeader;
+import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 import tools.jackson.core.JacksonException;
 
@@ -109,6 +112,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ResponseEntity<Object> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         return body(ErrorCode.VALIDATION_FAILED, ErrorCode.VALIDATION_FAILED.status(),
             "The value of '" + ex.getName() + "' has the wrong format.");
+    }
+
+    @ExceptionHandler(IdempotencyKeyException.class)
+    ResponseEntity<ProblemDetail> handleIdempotencyKey(IdempotencyKeyException ex) {
+        return Problems.of(ex.code(), ex.getMessage(), Map.of(IdempotencyKeyHeader.NAME, ex.error()));
     }
 
     // The database cannot be reached: a temporary fault, so 503 lets clients retry
