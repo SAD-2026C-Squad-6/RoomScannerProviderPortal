@@ -2,8 +2,8 @@ package shrinejar.roomscanner_accountservice.shared.helper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BiConsumer;
 
 import org.junit.jupiter.api.Test;
@@ -108,9 +108,9 @@ class FieldFormatToolsetTest {
     }
 
     // The error code a rule reports for the value, or null when the value is accepted
-    private static String codeFrom(String value, BiConsumer<String, Map<String, FieldError>> rule) {
-        Map<String, FieldError> errors = new LinkedHashMap<>();
+    private static String codeFrom(String value, BiConsumer<String, List<FieldError>> rule) {
+        List<FieldError> errors = new ArrayList<>();
         rule.accept(value, errors);
-        return errors.values().stream().findFirst().map(FieldError::code).orElse(null);
+        return errors.stream().findFirst().map(FieldError::code).orElse(null);
     }
 }

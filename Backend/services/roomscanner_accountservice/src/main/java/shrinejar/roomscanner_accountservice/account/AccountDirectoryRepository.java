@@ -1,6 +1,7 @@
 package shrinejar.roomscanner_accountservice.account;
 
 import java.sql.Types;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -34,6 +35,14 @@ class AccountDirectoryRepository {
             .param("googleSubject", googleSubject, Types.VARCHAR)
             .query(AccountIdentifierUsage.class)
             .single();
+    }
+
+    Optional<UUID> findAccountIdByGoogleSubject(String googleSubject) {
+        return directory
+            .sql("SELECT account_id FROM account_directory WHERE google_subject = :googleSubject")
+            .param("googleSubject", googleSubject)
+            .query(UUID.class)
+            .optional();
     }
 
     AccountIdentifierUsage insert(AccountDirectoryEntryModel entry) {

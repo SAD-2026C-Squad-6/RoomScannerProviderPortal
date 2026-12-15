@@ -3,6 +3,8 @@ package shrinejar.roomscanner_accountservice.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -13,22 +15,35 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultMatcher;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import shrinejar.roomscanner_accountservice.account.AccountExternalApi;
 import shrinejar.roomscanner_accountservice.auth.dto.GoogleIdentity;
+import shrinejar.roomscanner_accountservice.auth.dto.RefreshSession;
+import shrinejar.roomscanner_accountservice.auth.lib.AccessTokenIssuer;
+import shrinejar.roomscanner_accountservice.auth.lib.GoogleClient;
 import shrinejar.roomscanner_accountservice.shared.GlobalExceptionHandler;
 import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
 import shrinejar.roomscanner_accountservice.shared.dto.NewAccountRequest;
@@ -43,14 +58,15 @@ class AuthControllerTest {
 
     private static final GoogleIdentity LAN = new GoogleIdentity("sub-lan", "lan@gmail.com");
 
-    // A mock returns an empty map by default, which means "nothing is taken"
+    // A mock returns an empty list by default, which means "nothing is taken"
     private final AccountExternalApi accountApi = mock(AccountExternalApi.class);
-    // These two return an empty Optional by default: Google rejects the code, the token is unknown
+    // These two return an empty Optional by default: Google rejects the token, the token is unknown
     private final GoogleClient googleClient = mock(GoogleClient.class);
-    private final RegisterTokenCache tokenCache = mock(RegisterTokenCache.class);
+    private final AccountServiceCache tokenCache = mock(AccountServiceCache.class);
+    private final AccessTokenIssuer tokenIssuer = mock(AccessTokenIssuer.class);
 
     private final MockMvc mvc = MockMvcBuilders
-        .standaloneSetup(new AuthController(new AuthService(accountApi, googleClient, tokenCache)))
+        .standaloneSetup(new AuthController(new AuthService(accountApi, googleClient, tokenCache, tokenIssuer)))
         .setControllerAdvice(new GlobalExceptionHandler())
         .build();
 
@@ -117,6 +133,8 @@ class AuthControllerTest {
 
         register(validForm())
             .andExpect(status().isConflict())
+            // The field name is the key only, not repeated inside
+            .andExpect(jsonPath("$.errors.email.field").doesNotExist())
             .andExpect(jsonPath("$.errors.email.code").value("OCCUPIED"));
 
         verify(accountApi, never()).createAccount(any());
@@ -158,52 +176,125 @@ class AuthControllerTest {
 
     @Test
     void ssoSignInGivesANewUserARegistrationToken() throws Exception {
-        when(googleClient.redeemSSOToken("good-code")).thenReturn(Optional.of(LAN));
-        when(tokenCache.save(LAN)).thenReturn("ticket");
+        when(googleClient.redeemSSOToken("good-token")).thenReturn(Optional.of(LAN));
+        when(tokenCache.saveSignUp(LAN)).thenReturn("ticket");
 
-        postJson("sso-sign-in", Map.of("code", "good-code"))
+        postJson("sso-sign-in", Map.of("token", "good-token"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("REGISTRATION_REQUIRED"))
             .andExpect(jsonPath("$.registrationToken").value("ticket"))
-            .andExpect(jsonPath("$.email").value("lan@gmail.com"));
+            .andExpect(jsonPath("$.accessToken").value(nullValue()))
+            .andExpect(jsonPath("$.email").value("lan@gmail.com"))
+            .andExpect(cookie().doesNotExist("refreshToken"));
 
         verify(accountApi).checkAccountIdentifierAvailability("lan@gmail.com", null, null, "sub-lan");
+        verifyNoInteractions(tokenIssuer);
     }
 
     @Test
-    void ssoSignInWithoutACodeDoesNotAskGoogle() throws Exception {
+    void ssoSignInLogsInARegisteredGoogleAccount() throws Exception {
+        UUID accountId = UUID.randomUUID();
+        when(googleClient.redeemSSOToken("good-token")).thenReturn(Optional.of(LAN));
+        when(accountApi.findAccountIdByGoogleSubject("sub-lan")).thenReturn(Optional.of(accountId));
+        when(tokenIssuer.issue(accountId, "lan@gmail.com", "sub-lan")).thenReturn("access-token");
+        when(tokenCache.saveRefreshToken(new RefreshSession(accountId, "lan@gmail.com", "sub-lan"))).thenReturn("refresh-token");
+
+        postJson("sso-sign-in", Map.of("token", "good-token"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("LOGGED_IN"))
+            .andExpect(jsonPath("$.accessToken").value("access-token"))
+            .andExpect(jsonPath("$.registrationToken").value(nullValue()))
+            .andExpect(jsonPath("$.email").value("lan@gmail.com"))
+            .andExpectAll(refreshCookieIs("refresh-token"))
+            // The refresh token travels in the cookie only
+            .andExpect(content().string(not(containsString("refresh-token"))));
+
+        // Their own email must not be reported as taken, and no sign-up is started
+        verify(accountApi, never()).checkAccountIdentifierAvailability(any(), any(), any(), any());
+        verify(tokenCache, never()).saveSignUp(any());
+    }
+
+    @Test
+    void ssoSignInWithoutATokenDoesNotAskGoogle() throws Exception {
         postJson("sso-sign-in", Map.of())
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errors.code.code").value("INVALID_VALUE"));
+            .andExpect(jsonPath("$.errors.token.code").value("REQUIRED"));
 
         verify(googleClient, never()).redeemSSOToken(anyString());
-        verifyNoInteractions(accountApi, tokenCache);
+        verifyNoInteractions(accountApi, tokenCache, tokenIssuer);
     }
 
     @Test
-    void ssoSignInWithARejectedCodeIssuesNoToken() throws Exception {
-        postJson("sso-sign-in", Map.of("code", "used-code"))
+    void ssoSignInWithARejectedTokenIssuesNoToken() throws Exception {
+        postJson("sso-sign-in", Map.of("token", "used-token"))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errors.code.code").value("INVALID_VALUE"));
+            .andExpect(jsonPath("$.errors.token.code").value("INVALID_VALUE"));
 
-        verifyNoInteractions(accountApi, tokenCache);
+        verifyNoInteractions(accountApi, tokenCache, tokenIssuer);
     }
 
     @Test
-    void ssoSignInForARegisteredAccountIssuesNoToken() throws Exception {
-        when(googleClient.redeemSSOToken("good-code")).thenReturn(Optional.of(LAN));
+    void ssoSignInWithAPasswordAccountsEmailIsRejected() throws Exception {
+        when(googleClient.redeemSSOToken("good-token")).thenReturn(Optional.of(LAN));
         when(accountApi.checkAccountIdentifierAvailability(any(), any(), any(), any())).thenReturn(emailTaken());
 
-        postJson("sso-sign-in", Map.of("code", "good-code")).andExpect(status().isConflict());
+        postJson("sso-sign-in", Map.of("token", "good-token")).andExpect(status().isConflict());
 
-        verifyNoInteractions(tokenCache);
+        verifyNoInteractions(tokenCache, tokenIssuer);
+    }
+
+    // ---------- refresh ----------
+
+    @Test
+    void refreshSwapsTheCookieForANewPair() throws Exception {
+        RefreshSession session = new RefreshSession(UUID.randomUUID(), "lan@gmail.com", "sub-lan");
+        when(tokenCache.takeRefreshToken("old-token")).thenReturn(Optional.of(session));
+        when(tokenIssuer.issue(session.accountId(), "lan@gmail.com", "sub-lan")).thenReturn("new-access");
+        when(tokenCache.saveRefreshToken(session)).thenReturn("new-refresh");
+
+        mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refreshToken", "old-token")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.accessToken").value("new-access"))
+            .andExpect(content().string(not(containsString("new-refresh"))))
+            .andExpectAll(refreshCookieIs("new-refresh"));
+    }
+
+    // No cookie, an empty one, and one Redis no longer knows (expired or already used)
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "used-or-expired")
+    void refreshWithoutAUsableTokenIsRejected(String token) throws Exception {
+        MockHttpServletRequestBuilder request = post("/api/v1/auth/refresh");
+        if (token != null) {
+            request.cookie(new Cookie("refreshToken", token));
+        }
+
+        mvc.perform(request)
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.detail").value("Your session has ended. Please sign in again"))
+            .andExpect(cookie().doesNotExist("refreshToken"));
+
+        verifyNoInteractions(tokenIssuer);
+        verify(tokenCache, never()).saveRefreshToken(any());
+    }
+
+    // The cookie that a login or a refresh must set
+    private static ResultMatcher[] refreshCookieIs(String token) {
+        return new ResultMatcher[] {
+            cookie().value("refreshToken", token),
+            cookie().httpOnly("refreshToken", true),
+            cookie().secure("refreshToken", true),
+            cookie().path("refreshToken", "/api/v1/auth"),
+            cookie().maxAge("refreshToken", 7 * 24 * 60 * 60),
+            header().string("Set-Cookie", containsString("SameSite=Strict"))
+        };
     }
 
     // ---------- SSO register ----------
 
     @Test
     void ssoRegisterCreatesAGoogleAccountFromTheStoredIdentity() throws Exception {
-        when(tokenCache.find("ticket")).thenReturn(Optional.of(LAN));
+        when(tokenCache.findSignUp("ticket")).thenReturn(Optional.of(LAN));
         Map<String, String> form = validSSOForm();
         form.put("phoneNumber", " 0912345678 ");
         form.put("country", " vn ");
@@ -216,7 +307,7 @@ class AuthControllerTest {
         assertThat(createdAccount()).isEqualTo(new NewAccountRequest(
             "lan@gmail.com", "+84", "912345678", "VN", "Lan Stay", "1 Test Street",
             null, AuthProvider.GOOGLE, Role.USER, true, "sub-lan"));
-        verify(tokenCache).delete("ticket");
+        verify(tokenCache).deleteSignUp("ticket");
     }
 
     @Test
@@ -230,7 +321,7 @@ class AuthControllerTest {
 
     @Test
     void ssoRegisterKeepsTheTokenWhenAFieldIsInvalid() throws Exception {
-        when(tokenCache.find("ticket")).thenReturn(Optional.of(LAN));
+        when(tokenCache.findSignUp("ticket")).thenReturn(Optional.of(LAN));
         Map<String, String> form = validSSOForm();
         form.put("phoneNumber", "123");
         form.remove("address");
@@ -242,29 +333,29 @@ class AuthControllerTest {
             .andExpect(jsonPath("$.errors.address.code").value("REQUIRED"));
 
         verifyNoInteractions(accountApi);
-        verify(tokenCache, never()).delete(anyString());
+        verify(tokenCache, never()).deleteSignUp(anyString());
     }
 
     @Test
     void ssoRegisterKeepsTheTokenWhenThePhoneIsTaken() throws Exception {
-        when(tokenCache.find("ticket")).thenReturn(Optional.of(LAN));
+        when(tokenCache.findSignUp("ticket")).thenReturn(Optional.of(LAN));
         when(accountApi.checkAccountIdentifierAvailability(any(), any(), any(), any()))
-            .thenReturn(Map.of("phoneNumber", new FieldError("OCCUPIED", "taken")));
+            .thenReturn(List.of(new FieldError("phoneNumber", "OCCUPIED", "taken")));
 
         postJson("sso-register", validSSOForm()).andExpect(status().isConflict());
 
         verify(accountApi, never()).createAccount(any());
-        verify(tokenCache, never()).delete(anyString());
+        verify(tokenCache, never()).deleteSignUp(anyString());
     }
 
     @Test
     void ssoRegisterKeepsTheTokenWhenCreationFindsAConflict() throws Exception {
-        when(tokenCache.find("ticket")).thenReturn(Optional.of(LAN));
+        when(tokenCache.findSignUp("ticket")).thenReturn(Optional.of(LAN));
         when(accountApi.createAccount(any())).thenReturn(emailTaken());
 
         postJson("sso-register", validSSOForm()).andExpect(status().isConflict());
 
-        verify(tokenCache, never()).delete(anyString());
+        verify(tokenCache, never()).deleteSignUp(anyString());
     }
 
     private static Map<String, String> validSSOForm() {
@@ -297,8 +388,8 @@ class AuthControllerTest {
         return form;
     }
 
-    private static Map<String, FieldError> emailTaken() {
-        return Map.of("email", new FieldError("OCCUPIED", "taken"));
+    private static List<FieldError> emailTaken() {
+        return List.of(new FieldError("email", "OCCUPIED", "taken"));
     }
 
     private ResultActions register(Map<String, String> form) throws Exception {

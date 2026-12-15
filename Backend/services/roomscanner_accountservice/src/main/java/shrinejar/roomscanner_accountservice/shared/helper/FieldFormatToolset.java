@@ -1,8 +1,8 @@
 package shrinejar.roomscanner_accountservice.shared.helper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -13,7 +13,7 @@ import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
 
 /**
  * Cleans up and checks the account fields. Each validate method checks one field and adds the
- * problem (if any) to the errors map under the field's JSON name. Shared by registration, SSO
+ * problem (if any) to the list of errors, named after the field's JSON name. Shared by registration, SSO
  * registration and profile edits.
  */
 public final class FieldFormatToolset {
@@ -68,35 +68,35 @@ public final class FieldFormatToolset {
         return value.chars().anyMatch(c -> !Character.isLetterOrDigit(c) && !Character.isWhitespace(c));
     }
 
-    public static void validateEmail(String email, Map<String, FieldError> errors) {
+    public static void validateEmail(String email, List<FieldError> errors) {
         if (missing(email, "email", errors)) {
             return;
         }
         if (email.length() > 254) {
-            errors.put("email", new FieldError("INVALID_LENGTH", "Email must be shorter than 255 characters"));
+            errors.add(new FieldError("email", "INVALID_LENGTH", "Email must be shorter than 255 characters"));
         } else if (!EMAIL.matcher(email).matches()) {
-            errors.put("email", new FieldError("INVALID_FORMAT", "Invalid email format"));
+            errors.add(new FieldError("email", "INVALID_FORMAT", "Invalid email format"));
         }
     }
 
-    public static void validateDialCode(String dialCode, Map<String, FieldError> errors) {
+    public static void validateDialCode(String dialCode, List<FieldError> errors) {
         if (missing(dialCode, "phoneDialCode", errors)) {
             return;
         }
         if (!DIAL_CODE.matcher(dialCode).matches()) {
-            errors.put("phoneDialCode", new FieldError("INVALID_FORMAT", "Dialing code is not in the correct format (eg. +84)"));
+            errors.add(new FieldError("phoneDialCode", "INVALID_FORMAT", "Dialing code is not in the correct format (eg. +84)"));
         } else if ("ZZ".equals(PHONE_UTIL.getRegionCodeForCountryCode(Integer.parseInt(dialCode.substring(1))))) {
-            errors.put("phoneDialCode", new FieldError("UNKNOWN_VALUE", "Unknown dialing code"));
+            errors.add(new FieldError("phoneDialCode", "UNKNOWN_VALUE", "Unknown dialing code"));
         }
     }
 
-    public static void validatePhoneNumber(String dialCode, String number, Map<String, FieldError> errors) {
+    public static void validatePhoneNumber(String dialCode, String number, List<FieldError> errors) {
         if (missing(number, "phoneNumber", errors)) {
             return;
         }
         if (!PHONE_NUMBER.matcher(number).matches()) {
-            errors.put("phoneNumber", new FieldError("INVALID_FORMAT", "Phone number must be 1 to 12 digits"));
-        } else if (!errors.containsKey("phoneDialCode")) {
+            errors.add(new FieldError("phoneNumber", "INVALID_FORMAT", "Phone number must be 1 to 12 digits"));
+        } else if (!hasError(errors, "phoneDialCode")) {
             boolean real = false;
             try {
                 real = PHONE_UTIL.isValidNumber(PHONE_UTIL.parse(dialCode + number, null));
@@ -104,60 +104,68 @@ public final class FieldFormatToolset {
                 // Too short to be read, so not a real number
             }
             if (!real) {
-                errors.put("phoneNumber", new FieldError("INVALID_VALUE", "Not a valid phone number for this dialing code"));
+                errors.add(new FieldError("phoneNumber", "INVALID_VALUE", "Not a valid phone number for this dialing code"));
             }
         }
     }
 
-    public static void validateCountry(String country, Map<String, FieldError> errors) {
+    public static void validateCountry(String country, List<FieldError> errors) {
         if (!missing(country, "country", errors) && !COUNTRIES.contains(country.trim().toUpperCase(Locale.ROOT))) {
-            errors.put("country", new FieldError("UNKNOWN_VALUE", "Unknown country code"));
+            errors.add(new FieldError("country", "UNKNOWN_VALUE", "Unknown country code"));
         }
     }
 
-    public static void validateCompanyName(String companyName, Map<String, FieldError> errors) {
+    public static void validateCompanyName(String companyName, List<FieldError> errors) {
         validateText(companyName, "companyName", "Company name", 100, errors);
     }
 
-    public static void validateAddress(String address, Map<String, FieldError> errors) {
+    public static void validateAddress(String address, List<FieldError> errors) {
         validateText(address, "address", "Address", 255, errors);
     }
 
-    public static void validatePassword(String password, Map<String, FieldError> errors) {
+    public static void validatePassword(String password, List<FieldError> errors) {
         if (missing(password, "password", errors)) {
             return;
         }
         if (password.length() < 8 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             // BCrypt only uses the first 72 bytes, and one non-ASCII character takes more than one byte
-            errors.put("password", new FieldError("INVALID_LENGTH", "Password must be at least 8 characters and at most 72 bytes"));
+            errors.add(new FieldError("password", "INVALID_LENGTH", "Password must be at least 8 characters and at most 72 bytes"));
         } else if (!hasDigit(password) || !hasUppercase(password) || !hasSpecial(password)) {
-            errors.put("password", new FieldError("INVALID_FORMAT", "Password needs a number, an uppercase letter and a special character"));
+            errors.add(new FieldError("password", "INVALID_FORMAT", "Password needs a number, an uppercase letter and a special character"));
         }
     }
 
-    public static void validateRepeatPassword(String password, String repeat, Map<String, FieldError> errors) {
+    public static void validateRepeatPassword(String password, String repeat, List<FieldError> errors) {
         if (!missing(repeat, "repeatPassword", errors) && password != null && !repeat.equals(password)) {
-            errors.put("repeatPassword", new FieldError("MISMATCH", "Passwords do not match"));
+            errors.add(new FieldError("repeatPassword", "MISMATCH", "Passwords do not match"));
         }
     }
 
-    private static boolean missing(String value, String field, Map<String, FieldError> errors) {
+    private static boolean hasError(List<FieldError> errors, String field) {
+        return errors.stream().anyMatch(error -> error.field().equals(field));
+    }
+
+    public static void validateToken(String token, List<FieldError> errors) {
+        missing(token, "token", errors);
+    }
+
+    private static boolean missing(String value, String field, List<FieldError> errors) {
         if (!isBlank(value)) {
             return false;
         }
-        errors.put(field, new FieldError("REQUIRED", "Required"));
+        errors.add(new FieldError(field, "REQUIRED", "Required"));
         return true;
     }
 
-    private static void validateText(String value, String field, String label, int maxLength, Map<String, FieldError> errors) {
+    private static void validateText(String value, String field, String label, int maxLength, List<FieldError> errors) {
         if (missing(value, field, errors)) {
             return;
         }
         if (value.contains("\0")) {
             // The database cannot store this character
-            errors.put(field, new FieldError("INVALID_FORMAT", label + " contains a character that is not allowed"));
+            errors.add(new FieldError(field, "INVALID_FORMAT", label + " contains a character that is not allowed"));
         } else if (value.trim().length() > maxLength) {
-            errors.put(field, new FieldError("INVALID_LENGTH", label + " must be at most " + maxLength + " characters"));
+            errors.add(new FieldError(field, "INVALID_LENGTH", label + " must be at most " + maxLength + " characters"));
         }
     }
 }

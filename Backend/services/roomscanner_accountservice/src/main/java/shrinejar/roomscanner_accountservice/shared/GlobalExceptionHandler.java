@@ -1,5 +1,8 @@
 package shrinejar.roomscanner_accountservice.shared;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -12,6 +15,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
@@ -21,8 +25,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // Some fields of the request body have problems
     @ExceptionHandler(FieldErrorsException.class)
     ProblemDetail handleRejectedFields(FieldErrorsException ex) {
+        // The response lists the errors by field name
+        Map<String, FieldError> errors = new LinkedHashMap<>();
+        for (FieldError error : ex.getErrors()) {
+            errors.put(error.field(), error);
+        }
+
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
-        problem.setProperty("errors", ex.getErrors());
+        problem.setProperty("errors", errors);
         return problem;
     }
 

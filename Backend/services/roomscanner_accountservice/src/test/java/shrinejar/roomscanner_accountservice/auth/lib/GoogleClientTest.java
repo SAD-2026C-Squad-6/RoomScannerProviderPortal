@@ -1,4 +1,4 @@
-package shrinejar.roomscanner_accountservice.auth;
+package shrinejar.roomscanner_accountservice.auth.lib;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -89,7 +89,7 @@ class GoogleClientTest {
     }
 
     @Test
-    void rejectedCodeGivesNothing() {
+    void rejectedTokenGivesNothing() {
         google.expect(requestTo(TOKEN_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
             .contentType(MediaType.APPLICATION_JSON).body("{\"error\":\"invalid_grant\"}"));
 

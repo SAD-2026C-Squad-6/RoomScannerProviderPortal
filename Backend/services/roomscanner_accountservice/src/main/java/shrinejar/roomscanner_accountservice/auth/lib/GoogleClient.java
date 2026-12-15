@@ -1,4 +1,4 @@
-package shrinejar.roomscanner_accountservice.auth;
+package shrinejar.roomscanner_accountservice.auth.lib;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 @EnableConfigurationProperties(GoogleProperties.class)
-class GoogleClient {
+public class GoogleClient {
 
     private static final Logger log = LoggerFactory.getLogger(GoogleClient.class);
 
@@ -54,13 +54,13 @@ class GoogleClient {
         this.restClient = builder.build();
     }
 
-    Optional<GoogleIdentity> redeemSSOToken(String token) {
+    public Optional<GoogleIdentity> redeemSSOToken(String token) {
         // Redeem the token
         JsonNode response;
         try {
             response = exchangeToken(token);
         } catch (HttpClientErrorException.BadRequest e) {
-            log.warn("Google rejected the code: {}", e.getResponseBodyAsString());
+            log.warn("Google rejected the token: {}", e.getResponseBodyAsString());
             return Optional.empty();
         }
 
@@ -86,10 +86,10 @@ class GoogleClient {
         return Optional.of(new GoogleIdentity(subject, FieldFormatToolset.lower(email)));
     }
 
-    private JsonNode exchangeToken(String code) {
+    private JsonNode exchangeToken(String token) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("grant_type", "authorization_code");
-        form.add("code", code);
+        form.add("code", token);   // Google's name for it
         form.add("client_id", googleProperties.clientId());
         form.add("client_secret", googleProperties.clientSecret());
         form.add("redirect_uri", googleProperties.redirectUri());

@@ -1,7 +1,8 @@
 package shrinejar.roomscanner_accountservice.account;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -35,12 +36,17 @@ class AccountService implements AccountExternalApi {
     }
 
     @Override
-    public Map<String, FieldError> checkAccountIdentifierAvailability(String email, String phoneDialCode, String phoneNumber, String googleSubject) {
+    public List<FieldError> checkAccountIdentifierAvailability(String email, String phoneDialCode, String phoneNumber, String googleSubject) {
         return takenErrors(accountDirectoryRepository.checkIdentifierUsage(email, phoneDialCode, phoneNumber, googleSubject));
     }
 
     @Override
-    public Map<String, FieldError> createAccount(NewAccountRequest request) {
+    public Optional<UUID> findAccountIdByGoogleSubject(String googleSubject) {
+        return accountDirectoryRepository.findAccountIdByGoogleSubject(googleSubject);
+    }
+
+    @Override
+    public List<FieldError> createAccount(NewAccountRequest request) {
         // Convert the request into an account model and assign a UUID
         AccountModel account = generateAccountModel(request);
 
@@ -48,7 +54,7 @@ class AccountService implements AccountExternalApi {
         short shard = ShardRouter.getDestinationShard(account.country());
 
         // Claim the email and phone number in the directory
-        Map<String, FieldError> errors = takenErrors(
+        List<FieldError> errors = takenErrors(
             accountDirectoryRepository.insert(
                 new AccountDirectoryEntryModel(
                     account.id(),
@@ -80,18 +86,17 @@ class AccountService implements AccountExternalApi {
         return errors;
     }
 
-    private Map<String, FieldError> takenErrors(AccountIdentifierUsage usage) {
-        Map<String, FieldError> errors = new LinkedHashMap<>();
+    private List<FieldError> takenErrors(AccountIdentifierUsage usage) {
+        List<FieldError> errors = new ArrayList<>();
 
-        if (usage.emailTaken()) {
-            errors.put("email", new FieldError("OCCUPIED", "Email has been registered by another account"));
+        // For a known Google account, "sign in instead" is more useful than "email taken"
+        if (usage.googleSubjectTaken()) {
+            errors.add(new FieldError("email", "OCCUPIED", "You already have an account. Sign in with Google instead"));
+        } else if (usage.emailTaken()) {
+            errors.add(new FieldError("email", "OCCUPIED", "Email has been registered by another account"));
         }
         if (usage.phoneTaken()) {
-            errors.put("phoneNumber", new FieldError("OCCUPIED", "Phone number has been registered by another account"));
-        }
-        // Checked last, so it replaces the email message with more useful advice
-        if (usage.googleSubjectTaken()) {
-            errors.put("email", new FieldError("OCCUPIED", "You already have an account. Sign in with Google instead"));
+            errors.add(new FieldError("phoneNumber", "OCCUPIED", "Phone number has been registered by another account"));
         }
 
         return errors;

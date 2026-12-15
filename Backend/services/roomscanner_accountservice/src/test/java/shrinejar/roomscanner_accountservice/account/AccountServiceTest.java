@@ -2,6 +2,7 @@ package shrinejar.roomscanner_accountservice.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.eq;
@@ -12,6 +13,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.Optional;
+import java.util.UUID;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -20,6 +24,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryModel;
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
+import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
 import shrinejar.roomscanner_accountservice.shared.dto.NewAccountRequest;
 import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
 import shrinejar.roomscanner_accountservice.shared.enums.Role;
@@ -63,10 +68,21 @@ class AccountServiceTest {
     }
 
     @Test
+    void googleSubjectLookupAsksOnlyTheDirectory() {
+        UUID accountId = UUID.randomUUID();
+        when(directory.findAccountIdByGoogleSubject("google-sub-1")).thenReturn(Optional.of(accountId));
+
+        assertThat(service.findAccountIdByGoogleSubject("google-sub-1")).contains(accountId);
+        assertThat(service.findAccountIdByGoogleSubject("unknown-sub")).isEmpty();
+
+        verifyNoInteractions(shards);
+    }
+
+    @Test
     void takenIdentifierStopsBeforeTheShard() {
         when(directory.insert(any())).thenReturn(new AccountIdentifierUsage(true, true, false));
 
-        assertThat(service.createAccount(request("Sample#Pass1"))).containsOnlyKeys("email", "phoneNumber");
+        assertThat(service.createAccount(request("Sample#Pass1"))).extracting(FieldError::field).containsExactly("email", "phoneNumber");
 
         verifyNoInteractions(shards);
         verify(directory, never()).delete(any());
@@ -98,8 +114,8 @@ class AccountServiceTest {
             .thenReturn(new AccountIdentifierUsage(false, true, false));
 
         assertThat(service.checkAccountIdentifierAvailability("provider@example.com", "+84", "912345678", null))
-            .containsOnlyKeys("phoneNumber")
-            .allSatisfy((field, error) -> assertThat(error.code()).isEqualTo("OCCUPIED"));
+            .extracting(FieldError::field, FieldError::code)
+            .containsExactly(tuple("phoneNumber", "OCCUPIED"));
     }
 
     @Test
@@ -108,8 +124,8 @@ class AccountServiceTest {
             .thenReturn(new AccountIdentifierUsage(true, false, true));
 
         assertThat(service.checkAccountIdentifierAvailability("provider@example.com", null, null, "google-sub-1"))
-            .containsOnlyKeys("email")
-            .allSatisfy((field, error) -> assertThat(error.message()).contains("Sign in with Google"));
+            .extracting(FieldError::field, FieldError::message)
+            .containsExactly(tuple("email", "You already have an account. Sign in with Google instead"));
     }
 
     private static NewAccountRequest request(String password) {
