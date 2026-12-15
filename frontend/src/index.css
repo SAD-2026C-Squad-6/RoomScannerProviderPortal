@@ -1,11 +1,56 @@
 @import 'tailwindcss';
 
+/* Design tokens used by the Ratings dashboard and shared UI primitives. */
+@theme {
+  --color-ink: #121212;
+  --color-ink-2: #3a3d3b;
+  --color-ink-3: #5e625f;
+  --color-paper: #f1f1ef;
+  --color-surface: #ffffff;
+  --color-sunken: #eeefec;
+  --color-hover: #e4e5e2;
+  --color-line: #b8bbb7;
+  --color-sage-300: #78b6a3;
+  --color-sage-600: #2e7461;
+  --color-danger: #a12b2f;
+
+  --font-display: 'Bricolage Grotesque', sans-serif;
+  --font-body: 'DM Sans', system-ui, sans-serif;
+
+  --radius-card: 22px;
+  --radius-field: 12px;
+  --shadow-card: 0 4px 0 var(--color-ink);
+
+  --text-meta: 0.8125rem;
+  --text-body: 0.9375rem;
+  --text-display: clamp(40px, 5vw, 64px);
+  --text-display--line-height: 0.95;
+  --text-score: 6rem;
+  --text-score--line-height: 0.85;
+  --tracking-display: -0.045em;
+
+  --container-page: 1240px;
+  --spacing-gutter: clamp(16px, 4vw, 48px);
+}
+
+/* Card surface used by RatingsOverview, TopicScores, and ReviewList. */
+@utility card {
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-card);
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
 @layer base {
-  html {
-    font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  body {
+    @apply bg-paper font-body text-ink antialiased;
   }
 
-  body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+  a {
+    @apply text-ink hover:text-sage-600;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-3 outline-sage-600;
   }
 }
