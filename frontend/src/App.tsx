@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom'
 
 import HomePage from '@/pages/HomePage'
 import NotFoundPage from '@/pages/NotFoundPage'
+import RatingsPage from '@/pages/RatingsPage'
 
 /**
  * App shell: layout and route config. Module routes (auth, profile, rooms, ...) get
@@ -11,6 +12,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<HomePage />} />
+      <Route path="/ratings" element={<RatingsPage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
