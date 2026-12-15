@@ -1,7 +1,7 @@
 import { Description, Dialog, DialogPanel, DialogTitle } from '@headlessui/react'
 import type { ReactNode } from 'react'
 
-import type { ConfirmDialogState } from './useConfirmDialog'
+import type { ConfirmDialogState } from './hook/useConfirmDialog'
 
 export interface ConfirmDialogClassNames {
   root?: string
