@@ -23,6 +23,7 @@ import shrinejar.roomscanner_catalogueservice.image.dto.ImageView;
 import shrinejar.roomscanner_catalogueservice.image.helper.ImageTypes;
 import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi;
 import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi.RoomAccess;
+import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
 
 class ImageServiceTest {
 
@@ -48,13 +49,15 @@ class ImageServiceTest {
         when(roomExternalApi.lockForChange(ROOM, OTHER_PROVIDER)).thenReturn(RoomAccess.MISSING);
         when(roomExternalApi.accessFor(DRAFT_ROOM, PROVIDER)).thenReturn(RoomAccess.NOT_ACTIVE);
         when(roomExternalApi.lockForChange(DRAFT_ROOM, PROVIDER)).thenReturn(RoomAccess.NOT_ACTIVE);
+        when(roomExternalApi.currentVersion(ROOM)).thenReturn(Optional.of(4));
+        when(roomExternalApi.raiseVersion(ROOM)).thenReturn(5);
         imageService = new ImageService(imageRepository, roomExternalApi, 20, 3);   // tiny limits for the tests
 
         when(imageRepository.findMeta(any())).thenAnswer(inv -> Optional.of(view(inv.getArgument(0), ROOM, 1)));
     }
 
     private static ImageView view(UUID imageId, UUID roomId, int position) {
-        return new ImageView(imageId, roomId, "/images/" + imageId, ImageTypes.PNG, position, 11);
+        return new ImageView(imageId, roomId, ImageTypes.PNG, position);
     }
 
     @Test
@@ -74,13 +77,14 @@ class ImageServiceTest {
         assertThat(result.status()).isEqualTo(ImageResultStatus.SUCCESS);
         verify(roomExternalApi).lockForChange(ROOM, PROVIDER);   // not accessFor: an archive must wait (R8)
         verify(imageRepository).insert(any(), eq(ROOM), eq(JPEG), eq(ImageTypes.JPEG), eq(3));   // positions start at 1
+        assertThat(result.images().version()).isEqualTo(5);
     }
 
     @Test
     void rejectsUnsupportedEmptyAndOversizedFiles() {
         assertThat(imageService.upload(PROVIDER, ROOM, GIF).status()).isEqualTo(ImageResultStatus.UNSUPPORTED_FILE);
-        assertThat(imageService.upload(PROVIDER, ROOM, new byte[0]).status()).isEqualTo(ImageResultStatus.INVALID);
-        assertThat(imageService.upload(PROVIDER, ROOM, null).status()).isEqualTo(ImageResultStatus.INVALID);
+        assertThat(imageService.upload(PROVIDER, ROOM, new byte[0]).status()).isEqualTo(ImageResultStatus.NO_FILE);
+        assertThat(imageService.upload(PROVIDER, ROOM, null).status()).isEqualTo(ImageResultStatus.NO_FILE);
 
         byte[] big = new byte[21];
         System.arraycopy(PNG, 0, big, 0, PNG.length);
@@ -112,14 +116,32 @@ class ImageServiceTest {
         UUID b = UUID.randomUUID();
         when(imageRepository.findByRoom(ROOM)).thenReturn(List.of(view(a, ROOM, 1), view(b, ROOM, 2)));
 
-        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(a))).status()).isEqualTo(ImageResultStatus.INVALID);
-        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(a, a))).status()).isEqualTo(ImageResultStatus.INVALID);
-        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(a, UUID.randomUUID()))).status()).isEqualTo(ImageResultStatus.INVALID);
+        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(a), 4)).status()).isEqualTo(ImageResultStatus.INVALID);
+        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(a, a), 4)).status()).isEqualTo(ImageResultStatus.INVALID);
+        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(a, UUID.randomUUID()), 4)).status()).isEqualTo(ImageResultStatus.INVALID);
         verify(imageRepository, never()).updatePosition(any(), anyInt());
 
-        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(b, a))).status()).isEqualTo(ImageResultStatus.SUCCESS);
+        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(b, a), 4)).status()).isEqualTo(ImageResultStatus.SUCCESS);
         verify(imageRepository).updatePosition(b, 1);
         verify(imageRepository).updatePosition(a, 2);
+    }
+
+    @Test
+    void reorderNeedsTheRoomVersionLastRead() {
+        UUID a = UUID.randomUUID();
+        when(imageRepository.findByRoom(ROOM)).thenReturn(List.of(view(a, ROOM, 1)));
+
+        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(a), null)).status()).isEqualTo(ImageResultStatus.INVALID);
+        assertThat(imageService.reorder(PROVIDER, ROOM, new ImageOrderForm(List.of(a), 3)).status()).isEqualTo(ImageResultStatus.STATE_CONFLICT);
+        verify(imageRepository, never()).updatePosition(any(), anyInt());
+        verify(roomExternalApi, never()).raiseVersion(any());
+    }
+
+    @Test
+    void clientsCountPositionsFromZero() {
+        when(imageRepository.findByRoom(ROOM)).thenReturn(List.of(view(UUID.randomUUID(), ROOM, 1), view(UUID.randomUUID(), ROOM, 2)));
+
+        assertThat(imageService.list(PROVIDER, ROOM).images().images()).extracting(ImageSummary::position).containsExactly(0, 1);
     }
 
     @Test
@@ -140,7 +162,7 @@ class ImageServiceTest {
     @Test
     void imagesChangeOnlyOnAnActiveRoomButCanBeListedOnAnyOwnedRoom() {
         assertThat(imageService.upload(PROVIDER, DRAFT_ROOM, PNG).status()).isEqualTo(ImageResultStatus.STATE_CONFLICT);
-        assertThat(imageService.reorder(PROVIDER, DRAFT_ROOM, new ImageOrderForm(List.of())).status()).isEqualTo(ImageResultStatus.STATE_CONFLICT);
+        assertThat(imageService.reorder(PROVIDER, DRAFT_ROOM, new ImageOrderForm(List.of(), 1)).status()).isEqualTo(ImageResultStatus.STATE_CONFLICT);
         assertThat(imageService.delete(PROVIDER, DRAFT_ROOM, UUID.randomUUID()).status()).isEqualTo(ImageResultStatus.STATE_CONFLICT);
         assertThat(imageService.list(PROVIDER, DRAFT_ROOM).status()).isEqualTo(ImageResultStatus.SUCCESS);
         verify(imageRepository, never()).insert(any(), any(), any(), any(), anyInt());

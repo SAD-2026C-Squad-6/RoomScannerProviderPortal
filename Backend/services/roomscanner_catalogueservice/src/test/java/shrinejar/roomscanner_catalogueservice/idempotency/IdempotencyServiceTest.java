@@ -27,11 +27,12 @@ import shrinejar.roomscanner_catalogueservice.branch.dto.BranchResultStatus;
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchView;
 import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi.CreateRequest;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResult;
-import shrinejar.roomscanner_catalogueservice.image.dto.ImageView;
-import shrinejar.roomscanner_catalogueservice.room.dto.PriceStatus;
+import shrinejar.roomscanner_catalogueservice.image.dto.RoomImages;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
+import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
+import shrinejar.roomscanner_catalogueservice.shared.dto.ProviderType;
 import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
 import shrinejar.roomscanner_catalogueservice.shared.web.IdempotencyKeyException;
 import tools.jackson.databind.json.JsonMapper;
@@ -40,9 +41,11 @@ class IdempotencyServiceTest {
 
     private static final UUID PROVIDER = UUID.randomUUID();
     private static final String KEY = "key-1";
+    private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-12-11T03:15:00Z");
     private static final BranchForm FORM = new BranchForm("Saigon Central", "1 Le Loi", "VN-HCM", null);
     private static final BranchResult CREATED = BranchResult.success(
-        new BranchView(UUID.randomUUID(), "Saigon Central", "1 Le Loi", "VN-HCM", "Ho Chi Minh City", "VN", 1, 0));
+        new BranchView(UUID.randomUUID(), "Saigon Central", "1 Le Loi", "VN-HCM", "Ho Chi Minh City", "VN",
+            "Asia/Ho_Chi_Minh", ProviderType.MOTEL_HOSTEL, 1, NOW, NOW, 0));
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final AtomicInteger creates = new AtomicInteger();
@@ -114,7 +117,7 @@ class IdempotencyServiceTest {
         BranchForm otherName = new BranchForm("Other", "1 Le Loi", "VN-HCM", null);
 
         assertThatThrownBy(() -> create(KEY, "POST /branches", otherName, CREATED))
-            .isInstanceOfSatisfying(IdempotencyKeyException.class, ex -> assertThat(ex.code()).isEqualTo(ErrorCode.STATE_CONFLICT));
+            .isInstanceOfSatisfying(IdempotencyKeyException.class, ex -> assertThat(ex.code()).isEqualTo(ErrorCode.VERSION_CONFLICT));
         assertThatThrownBy(() -> create(KEY, "POST /rooms", FORM, CREATED)).isInstanceOf(IdempotencyKeyException.class);
         assertThat(creates).hasValue(0);
     }
@@ -133,7 +136,7 @@ class IdempotencyServiceTest {
     void blankAndOverlongKeysAreInvalid() {
         for (String bad : List.of("", "  ", "k".repeat(129))) {
             assertThatThrownBy(() -> create(bad, "POST /branches", FORM, CREATED))
-                .isInstanceOfSatisfying(IdempotencyKeyException.class, ex -> assertThat(ex.code()).isEqualTo(ErrorCode.VALIDATION_FAILED));
+                .isInstanceOfSatisfying(IdempotencyKeyException.class, ex -> assertThat(ex.code()).isEqualTo(ErrorCode.MALFORMED_REQUEST));
         }
         assertThat(creates).hasValue(0);
         verifyNoInteractions(repository);
@@ -151,9 +154,10 @@ class IdempotencyServiceTest {
     @Test
     void roomAndImageResultsSurviveBeingSaved() {
         UUID roomId = UUID.randomUUID();
-        RoomResult room = RoomResult.success(new RoomView(roomId, UUID.randomUUID(), "Deluxe", "DOUBLE", 2, RoomStatus.DRAFT,
-            null, 1, List.of("FREE_WIFI"), List.of(), PriceStatus.BEING_SET_UP, null));
-        ImageResult image = ImageResult.uploaded(new ImageView(UUID.randomUUID(), roomId, "/images/1", "image/png", 1, 128));
+        RoomResult room = RoomResult.success(new RoomView(roomId, UUID.randomUUID(), "Deluxe", "DOUBLE", 2,
+            List.of("FREE_WIFI"), List.of(), RoomStatus.DRAFT, null, ProviderType.MOTEL_HOSTEL, 1, NOW, NOW));
+        ImageResult image = ImageResult.success(new RoomImages(roomId,
+            List.of(new ImageSummary(UUID.randomUUID(), "/thumb", "/full", "image/png", 0)), 2));
 
         assertThat(jsonMapper.readValue(jsonMapper.writeValueAsString(room), RoomResult.class)).isEqualTo(room);
         assertThat(jsonMapper.readValue(jsonMapper.writeValueAsString(image), ImageResult.class)).isEqualTo(image);

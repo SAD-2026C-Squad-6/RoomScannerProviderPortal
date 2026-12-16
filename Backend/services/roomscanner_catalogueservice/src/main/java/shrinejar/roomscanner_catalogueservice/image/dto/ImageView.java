@@ -2,11 +2,9 @@ package shrinejar.roomscanner_catalogueservice.image.dto;
 
 import java.util.UUID;
 
-/** Image metadata for the provider frontend. The bytes are fetched from url. */
+/** A stored image without its bytes. Positions run from 1 (the cover) in the database. */
 public record ImageView(
     UUID imageId,
     UUID roomId,
-    String url,
     String contentType,
-    int position,
-    long sizeBytes) {}
+    int position) {}

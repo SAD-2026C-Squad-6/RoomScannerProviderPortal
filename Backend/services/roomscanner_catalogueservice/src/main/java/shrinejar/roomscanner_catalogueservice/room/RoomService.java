@@ -17,9 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import shrinejar.roomscanner_catalogueservice.branch.BranchExternalApi;
 import shrinejar.roomscanner_catalogueservice.image.ImageExternalApi;
-import shrinejar.roomscanner_catalogueservice.room.dto.PriceStatus;
-import shrinejar.roomscanner_catalogueservice.room.dto.RoomAmenitiesForm;
+import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm.Money;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm.SellableForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomPatchForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
@@ -31,6 +32,9 @@ import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
 import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
 import shrinejar.roomscanner_catalogueservice.shared.dto.RoomType;
 import shrinejar.roomscanner_catalogueservice.shared.helper.Report;
+import shrinejar.roomscanner_catalogueservice.shared.paging.Cursor;
+import shrinejar.roomscanner_catalogueservice.shared.paging.CursorPage;
+import shrinejar.roomscanner_catalogueservice.shared.paging.PageRequest;
 
 /**
  * Room content and the provider side of the room lifecycle (development guide C3, C4, C6, C7, C8;
@@ -68,82 +72,75 @@ class RoomService implements RoomInternalApi {
 
     @Override
     @Transactional
-    public RoomResult createRoom(UUID providerId, RoomForm form) {
-        if (form == null) {
-            form = new RoomForm(null, null, null, null, null, null, null, null, null);
-        }
-        Map<String, FieldError> errors = new LinkedHashMap<>();
-        if (form.branchId() == null) {
-            Report.error(errors, "branchId", "REQUIRED", "Branch is required");
-            return RoomResult.invalid(errors);
-        }
-
+    public RoomResult createRoom(UUID providerId, UUID branchId, RoomForm form) {
         // Hold the branch row for the whole transaction, so its city cannot change under the new room (R14)
-        Optional<BranchLocation> location = branchExternalApi.lockOwnedBranch(form.branchId(), providerId);
+        Optional<BranchLocation> location = branchExternalApi.lockOwnedBranch(branchId, providerId);
         if (location.isEmpty()) {
             return RoomResult.notFound();
         }
 
+        Map<String, FieldError> errors = new LinkedHashMap<>();
         String name = trim(form.name());
         String roomType = upper(form.roomType());
         validateContent(name, roomType, form.capacity(), errors);
+        if (form.amenities() == null) {
+            Report.error(errors, "amenities", "REQUIRED", "Send the room's amenities (an empty list for none)");
+        }
         List<String> amenities = cleanAmenities(form.amenities(), errors);
-        String currency = upper(form.currency());
-        validatePassedOn(form, currency, errors);
+        SellableForm sellable = cleanSellable(form.sellable(), errors);
         if (!errors.isEmpty()) {
             return RoomResult.invalid(errors);
         }
 
-        RoomModel room = new RoomModel(UUID.randomUUID(), form.branchId(), providerId, name, roomType,
-            form.capacity(), RoomStatus.DRAFT, null, null, 0, 1);
-        roomRepository.insert(room);
-        roomRepository.replaceAmenities(room.roomId(), amenities == null ? List.of() : amenities);
+        UUID roomId = UUID.randomUUID();
+        roomRepository.insert(roomId, branchId, providerId, name, roomType, form.capacity());
+        roomRepository.replaceAmenities(roomId, amenities);
 
         // Booking and payment creates the Sellable Room from this and answers room.sellable (B2)
-        RoomForm passedOn = new RoomForm(form.branchId(), name, roomType, form.capacity(), amenities,
-            form.nightlyPrice(), currency, form.startingQuantity(), form.packageId());
-        roomEventRecorder.recordCreated(room, location.get(), passedOn);
+        roomEventRecorder.recordCreated(roomId, providerId, location.get(), sellable);
 
-        return RoomResult.success(viewOf(room.roomId()));
+        return RoomResult.success(viewOf(roomId));
     }
 
     // ---------- C8 View my catalogue ----------
 
     @Override
-    public Optional<List<RoomView>> listRooms(UUID providerId, UUID branchId) {
-        if (!branchExternalApi.isOwnedBy(branchId, providerId)) {
-            return Optional.empty();
-        }
-        List<RoomModel> rooms = roomRepository.findByBranch(branchId);
+    public CursorPage<RoomView> listRooms(UUID providerId, UUID branchId, RoomStatus status, PageRequest page) {
+        List<RoomModel> rooms = roomRepository.findPage(providerId, branchId, status, page);
         List<UUID> roomIds = rooms.stream().map(RoomModel::roomId).toList();
         Map<UUID, List<String>> amenities = roomRepository.findAmenities(roomIds);
         Map<UUID, List<ImageSummary>> images = imageExternalApi.summariesFor(roomIds);
-        return Optional.of(rooms.stream()
+        List<RoomView> views = rooms.stream()
             .map(room -> toView(room, amenities.getOrDefault(room.roomId(), List.of()),
                 images.getOrDefault(room.roomId(), List.of())))
-            .toList());
+            .toList();
+        return CursorPage.of(views, page, room -> new Cursor(room.createdAt(), room.roomId()));
     }
 
     @Override
     public RoomResult getRoom(UUID providerId, UUID roomId) {
-        Optional<RoomModel> room = roomRepository.findById(roomId).filter(found -> found.providerId().equals(providerId));
-        if (room.isPresent()) {
-            return RoomResult.success(fullView(room.get()));
-        }
-        // An archived room is reachable only by its id, read-only (C7, C8)
-        return roomRepository.findArchived(roomId, providerId)
-            .map(archived -> RoomResult.success(withImagesAndAmenities(archived)))
+        return roomRepository.findById(roomId)
+            .filter(room -> room.providerId().equals(providerId))
+            .map(room -> RoomResult.success(fullView(room)))
             .orElseGet(RoomResult::notFound);
     }
 
-    // ---------- C4 Edit a room ----------
+    @Override
+    public CursorPage<ArchivedRoomView> listArchivedRooms(UUID providerId, PageRequest page) {
+        return CursorPage.of(roomRepository.findArchivedPage(providerId, page), page,
+            room -> new Cursor(room.archivedAt(), room.roomId()));
+    }
+
+    @Override
+    public Optional<ArchivedRoomView> getArchivedRoom(UUID providerId, UUID roomId) {
+        return roomRepository.findArchived(roomId, providerId);
+    }
+
+    // ---------- C4 Edit a room, C6 Edit amenities ----------
 
     @Override
     @Transactional
     public RoomResult patchRoom(UUID providerId, UUID roomId, RoomPatchForm form) {
-        if (form == null) {
-            form = new RoomPatchForm(null, null, null, null);
-        }
         Optional<RoomModel> locked = lockOwned(providerId, roomId);
         if (locked.isEmpty()) {
             return RoomResult.notFound();
@@ -157,54 +154,30 @@ class RoomService implements RoomInternalApi {
         }
 
         // A missing field keeps its current value
+        boolean contentSent = form.name() != null || form.roomType() != null || form.capacity() != null;
+        if (!contentSent && form.amenities() == null) {
+            Report.error(errors, "request", "EMPTY", "Send at least one field to change");
+        }
         String name = form.name() == null ? room.name() : trim(form.name());
         String roomType = form.roomType() == null ? room.roomType() : upper(form.roomType());
         Integer capacity = form.capacity() == null ? Integer.valueOf(room.capacity()) : form.capacity();
         validateContent(name, roomType, capacity, errors);
-        if (!errors.isEmpty()) {
-            return RoomResult.invalid(errors);
-        }
-
-        // No event: Booking and payment holds no room content
-        roomRepository.updateContent(roomId, name, roomType, capacity);
-        return RoomResult.success(viewOf(roomId));
-    }
-
-    // ---------- C6 Edit amenities ----------
-
-    @Override
-    @Transactional
-    public RoomResult replaceAmenities(UUID providerId, UUID roomId, RoomAmenitiesForm form) {
-        if (form == null) {
-            form = new RoomAmenitiesForm(null, null);
-        }
-        Optional<RoomModel> locked = lockOwned(providerId, roomId);
-        if (locked.isEmpty()) {
-            return RoomResult.notFound();
-        }
-
-        Map<String, FieldError> errors = new LinkedHashMap<>();
-        Optional<RoomResult> blocked = checkEditable(locked.get(), form.version(), errors);
-        if (blocked.isPresent()) {
-            return blocked.get();
-        }
-
-        if (form.amenities() == null) {
-            Report.error(errors, "amenities", "REQUIRED", "Send the room's full amenity set (an empty list clears it)");
-        }
         List<String> amenities = cleanAmenities(form.amenities(), errors);
         if (!errors.isEmpty()) {
             return RoomResult.invalid(errors);
         }
 
-        // Sending the same set again changes nothing, so the version stays too (C6)
-        List<String> current = roomRepository.findAmenities(List.of(roomId)).getOrDefault(roomId, List.of());
-        if (Set.copyOf(current).equals(Set.copyOf(amenities))) {
-            return RoomResult.success(fullView(locked.get()));
+        // Sending the same amenities again changes nothing, so on their own they keep the version too (C6)
+        boolean newAmenities = amenities != null && !sameAmenities(roomId, amenities);
+        if (newAmenities) {
+            roomRepository.replaceAmenities(roomId, amenities);
         }
-
-        roomRepository.replaceAmenities(roomId, amenities);
-        roomRepository.bumpVersion(roomId);
+        // No event: Booking and payment holds no room content
+        if (contentSent) {
+            roomRepository.updateContent(roomId, name, roomType, capacity);   // raises the version
+        } else if (newAmenities) {
+            roomRepository.raiseVersion(roomId);
+        }
         return RoomResult.success(viewOf(roomId));
     }
 
@@ -218,6 +191,9 @@ class RoomService implements RoomInternalApi {
             return RoomResult.notFound();
         }
         RoomModel room = locked.get();
+        if (room.status() == RoomStatus.ARCHIVE_PENDING) {
+            return RoomResult.success(fullView(room));   // a repeated request: Booking was already asked
+        }
         if (room.status() != RoomStatus.ACTIVE) {
             Map<String, FieldError> errors = new LinkedHashMap<>();
             Report.error(errors, "status", "NOT_ACTIVE", "Only an active room can be archived; this one is " + room.status());
@@ -272,23 +248,31 @@ class RoomService implements RoomInternalApi {
         }
     }
 
-    // Basic checks on the values passed on to Booking and payment, which validates them fully (C3 step 2)
-    private static void validatePassedOn(RoomForm form, String currency, Map<String, FieldError> errors) {
-        if (form.nightlyPrice() == null) {
-            Report.error(errors, "nightlyPrice", "REQUIRED", "Price per night is required");
-        } else if (form.nightlyPrice() < 0 || form.nightlyPrice() > PRICE_MAX) {
-            Report.error(errors, "nightlyPrice", "OUT_OF_RANGE", "Price per night must be between 0 and " + PRICE_MAX + " cents");
+    // Basic checks on the values passed on to Booking and payment, which validates them fully (C3 step 2).
+    // Null when the request has none of them.
+    private static SellableForm cleanSellable(SellableForm sellable, Map<String, FieldError> errors) {
+        if (sellable == null) {
+            Report.error(errors, "sellable", "REQUIRED", "Price and quantity are required");
+            return null;
         }
+        Money rate = sellable.nightlyRate() == null ? new Money(null, null) : sellable.nightlyRate();
+        if (rate.amount() == null) {
+            Report.error(errors, "sellable.nightlyRate.amount", "REQUIRED", "Price per night is required");
+        } else if (rate.amount() < 0 || rate.amount() > PRICE_MAX) {
+            Report.error(errors, "sellable.nightlyRate.amount", "OUT_OF_RANGE", "Price per night must be between 0 and " + PRICE_MAX + " cents");
+        }
+        String currency = upper(rate.currency());
         if (currency == null) {
-            Report.error(errors, "currency", "REQUIRED", "Currency is required");
+            Report.error(errors, "sellable.nightlyRate.currency", "REQUIRED", "Currency is required");
         } else if (!SETTLEMENT_CURRENCY.equals(currency)) {
-            Report.error(errors, "currency", "INVALID", "Rooms are priced in " + SETTLEMENT_CURRENCY);
+            Report.error(errors, "sellable.nightlyRate.currency", "INVALID", "Rooms are priced in " + SETTLEMENT_CURRENCY);
         }
-        if (form.startingQuantity() == null) {
-            Report.error(errors, "startingQuantity", "REQUIRED", "Quantity is required");
-        } else if (form.startingQuantity() < 0 || form.startingQuantity() > QUANTITY_MAX) {
-            Report.error(errors, "startingQuantity", "OUT_OF_RANGE", "Quantity must be between 0 and " + QUANTITY_MAX);
+        if (sellable.baseQuantity() == null) {
+            Report.error(errors, "sellable.baseQuantity", "REQUIRED", "Quantity is required");
+        } else if (sellable.baseQuantity() < 1 || sellable.baseQuantity() > QUANTITY_MAX) {
+            Report.error(errors, "sellable.baseQuantity", "OUT_OF_RANGE", "Quantity must be between 1 and " + QUANTITY_MAX);
         }
+        return new SellableForm(new Money(rate.amount(), currency), sellable.baseQuantity(), sellable.packageId());
     }
 
     // Upper-cases and de-duplicates; null stays null (meaning "not sent")
@@ -308,6 +292,11 @@ class RoomService implements RoomInternalApi {
         return new ArrayList<>(unique);
     }
 
+    private boolean sameAmenities(UUID roomId, List<String> amenities) {
+        List<String> current = roomRepository.findAmenities(List.of(roomId)).getOrDefault(roomId, List.of());
+        return Set.copyOf(current).equals(Set.copyOf(amenities));
+    }
+
     private RoomView viewOf(UUID roomId) {
         return fullView(roomRepository.findById(roomId)
             .orElseThrow(() -> new IllegalStateException("Room " + roomId + " disappeared inside its own transaction")));
@@ -319,23 +308,9 @@ class RoomService implements RoomInternalApi {
             imageExternalApi.summariesFor(List.of(room.roomId())).getOrDefault(room.roomId(), List.of()));
     }
 
-    private RoomView withImagesAndAmenities(RoomView archived) {
-        UUID roomId = archived.roomId();
-        return new RoomView(roomId, archived.branchId(), archived.name(), archived.roomType(), archived.capacity(),
-            archived.status(), null, archived.version(),
-            roomRepository.findAmenities(List.of(roomId)).getOrDefault(roomId, List.of()),
-            imageExternalApi.summariesFor(List.of(roomId)).getOrDefault(roomId, List.of()),
-            null, archived.archivedAt());
-    }
-
     private static RoomView toView(RoomModel room, List<String> amenities, List<ImageSummary> images) {
-        return new RoomView(room.roomId(), room.branchId(), room.name(), room.roomType(), room.capacity(),
-            room.status(), room.draftReason(), room.version(), amenities, images, priceStatusOf(room), null);
-    }
-
-    // Until this service reads Booking's read model, no room has a price to show (C8)
-    private static PriceStatus priceStatusOf(RoomModel room) {
-        return room.status() == RoomStatus.DRAFT ? PriceStatus.BEING_SET_UP : PriceStatus.UNAVAILABLE;
+        return new RoomView(room.roomId(), room.branchId(), room.name(), room.roomType(), room.capacity(), amenities, images,
+            room.status(), room.draftReason(), room.providerType(), room.version(), room.createdAt(), room.updatedAt());
     }
 
     private static String trim(String value) {

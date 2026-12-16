@@ -5,7 +5,7 @@ import java.util.Optional;
 
 import shrinejar.roomscanner_catalogueservice.shared.dto.CityView;
 
-/** Cities of the squad's subregion. Used by the city controller and by other modules (branch, search). */
+/** Cities of the squad's subregion. Used by other modules (reference data, branch, search). */
 public interface CityExternalApi {
 
     List<CityView> listCities();

@@ -1,6 +1,7 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Room information other modules may use (branch counts and city lock, image access checks). */
@@ -19,6 +20,12 @@ public interface RoomExternalApi {
      * anything that belongs to the room, so the room cannot be archived or edited meanwhile (R8).
      */
     RoomAccess lockForChange(UUID roomId, UUID providerId);
+
+    /** The room's version; empty when it is archived. */
+    Optional<Integer> currentVersion(UUID roomId);
+
+    /** Raises the version after a change to something that belongs to the room, and returns the new one. */
+    int raiseVersion(UUID roomId);
 
     /** Number of ACTIVE rooms per branch of the provider; branches without any are absent. */
     Map<UUID, Integer> activeRoomCountsByBranch(UUID providerId);

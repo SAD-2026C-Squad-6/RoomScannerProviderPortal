@@ -6,7 +6,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -18,15 +17,9 @@ class ImageRepository {
 
     // Metadata only; the bytes are read just when an image is served
     private static final String SELECT_META = """
-        SELECT image_id, room_id, content_type, position, octet_length(image_data) AS size_bytes
+        SELECT image_id, room_id, content_type, position
         FROM room_image
         """;
-
-    private static final RowMapper<ImageView> META_MAPPER = (rs, rowNum) -> {
-        UUID imageId = rs.getObject("image_id", UUID.class);
-        return new ImageView(imageId, rs.getObject("room_id", UUID.class), ImageUrls.of(imageId),
-            rs.getString("content_type"), rs.getInt("position"), rs.getLong("size_bytes"));
-    };
 
     private final JdbcClient catalogueDBClient;
 
@@ -60,7 +53,7 @@ class ImageRepository {
         return catalogueDBClient
             .sql(SELECT_META + " WHERE image_id = :imageId")
             .param("imageId", imageId)
-            .query(META_MAPPER)
+            .query(ImageView.class)
             .optional();
     }
 
@@ -68,7 +61,7 @@ class ImageRepository {
         return catalogueDBClient
             .sql(SELECT_META + " WHERE room_id = :roomId ORDER BY position")
             .param("roomId", roomId)
-            .query(META_MAPPER)
+            .query(ImageView.class)
             .list();
     }
 
@@ -79,7 +72,7 @@ class ImageRepository {
         return catalogueDBClient
             .sql(SELECT_META + " WHERE room_id IN (:roomIds) ORDER BY room_id, position")
             .param("roomIds", roomIds)
-            .query(META_MAPPER)
+            .query(ImageView.class)
             .list();
     }
 

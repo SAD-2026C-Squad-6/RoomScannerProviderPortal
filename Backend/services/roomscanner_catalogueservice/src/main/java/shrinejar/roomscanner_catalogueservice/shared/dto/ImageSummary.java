@@ -2,8 +2,10 @@ package shrinejar.roomscanner_catalogueservice.shared.dto;
 
 import java.util.UUID;
 
-/** A room image as shown inside room details and search results. url serves the bytes (CAT-13). */
+/** One room image as clients see it. Positions start at 0 here, and 0 is the cover. */
 public record ImageSummary(
     UUID imageId,
-    String url,
+    String thumbnailUrl,
+    String fullUrl,
+    String contentType,
     int position) {}

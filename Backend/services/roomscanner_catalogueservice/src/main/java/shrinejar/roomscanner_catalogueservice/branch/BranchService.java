@@ -18,6 +18,9 @@ import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi;
 import shrinejar.roomscanner_catalogueservice.shared.dto.BranchLocation;
 import shrinejar.roomscanner_catalogueservice.shared.dto.FieldError;
 import shrinejar.roomscanner_catalogueservice.shared.helper.Report;
+import shrinejar.roomscanner_catalogueservice.shared.paging.Cursor;
+import shrinejar.roomscanner_catalogueservice.shared.paging.CursorPage;
+import shrinejar.roomscanner_catalogueservice.shared.paging.PageRequest;
 
 /** C1 create a branch, C2 edit a branch, and the branch part of C8 (PP-ROOM-S01). */
 @Service
@@ -51,11 +54,12 @@ class BranchService implements BranchInternalApi, BranchExternalApi {
     }
 
     @Override
-    public List<BranchView> listBranches(UUID providerId) {
+    public CursorPage<BranchView> listBranches(UUID providerId, PageRequest page) {
         Map<UUID, Integer> activeRooms = roomExternalApi.activeRoomCountsByBranch(providerId);
-        return branchRepository.findAllByProvider(providerId).stream()
+        List<BranchView> branches = branchRepository.findPageByProvider(providerId, page).stream()
             .map(branch -> branch.withActiveRoomCount(activeRooms.getOrDefault(branch.branchId(), 0)))
             .toList();
+        return CursorPage.of(branches, page, branch -> new Cursor(branch.createdAt(), branch.branchId()));
     }
 
     @Override
@@ -98,11 +102,6 @@ class BranchService implements BranchInternalApi, BranchExternalApi {
 
         branchRepository.update(new BranchModel(branchId, providerId, clean.cityId(), clean.name(), clean.address(), current.version()));
         return getBranch(providerId, branchId);
-    }
-
-    @Override
-    public boolean isOwnedBy(UUID branchId, UUID providerId) {
-        return branchRepository.existsByIdAndProvider(branchId, providerId);
     }
 
     @Override

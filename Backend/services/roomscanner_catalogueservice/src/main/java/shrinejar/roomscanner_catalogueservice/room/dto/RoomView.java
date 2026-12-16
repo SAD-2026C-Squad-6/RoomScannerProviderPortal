@@ -5,12 +5,12 @@ import java.util.List;
 import java.util.UUID;
 
 import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
+import shrinejar.roomscanner_catalogueservice.shared.dto.ProviderType;
 
 /**
  * A room for the provider frontend (C8): content, lifecycle status and the version the next edit must send.
- * Price, package, base quantity and free rooms come from Booking's Availability Read Model, which this
- * service does not read yet; priceStatus says what to show instead. An archived room has no priceStatus,
- * because its price is never shown, and is the only one with archivedAt.
+ * "statusReason" says why Booking and payment refused a draft. "providerCategory" is null until the provider's
+ * profile has arrived from the Account Service.
  */
 public record RoomView(
     UUID roomId,
@@ -18,10 +18,11 @@ public record RoomView(
     String name,
     String roomType,
     int capacity,
-    RoomStatus status,
-    String draftReason,
-    int version,
     List<String> amenities,
     List<ImageSummary> images,
-    PriceStatus priceStatus,
-    OffsetDateTime archivedAt) {}
+    RoomStatus status,
+    String statusReason,
+    ProviderType providerCategory,
+    int version,
+    OffsetDateTime createdAt,
+    OffsetDateTime updatedAt) {}

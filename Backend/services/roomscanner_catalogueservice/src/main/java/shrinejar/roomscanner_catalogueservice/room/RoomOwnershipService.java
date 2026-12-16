@@ -45,6 +45,17 @@ class RoomOwnershipService implements RoomExternalApi {
     }
 
     @Override
+    public Optional<Integer> currentVersion(UUID roomId) {
+        return roomRepository.findById(roomId).map(RoomModel::version);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int raiseVersion(UUID roomId) {
+        return roomRepository.raiseVersion(roomId);
+    }
+
+    @Override
     public Map<UUID, Integer> activeRoomCountsByBranch(UUID providerId) {
         return roomRepository.countActiveByBranch(providerId);
     }

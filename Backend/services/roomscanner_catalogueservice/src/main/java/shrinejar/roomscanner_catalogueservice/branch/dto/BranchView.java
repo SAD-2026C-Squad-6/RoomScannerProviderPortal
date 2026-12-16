@@ -1,8 +1,14 @@
 package shrinejar.roomscanner_catalogueservice.branch.dto;
 
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** What the frontend gets back for a branch (C8 lists branches with their city and active room count). */
+import shrinejar.roomscanner_catalogueservice.shared.dto.ProviderType;
+
+/**
+ * A branch as its provider sees it. "providerCategory" is null until the provider's profile has arrived from the
+ * Account Service. "activeRoomCount" is an addition the API contract does not have yet.
+ */
 public record BranchView(
     UUID branchId,
     String name,
@@ -10,10 +16,15 @@ public record BranchView(
     String cityId,
     String cityName,
     String countryCode,
+    String timeZone,
+    ProviderType providerCategory,
     int version,
+    OffsetDateTime createdAt,
+    OffsetDateTime updatedAt,
     int activeRoomCount) {
 
     public BranchView withActiveRoomCount(int count) {
-        return new BranchView(branchId, name, address, cityId, cityName, countryCode, version, count);
+        return new BranchView(branchId, name, address, cityId, cityName, countryCode, timeZone, providerCategory, version,
+            createdAt, updatedAt, count);
     }
 }

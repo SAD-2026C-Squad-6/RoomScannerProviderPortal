@@ -6,8 +6,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 import shrinejar.roomscanner_catalogueservice.outbox.OutboxExternalApi;
-import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
-import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm.SellableForm;
 import shrinejar.roomscanner_catalogueservice.shared.dto.BranchLocation;
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomArchiveRequestedEvent;
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomCreatedEvent;
@@ -26,10 +25,11 @@ class RoomEventRecorder {
         this.outboxExternalApi = outboxExternalApi;
     }
 
-    void recordCreated(RoomModel room, BranchLocation location, RoomForm form) {
-        outboxExternalApi.record(Topics.ROOM_EVENTS, room.roomId().toString(), new RoomCreatedEvent(
-            RoomCreatedEvent.TYPE, room.roomId(), room.providerId(), room.branchId(), location.cityId(),
-            location.timeZone(), form.nightlyPrice(), form.currency(), form.startingQuantity(), form.packageId(),
+    void recordCreated(UUID roomId, UUID providerId, BranchLocation location, SellableForm sellable) {
+        outboxExternalApi.record(Topics.ROOM_EVENTS, roomId.toString(), new RoomCreatedEvent(
+            RoomCreatedEvent.TYPE, roomId, providerId, location.branchId(), location.cityId(),
+            location.timeZone(), sellable.nightlyRate().amount(), sellable.nightlyRate().currency(),
+            sellable.baseQuantity(), sellable.packageId(),
             OffsetDateTime.now()));
     }
 
