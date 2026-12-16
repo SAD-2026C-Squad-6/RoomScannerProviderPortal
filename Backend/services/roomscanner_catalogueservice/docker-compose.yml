@@ -22,6 +22,8 @@ services:
       CATALOGUE_DB_URL: jdbc:postgresql://catalogue-db:5432/${CATALOGUE_DB_NAME}
       # "dev" turns on /dev/booking-replies, which stands in for Booking's Kafka replies. Local use only.
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      # This file has no Kafka, so the outbox relay is off and events stay saved in the database.
+      OUTBOX_RELAY_ENABLED: "false"
     depends_on:
       catalogue-db:
         condition: service_healthy

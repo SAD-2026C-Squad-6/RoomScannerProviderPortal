@@ -273,7 +273,8 @@ configs:
       owns "$$PROVIDER" provider.
       owns "$$CUSTOMER" customer.
 
-      TOPICS="p:account.events"
+      # p: provider topic that CP may read, c: customer topic that PP may read, i: provider topic for PP only
+      TOPICS="p:account.events,i:catalogue.room-events"
       IFS=',' read -ra ENTRIES <<< "$$TOPICS"
       for entry in "$${ENTRIES[@]}"; do
         entry="$${entry//[[:space:]]/}"
@@ -284,7 +285,8 @@ configs:
         case "$$side" in
           p) owner_prefix=provider.; reader="$$CUSTOMER" ;;
           c) owner_prefix=customer.; reader="$$PROVIDER" ;;
-          *) echo "Bad TOPICS entry '$$entry': must start with p: or c:" >&2; exit 1 ;;
+          i) owner_prefix=provider.; reader="" ;;
+          *) echo "Bad TOPICS entry '$$entry': must start with p:, c: or i:" >&2; exit 1 ;;
         esac
         if [[ ! "$$name" =~ ^[A-Za-z0-9._-]+$$ ]]; then
           echo "Bad TOPICS entry '$$entry': topic name may only use letters, digits, . _ -" >&2; exit 1
@@ -295,7 +297,7 @@ configs:
 
         topic="$$owner_prefix$$name"
         create_topic "$$topic" "$$partitions"
-        can_read "$$reader" "$$topic"
+        [ -z "$$reader" ] || can_read "$$reader" "$$topic"
       done
 
       echo "==> Done. Permissions now in place:"
