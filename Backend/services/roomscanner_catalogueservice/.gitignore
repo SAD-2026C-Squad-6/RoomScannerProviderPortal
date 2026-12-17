@@ -34,3 +34,6 @@ build/
 
 ### Local secrets ###
 .env
+
+### Log files from running the service locally ###
+logs/

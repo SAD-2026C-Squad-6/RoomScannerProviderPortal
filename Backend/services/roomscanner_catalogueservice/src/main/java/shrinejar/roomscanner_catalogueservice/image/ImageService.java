@@ -10,6 +10,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +37,8 @@ import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
  */
 @Service
 class ImageService implements ImageInternalApi, ImageExternalApi {
+
+    private static final Logger log = LoggerFactory.getLogger(ImageService.class);
 
     private final ImageRepository imageRepository;
     private final RoomExternalApi roomExternalApi;
@@ -79,6 +83,7 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
 
         UUID imageId = UUID.randomUUID();
         imageRepository.insert(imageId, roomId, bytes, contentType.get(), count + 1);
+        log.info("Image {} added to room {} at position {}", imageId, roomId, count + 1);
         return changed(roomId);
     }
 
@@ -121,6 +126,7 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
         for (int index = 0; index < requested.size(); index++) {
             imageRepository.updatePosition(requested.get(index), index + 1);
         }
+        log.info("Images of room {} reordered", roomId);
         return changed(roomId);
     }
 
@@ -138,6 +144,7 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
         }
 
         imageRepository.delete(imageId);
+        log.info("Image {} deleted from room {}", imageId, roomId);
 
         // Close the gap left by the deleted image: positions stay 1..n
         List<ImageView> remaining = imageRepository.findByRoom(roomId);

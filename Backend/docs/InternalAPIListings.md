@@ -635,6 +635,7 @@ Branches, rooms, amenities and room images. Price, quantity, availability and di
 - **Local address:** `http://localhost:8081`. Once the API Gateway exists, call the gateway instead. The paths are the same.
 - **Who is calling:** every endpoint except `GET /reference-data` and `GET /images/{imageId}` needs the header `X-Provider-Id: <provider UUID>`. The gateway will set it from the signed-in account; until then, send it yourself.
 - **Format:** JSON, except image upload (`multipart/form-data`) and `GET /images/{imageId}` (the image file).
+- **Tracing a call:** send `X-Correlation-Id` (up to 64 letters, digits, `.`, `_`, `:` or `-`) and every log line of that request carries it. Without one, the service makes one. Either way the reply returns it in the same header, so an error in the frontend can be matched to the service's log.
 
 ### Endpoints
 
@@ -744,6 +745,19 @@ The header is optional, but without it every request creates something new.
 - **Price:** `amount` is in **whole cents**, so 5000 is $50.00, and at most 100000000. `currency` must be `USD`. `baseQuantity` is 1 to 1000. They go to Booking and payment and aren't stored here.
 - **Amenities in `PATCH`:** send the room's whole new set. An empty list removes them all.
 - **Images:** only an `ACTIVE` room's images can change. New images go last, and position 0 is the cover.
+
+### Logs
+
+- The service writes one rolling log file: `/var/log/catalogue/catalogue.log` in Docker, `logs/catalogue.log` when run locally. Each file is at most 10 MB and 7 are kept.
+- Each line shows the correlationId in brackets, e.g. `[req_search_1c90]`. INFO lines are changes (a branch created, a room archived), WARN lines are faults the service handled, ERROR lines are failures nobody expected.
+- Problems a person must fix are ERROR lines from the `ATTENTION` logger, so search the log for `ATTENTION`:
+
+| Code | Means | What to do |
+|---|---|---|
+| `ARCHIVE_STUCK` | A room is still waiting to be archived after 3 re-requests | Check Booking and payment reads `room.archive-requested` and answers `room.closed` |
+| `EVENT_RETRY_EXHAUSTED` | A favourited event still has no ratings after 3 retries | Check CP's rating replies |
+| `DLQ_MESSAGE` | A received message kept failing and was set aside | Fix the cause, then replay the message |
+| `READ_MODEL_KEY_MISSING` | An active room has no price or availability in Booking and payment's read model | Ask Booking and payment to rebuild the keys |
 
 ### Events to Booking and payment
 

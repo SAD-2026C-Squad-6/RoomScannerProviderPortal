@@ -6,6 +6,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,8 @@ import shrinejar.roomscanner_catalogueservice.shared.paging.PageRequest;
 /** C1 create a branch, C2 edit a branch, and the branch part of C8 (PP-ROOM-S01). */
 @Service
 class BranchService implements BranchInternalApi, BranchExternalApi {
+
+    private static final Logger log = LoggerFactory.getLogger(BranchService.class);
 
     static final int NAME_MAX = 255;
     static final int ADDRESS_MAX = 500;
@@ -50,6 +54,7 @@ class BranchService implements BranchInternalApi, BranchExternalApi {
 
         UUID branchId = UUID.randomUUID();
         branchRepository.insert(new BranchModel(branchId, providerId, clean.cityId(), clean.name(), clean.address(), 1));
+        log.info("Branch {} created in {} for provider {}", branchId, clean.cityId(), providerId);
         return getBranch(providerId, branchId);
     }
 
@@ -101,6 +106,7 @@ class BranchService implements BranchInternalApi, BranchExternalApi {
         }
 
         branchRepository.update(new BranchModel(branchId, providerId, clean.cityId(), clean.name(), clean.address(), current.version()));
+        log.info("Branch {} updated", branchId);
         return getBranch(providerId, branchId);
     }
 
