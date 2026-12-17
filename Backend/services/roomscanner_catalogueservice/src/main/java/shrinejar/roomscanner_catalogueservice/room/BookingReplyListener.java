@@ -1,6 +1,8 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.UUID;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -8,6 +10,7 @@ import org.apache.kafka.common.header.Header;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
+import shrinejar.roomscanner_catalogueservice.shared.event.RoomClosedMessage;
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomSellableMessage;
 import shrinejar.roomscanner_catalogueservice.shared.event.Topics;
 import shrinejar.roomscanner_catalogueservice.shared.kafka.InvalidMessageException;
@@ -43,6 +46,14 @@ class BookingReplyListener {
         }
     }
 
+    @KafkaListener(id = "room-closed", idIsGroup = false, topics = Topics.ROOM_CLOSED)
+    void onRoomClosed(ConsumerRecord<String, String> record) {
+        JsonNode reply = parse(record.value());
+        try (Correlation.Scope scope = Correlation.open(correlationId(record, reply))) {
+            roomLifecycleApi.onRoomClosed(roomClosed(reply));
+        }
+    }
+
     /** B2: "accepted" must be there, as a missing one would turn a refusal into an activation or the other way. */
     private static RoomSellableMessage roomSellable(JsonNode reply) {
         UUID roomId = uuid(reply, "roomId");
@@ -51,6 +62,18 @@ class BookingReplyListener {
             throw new InvalidMessageException("room.sellable needs \"accepted\": true or false");
         }
         return new RoomSellableMessage(roomId, accepted.booleanValue(), text(reply, "reason"));
+    }
+
+    /** B3: the requestId ties the reply to the room's open archive request; a stale one changes nothing. */
+    private static RoomClosedMessage roomClosed(JsonNode reply) {
+        UUID roomId = uuid(reply, "roomId");
+        UUID requestId = uuid(reply, "requestId");
+        String closedAt = text(reply, "closedAt");
+        try {
+            return new RoomClosedMessage(roomId, requestId, closedAt == null ? null : OffsetDateTime.parse(closedAt));
+        } catch (DateTimeParseException ex) {
+            throw new InvalidMessageException("closedAt must be an ISO-8601 time, e.g. 2026-12-17T09:00:00Z");
+        }
     }
 
     private JsonNode parse(String value) {
