@@ -81,11 +81,9 @@ class RoomController {
         @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
         @PathVariable UUID roomId) {
 
-        RoomResult result = roomInternalApi.getRoom(providerId, roomId);
-        if (result.status() == RoomResultStatus.SUCCESS) {
-            return ResponseEntity.ok(RoomDetail.withoutSellable(result.room()));
-        }
-        return error(result, "Room not found.");
+        return roomInternalApi.getRoomDetail(providerId, roomId)
+            .<ResponseEntity<?>>map(ResponseEntity::ok)
+            .orElseGet(() -> error(RoomResult.notFound(), "Room not found."));
     }
 
     @PatchMapping("/rooms/{roomId}")
