@@ -29,7 +29,7 @@ import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi
  * migration on an empty database. Skipped when Docker is not running, so start Docker before pushing.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(webEnvironment = WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = WebEnvironment.NONE, properties = "app.outbox.relay-enabled=false")
 class IdempotencyDatabaseTest {
 
     @Container

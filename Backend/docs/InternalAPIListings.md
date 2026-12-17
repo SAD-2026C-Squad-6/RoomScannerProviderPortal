@@ -223,6 +223,44 @@ Only an `ACTIVE` room's images can change. Any of the provider's rooms can list 
 
 Listing, reordering and deleting all reply with the room's images in order.
 
+### Events to Booking and payment
+
+Room events go to the Kafka topic `provider.catalogue.room-events`, with the `roomId` as the key, so one room's events always arrive in order. Only Provider Portal services can read it. `kafka-setup` creates the topic.
+
+An event can arrive twice, for example after a crash. The copy has the same `eventId`, so skip an `eventId` you have already handled.
+
+`room.created`: a provider created a room. The price (in cents), quantity and package are what the provider entered; the Catalogue does not store or check them. `packageId` can be `null`.
+
+```json
+{
+  "type": "room.created",
+  "eventId": "a02ae9b4-3457-4e49-9587-d5e8a36996c5",
+  "roomId": "15cead6d-a51a-4359-bdce-afa553fec0d3",
+  "providerId": "11111111-1111-1111-1111-111111111111",
+  "branchId": "e306d8d2-382e-4f81-b38e-9f89a058a6ea",
+  "cityId": "VN-HCM",
+  "timeZone": "Asia/Ho_Chi_Minh",
+  "nightlyPrice": 12000,
+  "currency": "USD",
+  "startingQuantity": 3,
+  "packageId": null,
+  "occurredAt": "2026-12-16T15:33:39.519+07:00"
+}
+```
+
+`room.archive-requested`: a provider wants to archive a room. Send the same `requestId` back in `room.closed`.
+
+```json
+{
+  "type": "room.archive-requested",
+  "eventId": "707d9405-02e9-4d1a-8717-df81655e83d5",
+  "roomId": "15cead6d-a51a-4359-bdce-afa553fec0d3",
+  "providerId": "11111111-1111-1111-1111-111111111111",
+  "requestId": "7e9b81f4-2b89-4888-acc1-923a5d5261b2",
+  "occurredAt": "2026-12-16T15:33:40.687+07:00"
+}
+```
+
 ### Local testing only
 
 Until Booking and payment replies over Kafka, these two stand in for it. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
