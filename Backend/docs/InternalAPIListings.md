@@ -797,6 +797,40 @@ An event can arrive twice, for example after a crash. The copy has the same `eve
 }
 ```
 
+### Events the Catalogue reads
+
+#### From the Account Service: `provider.profile-changed`
+
+Search shows a provider's name, type and logo from its own copy, the Provider Summary. A provider without one doesn't appear in search, so Account should send this message whenever a provider is created or edits its profile.
+
+- **Topic:** `provider.profile-changed`, key = `providerId`. Only Provider Portal services can read it. `kafka-setup` creates the topic.
+- **`providerType`:** `RESORT`, `HOTEL`, `MOTEL_HOSTEL` or `HOMESTAY`. The label (`Motel/Hostel`) is accepted too.
+- **`version`:** must go up by at least 1 with every change. The Catalogue keeps only the highest one, so a late or repeated message changes nothing.
+- **Public fields only:** other fields are ignored and never stored, so sending email, phone, country or address does no harm, but there's no need to.
+- **Optional header** `correlationId`, to follow the message in the Catalogue's log.
+
+```json
+{
+  "providerId": "9daf4ec4-f022-5c60-857c-7075316d9512",
+  "companyName": "Saigon River Boutique",
+  "providerType": "HOTEL",
+  "logoUrl": "https://cdn.example/logos/saigon-river.png",
+  "version": 3
+}
+```
+
+#### When a message fails
+
+A message that can never work (broken JSON, a missing or wrong field) is set aside at once. Any other failure is tried 3 times, 1 second apart, then set aside. Set aside means:
+
+- It goes to `provider.catalogue.dead-letter` with its original key and value. Kafka headers keep the original topic and the error (`kafka_dlt-original-topic`, `kafka_dlt-exception-message`).
+- The log gets an `ATTENTION` line with `DLQ_MESSAGE`, the topic, key and error.
+- The messages behind it carry on.
+
+To replay one, fix the cause and send its value again to the original topic.
+
+The Catalogue listens with the consumer group `<Provider Portal Kafka username>.catalogue`, so its container needs `KAFKA_PROVIDER_PORTAL_USERNAME` and `KAFKA_PROVIDER_PORTAL_PASSWORD`. `KAFKA_LISTENERS_ENABLED=false` turns listening off, for example to run the service without Kafka.
+
 ### Local testing only
 
 Until Booking and payment replies over Kafka, these two stand in for it. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.

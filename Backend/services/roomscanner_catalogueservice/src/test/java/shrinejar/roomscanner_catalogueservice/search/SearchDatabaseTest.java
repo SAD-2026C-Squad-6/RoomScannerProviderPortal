@@ -31,7 +31,7 @@ import shrinejar.roomscanner_catalogueservice.shared.dto.RoomType;
 
 /** Whole searches on a real PostgreSQL: cleaning text, search terms, narrowing and scoring. Skipped without Docker. */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(webEnvironment = WebEnvironment.NONE, properties = "app.outbox.relay-enabled=false")
+@SpringBootTest(webEnvironment = WebEnvironment.NONE, properties = { "app.outbox.relay-enabled=false", "spring.kafka.listener.auto-startup=false" })
 class SearchDatabaseTest {
 
     private static final String SAIGON = "VN-HCM";

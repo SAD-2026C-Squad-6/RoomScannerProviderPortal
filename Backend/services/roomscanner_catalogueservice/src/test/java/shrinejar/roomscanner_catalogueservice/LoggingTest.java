@@ -40,7 +40,7 @@ import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
  * marked with that request's correlationId. Skipped when Docker is not running.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(properties = "app.outbox.relay-enabled=false")
+@SpringBootTest(properties = { "app.outbox.relay-enabled=false", "spring.kafka.listener.auto-startup=false" })
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
 class LoggingTest {
