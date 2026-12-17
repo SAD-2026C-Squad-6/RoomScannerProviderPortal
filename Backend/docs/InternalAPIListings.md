@@ -854,6 +854,20 @@ Search shows a provider's name, type and logo from its own copy, the Provider Su
 }
 ```
 
+#### From Booking and payment: `provider.room.sellable`
+
+Booking and payment's answer to `room.created`, key = `roomId`. Only Provider Portal services can read the topic, and `kafka-setup` creates it.
+
+`accepted: true` puts the `DRAFT` room on sale (`ACTIVE`). `accepted: false` keeps it `DRAFT` and shows `reason` to the provider as `statusReason`, so they can fix the price or quantity. `accepted` is required. A reply for a room that isn't `DRAFT` any more changes nothing, so sending it twice is safe. Extra fields are ignored.
+
+```json
+{
+  "roomId": "15cead6d-a51a-4359-bdce-afa553fec0d3",
+  "accepted": false,
+  "reason": "Price below the minimum for Ho Chi Minh City"
+}
+```
+
 #### When a message fails
 
 A message that can never work (broken JSON, a missing or wrong field) is set aside at once. Any other failure is tried 3 times, 1 second apart, then set aside. Set aside means:

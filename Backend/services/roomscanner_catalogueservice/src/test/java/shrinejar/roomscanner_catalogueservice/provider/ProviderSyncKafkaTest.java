@@ -209,9 +209,10 @@ class ProviderSyncKafkaTest {
             List<ConsumerRecord<String, String>> found = new ArrayList<>();
             Instant end = Instant.now().plusSeconds(5);
             while (Instant.now().isBefore(end)) {
+                int before = found.size();
                 consumer.poll(Duration.ofMillis(500)).forEach(found::add);
-                if (!found.isEmpty()) {
-                    break;
+                if (!found.isEmpty() && found.size() == before) {
+                    break;   // read everything there is
                 }
             }
             return found;
