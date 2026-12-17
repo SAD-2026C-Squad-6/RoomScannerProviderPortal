@@ -15,12 +15,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi;
+import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi.CreateRequest;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomAmenitiesForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomPatchForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResult;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomResultStatus;
 import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
+import shrinejar.roomscanner_catalogueservice.shared.web.IdempotencyKeyHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 
@@ -29,18 +32,24 @@ import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 class RoomController {
 
     private final RoomInternalApi roomInternalApi;
+    private final IdempotencyExternalApi idempotencyExternalApi;
 
-    RoomController(RoomInternalApi roomInternalApi) {
+    RoomController(RoomInternalApi roomInternalApi, IdempotencyExternalApi idempotencyExternalApi) {
         this.roomInternalApi = roomInternalApi;
+        this.idempotencyExternalApi = idempotencyExternalApi;
     }
 
     // C3: the room starts as DRAFT until Booking and payment accepts its price and quantity
     @PostMapping("/rooms")
     ResponseEntity<?> createRoom(
         @RequestHeader(ProviderIdHeader.NAME) UUID providerId,
+        @RequestHeader(name = IdempotencyKeyHeader.NAME, required = false) String idempotencyKey,
         @RequestBody RoomForm form) {
 
-        RoomResult result = roomInternalApi.createRoom(providerId, form);
+        RoomResult result = idempotencyExternalApi.once(
+            new CreateRequest(providerId, idempotencyKey, "POST /rooms", form), RoomResult.class,
+            created -> created.status() == RoomResultStatus.SUCCESS,
+            () -> roomInternalApi.createRoom(providerId, form));
         if (result.status() == RoomResultStatus.SUCCESS) {
             return ResponseEntity.created(URI.create("/rooms/" + result.room().roomId())).body(result.room());
         }

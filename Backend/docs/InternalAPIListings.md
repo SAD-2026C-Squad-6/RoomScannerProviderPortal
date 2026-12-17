@@ -75,7 +75,7 @@ Every error has a `code`. `errors` lists the fields at fault, and `current` hold
 | 400 | `VALIDATION_FAILED` | A field is missing, has the wrong type or is out of range. Also used for a wrong method (405) or content type (415) |
 | 401 | `UNAUTHENTICATED` | No `X-Provider-Id` header |
 | 404 | `NOT_FOUND` | It doesn't exist, or it belongs to another provider |
-| 409 | `STATE_CONFLICT` | Old `version`, or the room's status doesn't allow the change |
+| 409 | `STATE_CONFLICT` | Old `version`, the room's status doesn't allow the change, or an `Idempotency-Key` reused for a different request |
 | 409 | `LIMIT_REACHED` | The room already has 10 images |
 | 413 | `FILE_TOO_LARGE` | The image is over 5 MB |
 | 415 | `UNSUPPORTED_FILE` | The file isn't a JPEG or PNG |
@@ -84,6 +84,18 @@ Every error has a `code`. `errors` lists the fields at fault, and `current` hold
 ### Editing and `version`
 
 Edits to a branch, a room or its amenities must send the `version` you last read. If someone changed it since, you get `STATE_CONFLICT` with the latest data in `current`: show it, and let the provider try again.
+
+### Creating safely with `Idempotency-Key`
+
+A double-click or a retry after a lost connection could create the same thing twice. To prevent that, send an `Idempotency-Key` header with the three creates: `POST /branches`, `POST /rooms` and `POST /rooms/{roomId}/images`.
+
+- Make a new random key when the form opens, for example with the `uuid` package. Don't use `crypto.randomUUID()`: browsers only have it on HTTPS and `localhost`, so it fails in a demo over plain HTTP. Send **the same key** every time that form is submitted or retried. Use a new key for the next create.
+- **Same key, same request:** nothing new is created. You get the first reply again, with 201.
+- **Same key, different request:** 409 `STATE_CONFLICT`, with `errors["Idempotency-Key"].code` set to `REUSED`.
+- **If the create fails,** the key is free again, so the provider can correct the form and resend it with the same key.
+- Keys are 1 to 128 characters, belong to one provider and last 24 hours.
+
+The header is optional, but without it every request creates something new.
 
 ### Branches
 
