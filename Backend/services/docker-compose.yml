@@ -119,6 +119,51 @@ services:
     networks:
       - app-net
   
+  # Catalogue and Search Service
+  catalogue-service:
+    build: ./roomscanner_catalogueservice
+    ports:
+      - "8081:8081"
+    environment:
+      CATALOGUE_DB_USER: ${CATALOGUE_DB_USER:?Set CATALOGUE_DB_USER in .env}
+      CATALOGUE_DB_PASS: ${CATALOGUE_DB_PASS:?Set CATALOGUE_DB_PASS in .env}
+      CATALOGUE_DB_POOL_MAX: ${CATALOGUE_DB_POOL_MAX:-10}
+      CATALOGUE_DB_URL: jdbc:postgresql://catalogue-db:5432/${CATALOGUE_DB_NAME:?Set CATALOGUE_DB_NAME in .env}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_PROVIDER_PORTAL_USERNAME: ${KAFKA_PROVIDER_PORTAL_USERNAME:?Set KAFKA_PROVIDER_PORTAL_USERNAME in .env}
+      KAFKA_PROVIDER_PORTAL_PASSWORD: ${KAFKA_PROVIDER_PORTAL_PASSWORD:?Set KAFKA_PROVIDER_PORTAL_PASSWORD in .env}
+      # "dev" turns on /dev/booking-replies, which stands in for Booking's replies. Leave it empty in the deployment.
+      SPRING_PROFILES_ACTIVE: ${CATALOGUE_SPRING_PROFILES:-}
+    depends_on:
+      catalogue-db:
+        condition: service_healthy
+      # Creates the topics and the account the service signs in with
+      kafka-setup:
+        condition: service_completed_successfully
+    develop:
+      watch:
+        - action: rebuild
+          path: ./roomscanner_catalogueservice
+          ignore:
+            - target/
+            - .vscode/
+            - logs/
+    networks:
+      - app-net
+
+  # Catalogue database
+  catalogue-db:
+    image: postgres:16-alpine
+    ports:
+      - "5436:5432"
+    environment:
+      POSTGRES_DB: ${CATALOGUE_DB_NAME:?Set CATALOGUE_DB_NAME in .env}
+      POSTGRES_USER: ${CATALOGUE_DB_USER:?Set CATALOGUE_DB_USER in .env}
+      POSTGRES_PASSWORD: ${CATALOGUE_DB_PASS:?Set CATALOGUE_DB_PASS in .env}
+    healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
   # Kafka Node
   kafka:
     image: confluentinc/cp-kafka:8.3.3
