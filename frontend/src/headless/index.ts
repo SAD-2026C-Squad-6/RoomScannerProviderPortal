@@ -4,9 +4,14 @@
  * intent goes out through callbacks: nothing here calls a service or reads global state.
  * This is the only folder that may import @headlessui/react.
  */
+export * from './ChipGroup'
 export * from './Confirm'
 export * from './Dialog'
+export * from './Form'
+export * from './ImageUploader'
 export * from './List'
+export * from './PasswordField'
+export * from './PhoneField'
 export * from './SearchableSelect'
 export * from './Select'
 export * from './Tabs'
