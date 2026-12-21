@@ -22,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi;
 import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi.CreateRequest;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResult;
+import shrinejar.roomscanner_catalogueservice.image.dto.ImageResultStatus;
 import shrinejar.roomscanner_catalogueservice.image.dto.RoomImages;
 import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
 import shrinejar.roomscanner_catalogueservice.shared.web.IdempotencyKeyHeader;
@@ -64,5 +65,17 @@ class ImageControllerTest {
         assertThat(request.getValue().key()).isEqualTo("key-1");
         assertThat(request.getValue().operation()).isEqualTo("POST /api/v1/catalogue/rooms/" + roomId + "/images");
         assertThat(request.getValue().body()).isEqualTo(bytes);
+    }
+
+    @Test
+    void anUnavailableStorageAnswers503() throws Exception {
+        when(idempotencyExternalApi.once(any(), any(), any(), any()))
+            .thenReturn(ImageResult.failed(ImageResultStatus.STORAGE_UNAVAILABLE, "file", "The image storage is not available"));
+
+        mockMvc.perform(multipart("/api/v1/catalogue/rooms/{roomId}/images", UUID.randomUUID()).file("file", new byte[] { 1 })
+                .header(ProviderIdHeader.NAME, PROVIDER))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+            .andExpect(jsonPath("$.details[0].field").value("file"));
     }
 }
