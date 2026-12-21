@@ -7,6 +7,7 @@
 export * from './ChipGroup'
 export * from './Confirm'
 export * from './Dialog'
+export * from './Feedback'
 export * from './Form'
 export * from './ImageUploader'
 export * from './List'

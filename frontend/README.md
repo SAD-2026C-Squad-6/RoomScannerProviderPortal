@@ -109,6 +109,18 @@ const form = useForm({ initialValues, validators: { email: validateEmail }, onSu
   renderActions={(room) => <Button onClick={() => archive.ask(room)}>Archive</Button>} />
 ```
 
+## Server data and feedback (`src/shared/hooks`, `src/shared/errors`)
+
+Module hooks read and write server data through three small hooks; pages never see raw errors.
+
+| Hook | Use |
+|---|---|
+| `useApiQuery(key, fetcher, { subject })` | One resource (room details, profile). A new key cancels the old request and never shows the previous key's data. A failed refresh keeps the old data |
+| `useCursorList(key, fetchPage)` | Every cursor-paged list. Its result plugs straight into `HeadlessList` (`items`, `status`, `error`, `hasMore`, `loadMore`) |
+| `useApiMutation(action, { invalidates })` | One write action with `pending` and `error`. A second call while pending is ignored. `invalidates` refreshes other queries by key prefix (e.g. the Bookings badge) |
+
+`toUserError(error, { subject })` turns any failure into `{ kind, title, message, fields, retryable, reference }` in plain words. Sign-in being unavailable is kept apart from wrong details (PP-LOGIN-U06), and a stale version keeps the server's `current` data. `toSubmitFailure` is `useForm`'s `mapError`. The page-level views are `ErrorPage`, `AsyncContent` and `ConflictNotice` in `src/headless/Feedback`, and `PageMessage` in `src/ui`. Success is an inline `StatusLine` next to the button that caused it, as in the design; there are no toasts.
+
 ## Global state (`src/state`)
 
 Built with React's `useReducer` + `useContext`, one context pair per slice. `AppStateProvider` (mounted in `main.tsx`) composes the slices. Only the session lives here. Server data (rooms, bookings, ...) belongs to module hooks, not global state.
