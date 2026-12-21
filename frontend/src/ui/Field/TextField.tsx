@@ -10,19 +10,33 @@ export function TextInput({ size = 'md', invalid, className, ...rest }: TextInpu
 }
 
 /** A labelled text input. */
-export function TextField({ label, hint, error, optional, className, size = 'md', endAdornment, id, ...input }: TextFieldProps) {
+export function TextField({
+  label,
+  hint,
+  error,
+  optional,
+  className,
+  size = 'md',
+  endAdornment,
+  id,
+  'aria-describedby': extraDescribedBy,
+  ...input
+}: TextFieldProps) {
   return (
     <FormField id={id} label={label} hint={hint} error={error} optional={optional} className={className}>
-      {(control) =>
-        endAdornment ? (
+      {(control) => {
+        // Extra descriptions (a rules checklist) come after the field's own error and hint.
+        const describedBy = [control['aria-describedby'], extraDescribedBy].filter(Boolean).join(' ') || undefined
+        const props = { ...input, ...control, 'aria-describedby': describedBy }
+        return endAdornment ? (
           <span className={fieldStyles.adornmentWrap}>
-            <input className={cx(controlStyles(size), fieldStyles.withAdornment)} {...control} {...input} />
+            <input className={cx(controlStyles(size), fieldStyles.withAdornment)} {...props} />
             <span className={fieldStyles.adornment}>{endAdornment}</span>
           </span>
         ) : (
-          <input className={controlStyles(size)} {...control} {...input} />
+          <input className={controlStyles(size)} {...props} />
         )
-      }
+      }}
     </FormField>
   )
 }
