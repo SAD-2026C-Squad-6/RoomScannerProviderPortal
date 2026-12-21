@@ -16,6 +16,16 @@ export const ApiErrorCode = {
   UNSUPPORTED_MEDIA_TYPE: 'UNSUPPORTED_MEDIA_TYPE',
   RATINGS_UNAVAILABLE: 'RATINGS_UNAVAILABLE',
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
+  // Catalogue service (Problem Details, backend/docs/InternalAPIListings.md).
+  VALIDATION_FAILED: 'VALIDATION_FAILED',
+  UNAUTHENTICATED: 'UNAUTHENTICATED',
+  /** Stale `version` (errors.version.code STALE) or a status that does not allow the change. */
+  STATE_CONFLICT: 'STATE_CONFLICT',
+  LIMIT_REACHED: 'LIMIT_REACHED',
+  FILE_TOO_LARGE: 'FILE_TOO_LARGE',
+  UNSUPPORTED_FILE: 'UNSUPPORTED_FILE',
+  INTERNAL: 'INTERNAL',
+  PARTNER_UNAVAILABLE: 'PARTNER_UNAVAILABLE',
   // Gateway (context §6: rate limit, login circuit breaker).
   RATE_LIMITED: 'RATE_LIMITED',
   /** Login circuit breaker open (PP-LOGIN-U06): not the same as wrong credentials. */
@@ -32,10 +42,12 @@ export const ApiErrorCode = {
   INVALID_RESPONSE: 'INVALID_RESPONSE',
 } as const
 
-/** One entry of the contract's ApiError.details. */
+/** One field at fault: the contract's `details` entry, or one key of Problem Details `errors`. */
 export interface ApiErrorIssue {
   field: string
   issue: string
+  /** Machine code for the field, e.g. STALE or REUSED, when the server sends one. */
+  code?: string
 }
 
 interface ApiErrorInit {
@@ -45,6 +57,8 @@ interface ApiErrorInit {
   message: string
   issues?: ApiErrorIssue[]
   retryAfterSeconds?: number
+  /** Id the server logged the failure under, for support ("give support this reference"). */
+  reference?: string
   body?: unknown
   cause?: unknown
 }
@@ -60,6 +74,8 @@ export class ApiError extends Error {
   readonly fieldErrors: Record<string, string>
   /** From Retry-After (gateway 429 / 503). */
   readonly retryAfterSeconds?: number
+  /** Correlation id of the failed request, when the server sent one. */
+  readonly reference?: string
   /** The raw error body, for debugging. */
   readonly body?: unknown
 
@@ -72,6 +88,7 @@ export class ApiError extends Error {
     this.issues = init.issues ?? []
     this.fieldErrors = Object.fromEntries(this.issues.map(({ field, issue }) => [field, issue]))
     this.retryAfterSeconds = init.retryAfterSeconds
+    this.reference = init.reference
     this.body = init.body
   }
 
@@ -93,8 +110,15 @@ export class ApiError extends Error {
     return this.status === 409
   }
 
+  /** The data changed since it was read: reload, then let the user redo the change. */
   get isVersionConflict() {
-    return this.code === ApiErrorCode.VERSION_CONFLICT
+    if (this.code === ApiErrorCode.VERSION_CONFLICT) return true
+    return this.code === ApiErrorCode.STATE_CONFLICT && this.issues.some((issue) => issue.field === 'version')
+  }
+
+  /** The latest data the server sent with a conflict (Problem Details `current`). */
+  get current(): unknown {
+    return typeof this.body === 'object' && this.body !== null ? (this.body as Record<string, unknown>).current : undefined
   }
 
   get isRateLimited() {
@@ -143,12 +167,25 @@ function readIssues(value: unknown): ApiErrorIssue[] {
   })
 }
 
+/** Problem Details `errors`: `{ "<field>": { "code": "STALE", "message": "…" } }` or `{ "<field>": "…" }`. */
+function readProblemErrors(value: unknown): ApiErrorIssue[] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return []
+  return Object.entries(value as Record<string, unknown>).flatMap(([field, entry]) => {
+    if (typeof entry === 'string') return entry.trim() ? [{ field, issue: entry }] : []
+    const detail = entry as { code?: unknown; message?: unknown } | null
+    const issue = asNonEmptyString(detail?.message) ?? asNonEmptyString(detail?.code)
+    const code = asNonEmptyString(detail?.code)
+    return issue ? [{ field, issue, ...(code ? { code } : {}) }] : []
+  })
+}
+
 /**
  * Builds an ApiError from a non-2xx response. Reads the contract envelope
- * `{code, message, details: [{field, issue}]}`. Anything else (a gateway HTML page, a
- * framework default error) falls back to a status-based code and readable message.
+ * `{code, message, details: [{field, issue}]}` and the services' Problem Details
+ * `{code, title, detail, errors: {field: {code, message}}, current}`. Anything else (a gateway
+ * HTML page, a framework default error) falls back to a status-based code and readable message.
  */
-export function apiErrorFromResponse(status: number, body: unknown, retryAfterSeconds?: number): ApiError {
+export function apiErrorFromResponse(status: number, body: unknown, retryAfterSeconds?: number, reference?: string): ApiError {
   const envelope = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null
   const fallback = fallbackByStatus[status] ?? {
     code: status >= 500 ? ApiErrorCode.SERVICE_UNAVAILABLE : `HTTP_${status}`,
@@ -159,9 +196,10 @@ export function apiErrorFromResponse(status: number, body: unknown, retryAfterSe
     kind: 'http',
     status,
     code: asNonEmptyString(envelope?.code) ?? fallback.code,
-    message: asNonEmptyString(envelope?.message) ?? fallback.message,
-    issues: readIssues(envelope?.details),
+    message: asNonEmptyString(envelope?.message) ?? asNonEmptyString(envelope?.detail) ?? fallback.message,
+    issues: [...readIssues(envelope?.details), ...readProblemErrors(envelope?.errors)],
     retryAfterSeconds,
+    reference: reference ?? asNonEmptyString(envelope?.correlationId) ?? asNonEmptyString(envelope?.traceId),
     body,
   })
 }

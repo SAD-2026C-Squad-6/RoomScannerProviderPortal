@@ -99,3 +99,37 @@ describe('buildUrl', () => {
     expect(buildUrl('', '/api/v1/search', { term: '', cityId: 'dn', guests: 2, cursor: null })).toBe('/api/v1/search?cityId=dn&guests=2')
   })
 })
+
+describe('apiErrorFromResponse with Problem Details', () => {
+  const problem = {
+    title: 'Conflict',
+    status: 409,
+    detail: 'The branch cannot be saved in its current state.',
+    code: 'STATE_CONFLICT',
+    errors: { version: { code: 'STALE', message: 'The branch was changed since you read it' } },
+    current: { branchId: 'b1', version: 2 },
+  }
+
+  it('reads detail, errors and current', () => {
+    const error = apiErrorFromResponse(409, problem)
+    expect(error.code).toBe('STATE_CONFLICT')
+    expect(error.message).toBe('The branch cannot be saved in its current state.')
+    expect(error.issues).toEqual([{ field: 'version', issue: 'The branch was changed since you read it', code: 'STALE' }])
+    expect(error.fieldErrors).toEqual({ version: 'The branch was changed since you read it' })
+    expect(error.isVersionConflict).toBe(true)
+    expect(error.current).toEqual({ branchId: 'b1', version: 2 })
+  })
+
+  it('treats a state conflict without a version error as a plain conflict', () => {
+    const error = apiErrorFromResponse(409, { code: 'STATE_CONFLICT', detail: 'Archived rooms cannot change.' })
+    expect(error.isVersionConflict).toBe(false)
+    expect(error.isConflict).toBe(true)
+  })
+
+  it('accepts string field errors and keeps the reference', () => {
+    const error = apiErrorFromResponse(400, { code: 'VALIDATION_FAILED', errors: { name: 'must not be blank', blank: '' } }, undefined, 'ref-1')
+    expect(error.fieldErrors).toEqual({ name: 'must not be blank' })
+    expect(error.reference).toBe('ref-1')
+    expect(apiErrorFromResponse(500, { code: 'INTERNAL', correlationId: '4f9c2a71' }).reference).toBe('4f9c2a71')
+  })
+})
