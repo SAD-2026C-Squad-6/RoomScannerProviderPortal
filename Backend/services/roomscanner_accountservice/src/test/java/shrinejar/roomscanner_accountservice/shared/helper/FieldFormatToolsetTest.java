@@ -96,9 +96,31 @@ class FieldFormatToolsetTest {
     }
 
     @Test
-    void textFieldsRejectTheNulCharacter() {
+    void textFieldsRejectControlCharacters() {
         assertThat(codeFrom("Ac\0me", FieldFormatToolset::validateCompanyName)).isEqualTo("INVALID_FORMAT");
         assertThat(codeFrom("1 Test\0 Street", FieldFormatToolset::validateAddress)).isEqualTo("INVALID_FORMAT");
+        assertThat(codeFrom("Acme\r\nStay", FieldFormatToolset::validateCompanyName)).isEqualTo("INVALID_FORMAT");
+        assertThat(codeFrom("1 Test Street\nHanoi", FieldFormatToolset::validateAddress)).isEqualTo("INVALID_FORMAT");
+    }
+
+    @Test
+    void textMadeOnlyOfInvisibleSpacesCountsAsMissing() {
+        // Non-breaking spaces, then a zero-width space
+        assertThat(codeFrom("\u00A0\u00A0", FieldFormatToolset::validateCompanyName)).isEqualTo("REQUIRED");
+        assertThat(codeFrom("\u200B", FieldFormatToolset::validateAddress)).isEqualTo("REQUIRED");
+        // They are fine between visible characters
+        assertThat(codeFrom("Lan\u00A0Homestay", FieldFormatToolset::validateCompanyName)).isNull();
+    }
+
+    @Test
+    void everyPasswordErrorListsAllTheRules() {
+        List<FieldError> errors = new ArrayList<>();
+        FieldFormatToolset.validatePassword("abc", errors);
+        FieldFormatToolset.validatePassword("abcdefgh", errors);
+
+        assertThat(errors).extracting(FieldError::code).containsExactly("INVALID_LENGTH", "INVALID_FORMAT");
+        assertThat(errors).extracting(FieldError::message).allSatisfy(message ->
+            assertThat(message).contains("8 characters", "number", "uppercase letter", "special character"));
     }
 
     @ParameterizedTest

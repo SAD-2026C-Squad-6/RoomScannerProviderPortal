@@ -22,6 +22,9 @@ public final class FieldFormatToolset {
     private static final Pattern DIAL_CODE = Pattern.compile("^\\+[1-9]\\d{0,3}$");
     private static final Pattern PHONE_NUMBER = Pattern.compile("^\\d{1,12}$");
 
+    private static final String PASSWORD_RULES =
+        "Password must have at least 8 characters (at most 72 bytes), a number, an uppercase letter and a special character";
+
     private static final Set<String> COUNTRIES = Set.of(Locale.getISOCountries());
     private static final PhoneNumberUtil PHONE_UTIL = PhoneNumberUtil.getInstance();
 
@@ -53,7 +56,9 @@ public final class FieldFormatToolset {
     }
 
     public static boolean isBlank(String value) {
-        return value == null || value.isBlank();
+        // Non-breaking and zero-width spaces look empty, but String.isBlank() does not count them
+        return value == null || value.codePoints().allMatch(c ->
+            Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.getType(c) == Character.FORMAT);
     }
 
     public static boolean hasDigit(String value) {
@@ -129,9 +134,9 @@ public final class FieldFormatToolset {
         }
         if (password.length() < 8 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             // BCrypt only uses the first 72 bytes, and one non-ASCII character takes more than one byte
-            errors.add(new FieldError("password", "INVALID_LENGTH", "Password must be at least 8 characters and at most 72 bytes"));
+            errors.add(new FieldError("password", "INVALID_LENGTH", PASSWORD_RULES));
         } else if (!hasDigit(password) || !hasUppercase(password) || !hasSpecial(password)) {
-            errors.add(new FieldError("password", "INVALID_FORMAT", "Password needs a number, an uppercase letter and a special character"));
+            errors.add(new FieldError("password", "INVALID_FORMAT", PASSWORD_RULES));
         }
     }
 
@@ -149,6 +154,10 @@ public final class FieldFormatToolset {
         missing(token, "token", errors);
     }
 
+    public static void validateRegistrationToken(String token, List<FieldError> errors) {
+        missing(token, "registrationToken", errors);
+    }
+
     private static boolean missing(String value, String field, List<FieldError> errors) {
         if (!isBlank(value)) {
             return false;
@@ -161,8 +170,8 @@ public final class FieldFormatToolset {
         if (missing(value, field, errors)) {
             return;
         }
-        if (value.contains("\0")) {
-            // The database cannot store this character
+        if (value.chars().anyMatch(Character::isISOControl)) {
+            // Line breaks, tabs and NUL (the database cannot store NUL)
             errors.add(new FieldError(field, "INVALID_FORMAT", label + " contains a character that is not allowed"));
         } else if (value.trim().length() > maxLength) {
             errors.add(new FieldError(field, "INVALID_LENGTH", label + " must be at most " + maxLength + " characters"));

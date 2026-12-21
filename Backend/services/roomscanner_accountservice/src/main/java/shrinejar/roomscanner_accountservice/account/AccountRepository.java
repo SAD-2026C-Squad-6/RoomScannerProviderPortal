@@ -1,13 +1,19 @@
 package shrinejar.roomscanner_accountservice.account;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
+import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
+import shrinejar.roomscanner_accountservice.shared.enums.Role;
 
 @Repository
 class AccountRepository {
@@ -39,6 +45,34 @@ class AccountRepository {
             .param("role", account.role().name())
             .param("emailVerified", account.emailVerified())
             .update();
+    }
+
+    Optional<AccountModel> findById(short shardId, UUID accountId) {
+        return clientFor(shardId)
+            .sql("""
+                SELECT id, email, phone_dial_code, phone_number, country, company_name,
+                       address, password_hash, auth_provider, role, email_verified
+                FROM accounts
+                WHERE id = :id
+                """)
+            .param("id", accountId)
+            .query(AccountRepository::mapAccount)
+            .optional();
+    }
+
+    private static AccountModel mapAccount(ResultSet rs, int rowNumber) throws SQLException {
+        return new AccountModel(
+            rs.getObject("id", UUID.class),
+            rs.getString("email"),
+            rs.getString("phone_dial_code"),
+            rs.getString("phone_number"),
+            rs.getString("country"),
+            rs.getString("company_name"),
+            rs.getString("address"),
+            rs.getString("password_hash"),
+            AuthProvider.valueOf(rs.getString("auth_provider")),
+            Role.valueOf(rs.getString("role")),
+            rs.getBoolean("email_verified"));
     }
 
     private JdbcClient clientFor(short shardId) {

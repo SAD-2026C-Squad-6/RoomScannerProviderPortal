@@ -1,5 +1,7 @@
 package shrinejar.roomscanner_accountservice.account;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,6 +15,11 @@ import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryM
 
 @Repository
 class AccountDirectoryRepository {
+
+    private static final String SELECT_ENTRY = """
+        SELECT account_id, email, phone_dial_code, phone_number, shard_id, google_subject
+        FROM account_directory
+        """;
 
     private final JdbcClient directory;
 
@@ -37,11 +44,37 @@ class AccountDirectoryRepository {
             .single();
     }
 
-    Optional<UUID> findAccountIdByGoogleSubject(String googleSubject) {
+    // The lookups return the whole row, which says which shard holds the account
+    Optional<AccountDirectoryEntryModel> findByEmail(String email) {
         return directory
-            .sql("SELECT account_id FROM account_directory WHERE google_subject = :googleSubject")
+            .sql(SELECT_ENTRY + "WHERE email = :email")
+            .param("email", email)
+            .query(AccountDirectoryRepository::mapEntry)
+            .optional();
+    }
+
+    Optional<AccountDirectoryEntryModel> findByPhone(String dialCode, String phoneNumber) {
+        return directory
+            .sql(SELECT_ENTRY + "WHERE phone_dial_code = :dialCode AND phone_number = :phoneNumber")
+            .param("dialCode", dialCode)
+            .param("phoneNumber", phoneNumber)
+            .query(AccountDirectoryRepository::mapEntry)
+            .optional();
+    }
+
+    Optional<AccountDirectoryEntryModel> findById(UUID accountId) {
+        return directory
+            .sql(SELECT_ENTRY + "WHERE account_id = :accountId")
+            .param("accountId", accountId)
+            .query(AccountDirectoryRepository::mapEntry)
+            .optional();
+    }
+
+    Optional<AccountDirectoryEntryModel> findByGoogleSubject(String googleSubject) {
+        return directory
+            .sql(SELECT_ENTRY + "WHERE google_subject = :googleSubject")
             .param("googleSubject", googleSubject)
-            .query(UUID.class)
+            .query(AccountDirectoryRepository::mapEntry)
             .optional();
     }
 
@@ -84,5 +117,15 @@ class AccountDirectoryRepository {
             .sql("DELETE FROM account_directory WHERE account_id = :accountId")
             .param("accountId", accountId)
             .update();
+    }
+
+    private static AccountDirectoryEntryModel mapEntry(ResultSet rs, int rowNumber) throws SQLException {
+        return new AccountDirectoryEntryModel(
+            rs.getObject("account_id", UUID.class),
+            rs.getString("email"),
+            rs.getString("phone_dial_code"),
+            rs.getString("phone_number"),
+            rs.getShort("shard_id"),
+            rs.getString("google_subject"));
     }
 }

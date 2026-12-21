@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import shrinejar.roomscanner_accountservice.auth.dto.AccountRegisterForm;
@@ -25,7 +24,7 @@ import shrinejar.roomscanner_accountservice.auth.dto.TokenPair;
 @RequestMapping("/api/v1/auth")
 class AuthController {
 
-    private static final String REFRESH_COOKIE = "refreshToken";
+    private static final String REFRESH_COOKIE_NAME = "refresh-token";
 
     private final AuthInternalApi authInternalApi;
 
@@ -34,53 +33,70 @@ class AuthController {
     }
 
     @PostMapping("/form-register")
-    @ResponseStatus(HttpStatus.CREATED)
-    void formRegister(@RequestBody AccountRegisterForm registerForm) {
+    ResponseEntity<Void> formRegister(@RequestBody AccountRegisterForm registerForm) {
         authInternalApi.formRegister(registerForm);
+        return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
+    /**
+     * Sign in with Google.
+     * <p>
+     * Redeems the one-time token that Google gave the frontend after the user agreed to sign in.
+     * A registered Google account is logged in: the response carries an access token, and the
+     * refresh token is set as an HttpOnly {@code refresh-token} cookie for 7 days. A new Google
+     * account gets a registration token for the sign-up form, and no cookie.
+     * <p>
+     * Errors: 400 when {@code token} is missing ({@code REQUIRED}) or Google rejects it
+     * ({@code INVALID_VALUE}); 409 when another account already uses the email; 503 when Google
+     * cannot be reached.
+     *
+     * @param request the token from Google
+     * @return {@code status} tells which case it is: {@code LOGGED_IN} (with {@code accessToken})
+     *         or {@code REGISTRATION_REQUIRED} (with {@code registrationToken}). The other token is null.
+     */
     @PostMapping("/sso-sign-in")
     ResponseEntity<Map<String, Object>> ssoSignIn(@RequestBody SSOSignInRequest request) {
         SSOSignInResult result = authInternalApi.ssoSignIn(request);
 
         // Build response
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("status", result.status());
-        response.put("registrationToken", result.registrationToken());
-        response.put("accessToken", result.accessToken());
-        response.put("email", result.email());
-
         ResponseEntity.BodyBuilder builder = ResponseEntity.ok();
-        
+        Map<String, Object> responseBody = new LinkedHashMap<>();
+        responseBody.put("status", result.status());
+        responseBody.put("registrationToken", result.registrationToken());
+        responseBody.put("accessToken", result.accessToken());
+        responseBody.put("email", result.email());
+
+        // If refresh token is present, attatch it inside a cookie
         if (result.refreshToken() != null) {
-            builder.header(HttpHeaders.SET_COOKIE, refreshCookie(result.refreshToken()));
+            builder.header(HttpHeaders.SET_COOKIE, buildRefreshCookie(result.refreshToken()));
         }
 
-        return builder.body(response);
+        return builder.body(responseBody);
     }
 
     @PostMapping("/sso-register")
-    @ResponseStatus(HttpStatus.CREATED)
-    void ssoRegister(@RequestBody SSORegisterForm registerForm) {
+    ResponseEntity<Void> ssoRegister(@RequestBody SSORegisterForm registerForm) {
         authInternalApi.ssoRegister(registerForm);
+        return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
     @PostMapping("/refresh")
-    ResponseEntity<RefreshResponse> refresh(@CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+    ResponseEntity<RefreshResponse> refresh(@CookieValue(name = REFRESH_COOKIE_NAME, required = false) String refreshToken) {
         TokenPair tokens = authInternalApi.refresh(refreshToken);
 
         return ResponseEntity.ok()
-            .header(HttpHeaders.SET_COOKIE, refreshCookie(tokens.refreshToken()))
+            .header(HttpHeaders.SET_COOKIE, buildRefreshCookie(tokens.refreshToken()))
             .body(new RefreshResponse(tokens.accessToken()));
     }
 
-    private String refreshCookie(String refreshToken) {
-        return ResponseCookie.from(REFRESH_COOKIE, refreshToken)
-            .httpOnly(true)          // page scripts cannot read it
-            .secure(true)            // HTTPS only; Chrome and Firefox also accept it on http://localhost
-            .sameSite("Strict")      // other sites cannot send it
-            .path("/api/v1/auth")    // only the auth endpoints receive it
-            .maxAge(AccountServiceCache.REFRESH_LIFETIME)
+    // Build a cookie for storing refresh token
+    private String buildRefreshCookie(String refreshToken) {
+        return ResponseCookie.from(REFRESH_COOKIE_NAME, refreshToken)
+            .httpOnly(true)
+            .secure(true)
+            .sameSite("Strict")
+            .path("/api/v1/auth")
+            .maxAge(AuthTokenIssuer.REFRESH_LIFETIME)
             .build()
             .toString();
     }

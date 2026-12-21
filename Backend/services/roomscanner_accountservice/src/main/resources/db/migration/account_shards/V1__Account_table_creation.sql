@@ -11,9 +11,6 @@ CREATE TABLE accounts (
     role             VARCHAR(20)  NOT NULL,
     email_verified   BOOLEAN      NOT NULL,
 
-    CONSTRAINT uq_accounts_email UNIQUE (email),
-    CONSTRAINT uq_accounts_phone UNIQUE (phone_dial_code, phone_number),
-
     -- A password hash exists exactly for LOCAL accounts (SSO accounts have none)
     CONSTRAINT ck_accounts_password_by_provider CHECK (
         (auth_provider = 'LOCAL'  AND password_hash IS NOT NULL) OR

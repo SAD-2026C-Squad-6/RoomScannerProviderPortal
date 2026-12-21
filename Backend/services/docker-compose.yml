@@ -25,6 +25,7 @@ services:
       ACCOUNT_SHARD_2_URL: jdbc:postgresql://account-shard-2:5432/${ACCOUNT_DB_NAME:?Set ACCOUNT_DB_NAME in .env}
       ACCOUNT_DIRECTORY_URL: jdbc:postgresql://account-directory-db:5432/${ACCOUNT_DIRECTORY_DB_NAME:?Set ACCOUNT_DIRECTORY_DB_NAME in .env}
       SPRING_DATA_REDIS_HOST: account-service-cache
+      ACCOUNT_REDIS_PASS: ${ACCOUNT_REDIS_PASS:?Set ACCOUNT_REDIS_PASS in .env}
     depends_on:
       account-shard-0:
         condition: service_healthy
@@ -101,8 +102,12 @@ services:
   # Account service Redis: sign-up tokens now; shard routes and login data later
   account-service-cache:
     image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${ACCOUNT_REDIS_PASS:?Set ACCOUNT_REDIS_PASS in .env}"]
     ports:
       - "6379:6379"
+    environment:
+      # redis-cli reads the password from here, so the health check can log in
+      REDISCLI_AUTH: ${ACCOUNT_REDIS_PASS:?Set ACCOUNT_REDIS_PASS in .env}
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

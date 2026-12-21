@@ -3,8 +3,10 @@ package shrinejar.roomscanner_accountservice.auth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,10 +19,10 @@ import shrinejar.roomscanner_accountservice.auth.dto.SSORegisterForm;
 import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInResult;
 import shrinejar.roomscanner_accountservice.auth.dto.TokenPair;
-import shrinejar.roomscanner_accountservice.auth.lib.AccessTokenIssuer;
 import shrinejar.roomscanner_accountservice.auth.lib.GoogleClient;
 import shrinejar.roomscanner_accountservice.shared.FieldErrorsException;
 import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
+import shrinejar.roomscanner_accountservice.shared.dto.LoginAccount;
 import shrinejar.roomscanner_accountservice.shared.dto.NewAccountRequest;
 import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
 import shrinejar.roomscanner_accountservice.shared.enums.Role;
@@ -29,22 +31,26 @@ import shrinejar.roomscanner_accountservice.shared.helper.FieldFormatToolset;
 @Service
 class AuthService implements AuthInternalApi {
 
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
+
+    // External beans
     private final AccountExternalApi accountExternalApi;
 
+    // Internal beans
     private final GoogleClient googleClient;
-    private final AccountServiceCache accountServiceCache;
-    private final AccessTokenIssuer accessTokenIssuer;
+    private final AuthTokenCache authTokenCache;
+    private final AuthTokenIssuer authTokenIssuer;
 
     AuthService(
         AccountExternalApi accountExternalApi,
         GoogleClient googleClient,
-        AccountServiceCache accountServiceCache,
-        AccessTokenIssuer accessTokenIssuer
+        AuthTokenCache authTokenCache,
+        AuthTokenIssuer authTokenIssuer
     ) {
         this.accountExternalApi = accountExternalApi;
         this.googleClient = googleClient;
-        this.accountServiceCache = accountServiceCache;
-        this.accessTokenIssuer = accessTokenIssuer;
+        this.authTokenCache = authTokenCache;
+        this.authTokenIssuer = authTokenIssuer;
     }
 
     @Override
@@ -52,89 +58,71 @@ class AuthService implements AuthInternalApi {
         // Normalize the form data
         AccountRegisterForm form = normalize(registerForm);
 
-        List<FieldError> errors;
         // Validate form data format
-        errors = validate(form);
-        if (!errors.isEmpty()) {
-            throw FieldErrorsException.invalid(errors);
-        }
+        validate(form);
 
         // Grace check on account identifier availability
-        errors = accountExternalApi.checkAccountIdentifierAvailability(form.email(), form.phoneDialCode(), form.phoneNumber(), null);
-        if (!errors.isEmpty()) {
-            throw FieldErrorsException.conflict(errors);
-        }
+        accountExternalApi.checkAccountIdentifierAvailability(form.email(), form.phoneDialCode(), form.phoneNumber(), null);
 
         // Proceed to create account
-        errors = accountExternalApi.createAccount(toNewAccountRequest(form));
-        if (!errors.isEmpty()) {
-            throw FieldErrorsException.conflict(errors);
-        }
+        accountExternalApi.createAccount(toNewAccountRequest(form));
     }
 
     @Override
     public SSOSignInResult ssoSignIn(SSOSignInRequest request) {
-        List<FieldError> errors;
-        // Validate the request
-        errors = validate(request);
-        if (!errors.isEmpty()) {
-            throw FieldErrorsException.invalid(errors);
-        }
+        // Validate the request data
+        validate(request);
 
-        // Redeem the token
-        Optional<GoogleIdentity> userIdentity = googleClient.redeemSSOToken(request.token());
-        if (userIdentity.isEmpty()) {
+        // Redeem the google token
+        Optional<GoogleIdentity> redeemOutcome = googleClient.redeemSSOToken(request.token());
+        if (redeemOutcome.isEmpty()) {
             throw rejected("token", "Google sign-in failed. Please try again");
         }
-        GoogleIdentity identity = userIdentity.get();
+        GoogleIdentity userIdentity = redeemOutcome.get();
 
         // A registered Google account is logged in straight away
-        Optional<UUID> accountId = accountExternalApi.findAccountIdByGoogleSubject(identity.subject());
-        if (accountId.isPresent()) {
-            TokenPair tokens = issueTokens(new RefreshSession(accountId.get(), identity.email(), identity.subject()));
-            return new SSOSignInResult(SSOSignInResult.Status.LOGGED_IN, null, tokens.accessToken(), tokens.refreshToken(), identity.email());
+        Optional<LoginAccount> account = accountExternalApi.findLoginAccountByGoogleSubject(userIdentity.subject());
+        if (account.isPresent()) {
+            TokenPair tokens = issueTokens(new RefreshSession(account.get().id(), userIdentity.subject()));
+            return new SSOSignInResult(SSOSignInResult.Status.LOGGED_IN, null, tokens.accessToken(), tokens.refreshToken(), null);
         }
 
         // A new user: check that no account uses this email yet
-        errors = accountExternalApi.checkAccountIdentifierAvailability(identity.email(), null, null, identity.subject());
-        if (!errors.isEmpty()) {
-            throw FieldErrorsException.conflict(errors);
-        }
+        accountExternalApi.checkAccountIdentifierAvailability(userIdentity.email(), null, null, userIdentity.subject());
 
         // Keep the identity while the user fills in the sign-up form
-        String registrationToken = accountServiceCache.saveSignUp(identity);
-        return new SSOSignInResult(SSOSignInResult.Status.REGISTRATION_REQUIRED, registrationToken, null, null, identity.email());
+        String registrationToken = authTokenIssuer.issueRegistrationToken(userIdentity);
+        return new SSOSignInResult(SSOSignInResult.Status.REGISTRATION_REQUIRED, registrationToken, null, null, userIdentity.email());
     }
 
     @Override
     public void ssoRegister(SSORegisterForm registerForm) {
+        // Normalize the form data
+        SSORegisterForm form = normalize(registerForm);
+
+        // Validate form data format
+        validate(form);
+
         // The identity comes from what was stored at sign-in, never from the request
-        Optional<GoogleIdentity> stored = accountServiceCache.findSignUp(registerForm.registrationToken());
+        Optional<GoogleIdentity> stored = authTokenCache.findSignUp(form.registrationToken());
         if (stored.isEmpty()) {
             throw rejected("registrationToken", "Your sign-up has expired. Sign in with Google again");
         }
         GoogleIdentity identity = stored.get();
 
-        SSORegisterForm form = normalize(registerForm);
+        // Grace check on account identifier availability
+        accountExternalApi.checkAccountIdentifierAvailability(identity.email(), form.phoneDialCode(), form.phoneNumber(), identity.subject());
 
-        List<FieldError> errors = new ArrayList<>();
-        validateProfile(form.phoneDialCode(), form.phoneNumber(), form.country(), form.companyName(), form.address(), errors);
-        if (!errors.isEmpty()) {
-            throw FieldErrorsException.invalid(errors);
-        }
-
-        errors = accountExternalApi.checkAccountIdentifierAvailability(identity.email(), form.phoneDialCode(), form.phoneNumber(), identity.subject());
-        if (!errors.isEmpty()) {
-            throw FieldErrorsException.conflict(errors);
-        }
-
-        errors = accountExternalApi.createAccount(toNewAccountRequest(form, identity));
-        if (!errors.isEmpty()) {
-            throw FieldErrorsException.conflict(errors);
-        }
+        // Proceed to create account
+        accountExternalApi.createAccount(toNewAccountRequest(form, identity));
 
         // Removed only now, so a rejected phone number can be corrected and sent again
-        accountServiceCache.deleteSignUp(form.registrationToken());
+        try {
+            authTokenCache.deleteSignUp(form.registrationToken());
+        } catch (DataAccessException e) {
+            // The account is saved, so this is still a success. The token expires by itself within 10 minutes
+            log.warn("Redis is unavailable, so a used registration token was not deleted: {}", e.getMessage());
+        }
     }
 
     @Override
@@ -144,9 +132,20 @@ class AuthService implements AuthInternalApi {
             throw sessionEnded();
         }
 
-        // Use up the token: it works only once
-        Optional<RefreshSession> session = accountServiceCache.takeRefreshToken(refreshToken);
+        // Look up the session, but keep the token for now: if reading the account fails, the user can try again
+        Optional<RefreshSession> session = authTokenIssuer.findRefreshSession(refreshToken);
         if (session.isEmpty()) {
+            throw sessionEnded();
+        }
+
+        // The account may have been deleted since the session began
+        Optional<LoginAccount> account = accountExternalApi.findLoginAccountById(session.get().accountId());
+        if (account.isEmpty()) {
+            throw sessionEnded();
+        }
+
+        // Use up the token: it works only once, so only one of two simultaneous requests gets past this
+        if (authTokenIssuer.redeemRefreshToken(refreshToken).isEmpty()) {
             throw sessionEnded();
         }
 
@@ -154,10 +153,9 @@ class AuthService implements AuthInternalApi {
         return issueTokens(session.get());
     }
 
-    // Both tokens for one session
     private TokenPair issueTokens(RefreshSession session) {
-        String accessToken = accessTokenIssuer.issue(session.accountId(), session.email(), session.googleSubject());
-        String refreshToken = accountServiceCache.saveRefreshToken(session);
+        String accessToken = authTokenIssuer.issueAccessToken(session.accountId(), session.googleSubject());
+        String refreshToken = authTokenIssuer.issueRefreshToken(session);
         return new TokenPair(accessToken, refreshToken);
     }
 
@@ -193,8 +191,8 @@ class AuthService implements AuthInternalApi {
             form.repeatPassword());
     }
 
-    // Request data format validators
-    private List<FieldError> validate(AccountRegisterForm form) {
+    // Request data format validators. Each one throws a 400 that lists every invalid field
+    private void validate(AccountRegisterForm form) {
         List<FieldError> errors = new ArrayList<>();
 
         FieldFormatToolset.validateEmail(form.email(), errors);
@@ -202,15 +200,30 @@ class AuthService implements AuthInternalApi {
         FieldFormatToolset.validatePassword(form.password(), errors);
         FieldFormatToolset.validateRepeatPassword(form.password(), form.repeatPassword(), errors);
 
-        return errors;
+        throwIfInvalid(errors);
     }
 
-    private List<FieldError> validate(SSOSignInRequest request) {
+    private void validate(SSORegisterForm form) {
+        List<FieldError> errors = new ArrayList<>();
+
+        FieldFormatToolset.validateRegistrationToken(form.registrationToken(), errors);
+        validateProfile(form.phoneDialCode(), form.phoneNumber(), form.country(), form.companyName(), form.address(), errors);
+
+        throwIfInvalid(errors);
+    }
+
+    private void validate(SSOSignInRequest request) {
         List<FieldError> errors = new ArrayList<>();
 
         FieldFormatToolset.validateToken(request.token(), errors);
 
-        return errors;
+        throwIfInvalid(errors);
+    }
+
+    private void throwIfInvalid(List<FieldError> errors) {
+        if (!errors.isEmpty()) {
+            throw FieldErrorsException.invalid(errors);
+        }
     }
 
     private void validateProfile(String dialCode, String phoneNumber, String country, String companyName, String address,

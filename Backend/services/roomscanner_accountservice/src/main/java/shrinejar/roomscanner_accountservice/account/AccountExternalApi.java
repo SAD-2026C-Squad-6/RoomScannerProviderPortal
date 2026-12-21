@@ -1,20 +1,29 @@
 package shrinejar.roomscanner_accountservice.account;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
+import shrinejar.roomscanner_accountservice.shared.FieldErrorsException;
+import shrinejar.roomscanner_accountservice.shared.dto.LoginAccount;
 import shrinejar.roomscanner_accountservice.shared.dto.NewAccountRequest;
 
 public interface AccountExternalApi {
 
-    /** The identifiers that already belong to an account; empty when all are free. Pass null for one you don't have. */
-    List<FieldError> checkAccountIdentifierAvailability(String email, String phoneDialCode, String phoneNumber, String googleSubject);
+    /** Throws a 409 {@link FieldErrorsException} that lists the identifiers another account already has. Pass null for one you don't have. */
+    void checkAccountIdentifierAvailability(String email, String phoneDialCode, String phoneNumber, String googleSubject);
 
-    /** Empty when the account was created; otherwise the identifiers taken in the meantime, and nothing is stored. */
-    List<FieldError> createAccount(NewAccountRequest request);
+    /** Creates the account. Throws the same 409 when an identifier was taken in the meantime, and then nothing is stored. */
+    void createAccount(NewAccountRequest request);
 
-    /** The account registered with this Google account; empty when there is none. */
-    Optional<UUID> findAccountIdByGoogleSubject(String googleSubject);
+    /** The account registered with this Google account, read from the directory and its shard and never from the cache; empty when there is none. */
+    Optional<LoginAccount> findLoginAccountByGoogleSubject(String googleSubject);
+
+    /** The account behind an id, for checking that it still exists; empty when it is gone. */
+    Optional<LoginAccount> findLoginAccountById(UUID accountId);
+
+    /** The account to log in to, found by its email (pass it in lower case); empty when there is none. */
+    Optional<LoginAccount> findLoginAccountByEmail(String email);
+
+    /** The account to log in to, found by its phone number (pass the number normalized like at registration); empty when there is none. */
+    Optional<LoginAccount> findLoginAccountByPhone(String phoneDialCode, String phoneNumber);
 }

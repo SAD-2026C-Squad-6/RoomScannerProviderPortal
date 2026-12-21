@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
@@ -20,14 +22,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.ResponseCreator;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import shrinejar.roomscanner_accountservice.auth.config.GoogleProperties;
 import shrinejar.roomscanner_accountservice.auth.dto.GoogleIdentity;
@@ -102,6 +107,34 @@ class GoogleClientTest {
 
         assertThatThrownBy(() -> client.redeemSSOToken("the-code"))
             .isInstanceOf(HttpClientErrorException.Unauthorized.class);
+    }
+
+    // Our redirect address or client id is wrong: trying again cannot help the user
+    @ParameterizedTest
+    @ValueSource(strings = { "redirect_uri_mismatch", "invalid_request" })
+    void wrongGoogleSettingsAreOurFaultSoTheyAreThrown(String error) {
+        google.expect(requestTo(TOKEN_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+            .contentType(MediaType.APPLICATION_JSON).body("{\"error\":\"" + error + "\"}"));
+
+        assertThatThrownBy(() -> client.redeemSSOToken("the-code"))
+            .isInstanceOf(HttpClientErrorException.BadRequest.class);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("outages")
+    void aGoogleOutageIsServiceUnavailable(String name, ResponseCreator outage) {
+        google.expect(requestTo(TOKEN_URL)).andRespond(outage);
+
+        assertThatThrownBy(() -> client.redeemSSOToken("the-code"))
+            .isInstanceOfSatisfying(ResponseStatusException.class,
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    }
+
+    static Stream<Arguments> outages() {
+        return Stream.of(
+            Arguments.of("Google answers 500", withStatus(HttpStatus.INTERNAL_SERVER_ERROR)),
+            Arguments.of("Google answers 503", withStatus(HttpStatus.SERVICE_UNAVAILABLE)),
+            Arguments.of("no connection or no answer in time", withException(new SocketTimeoutException("Read timed out"))));
     }
 
     private static Arguments spoiled(String name, Consumer<Map<String, Object>> spoil) {

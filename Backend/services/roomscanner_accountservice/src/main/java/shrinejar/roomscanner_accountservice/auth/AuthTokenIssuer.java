@@ -1,12 +1,19 @@
-package shrinejar.roomscanner_accountservice.auth.lib;
+package shrinejar.roomscanner_accountservice.auth;
 
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.security.interfaces.ECPrivateKey;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.HexFormat;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -26,34 +33,42 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
 import shrinejar.roomscanner_accountservice.auth.config.TokenProperties;
+import shrinejar.roomscanner_accountservice.auth.dto.GoogleIdentity;
+import shrinejar.roomscanner_accountservice.auth.dto.RefreshSession;
 import shrinejar.roomscanner_accountservice.shared.enums.Role;
 
 @Component
 @EnableConfigurationProperties(TokenProperties.class)
-public class AccessTokenIssuer {
+class AuthTokenIssuer {
 
     private static final String ISSUER = "roomscanner-pp-account";
+    private static final Duration SIGN_UP_LIFETIME = Duration.ofMinutes(10);
+    static final Duration REFRESH_LIFETIME = Duration.ofDays(7);
+    private static final SecureRandom RANDOM = new SecureRandom();
 
+    private final AuthTokenCache authTokenCache;
     private final TokenProperties tokenProperties;
     private final ECDSASigner signer;
     private final DirectEncrypter encrypter;
 
     // The keys are read once, so a missing or wrong key stops the service at startup
-    AccessTokenIssuer(TokenProperties tokenProperties) {
+    AuthTokenIssuer(TokenProperties tokenProperties, AuthTokenCache authTokenCache) {
+        this.authTokenCache = authTokenCache;
         this.tokenProperties = tokenProperties;
         this.signer = createSigner(tokenProperties.signingKey());
         this.encrypter = createEncrypter(tokenProperties.encryptionKey());
     }
 
+    // ---------- access tokens ----------
+
     // Pass a null Google subject for a password login; the claim is then left out
-    public String issue(UUID accountId, String email, String googleSubject) {
+    String issueAccessToken(UUID accountId, String googleSubject) {
         // Fill in the token
         Instant now = Instant.now();
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
             .issuer(ISSUER)
             .subject(accountId.toString())
             .claim("role", Role.USER.name())
-            .claim("email", email)
             .claim("googleSubject", googleSubject)
             .issueTime(Date.from(now))
             .expirationTime(Date.from(now.plus(tokenProperties.accessLifetime())))
@@ -75,6 +90,49 @@ public class AccessTokenIssuer {
             return encrypted.serialize();
         } catch (JOSEException e) {
             throw new IllegalStateException("Could not create the access token", e);
+        }
+    }
+
+    String issueRefreshToken(RefreshSession session) {
+        String token = generateToken();
+        authTokenCache.saveRefreshSession(hashToken(token), session, REFRESH_LIFETIME);
+        return token;
+    }
+
+    // Returns the session of a token, which stays usable. Empty when the token is unknown, expired or already used
+    Optional<RefreshSession> findRefreshSession(String token) {
+        return authTokenCache.findRefreshSession(hashToken(token));
+    }
+
+    // Uses up the token and returns its session. Empty when the token is unknown, expired or already used
+    Optional<RefreshSession> redeemRefreshToken(String token) {
+        return authTokenCache.takeRefreshSession(hashToken(token));
+    }
+
+    // ---------- registration tokens ----------
+
+    // Stores the Google identity under a new registration token and returns that token
+    String issueRegistrationToken(GoogleIdentity identity) {
+        String token = generateToken();
+        authTokenCache.saveSignUp(token, identity, SIGN_UP_LIFETIME);
+        return token;
+    }
+
+    // ---------- helpers ----------
+
+    private static String generateToken() {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    // Only a hash of a refresh token goes into Redis, so a copy of Redis holds nothing usable
+    private static String hashToken(String token) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 
