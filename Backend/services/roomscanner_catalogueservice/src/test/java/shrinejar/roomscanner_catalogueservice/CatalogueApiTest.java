@@ -176,6 +176,8 @@ class CatalogueApiTest {
         assertThat(data.get("providerCategories").toString()).isEqualTo("[\"Resort\",\"Hotel\",\"Motel/Hostel\",\"Homestay\"]");
         assertThat(data.get("roomTypes").toString()).isEqualTo("[\"BUNK\",\"SINGLE_TWIN\",\"DOUBLE\"]");
         assertThat(data.get("amenities").get(0).toString()).isEqualTo("{\"code\":\"FREE_WIFI\",\"label\":\"Free Wi-Fi\"}");
+        assertThat(data.get("amenities").valueStream().map(amenity -> amenity.get("code").asString()))
+            .containsExactly("FREE_WIFI", "KITCHEN", "WASHING_MACHINE", "PETS_ALLOWED");
         assertThat(data.get("cities")).hasSize(20);
         assertThat(data.get("cities").get(0).propertyNames()).containsExactlyInAnyOrder("cityId", "name", "countryCode", "timeZone");
     }

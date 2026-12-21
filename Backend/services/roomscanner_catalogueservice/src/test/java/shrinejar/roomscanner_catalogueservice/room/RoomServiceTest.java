@@ -68,7 +68,7 @@ class RoomServiceTest {
     }
 
     private static RoomForm validForm() {
-        return new RoomForm(" Deluxe Double ", "double", 2, List.of("free_wifi", "AIR_CONDITIONING", "FREE_WIFI"),
+        return new RoomForm(" Deluxe Double ", "double", 2, List.of("free_wifi", "KITCHEN", "FREE_WIFI"),
             new SellableForm(new Money(12_000L, "usd"), 5, null));
     }
 
@@ -99,7 +99,7 @@ class RoomServiceTest {
         assertThat(result.status()).isEqualTo(RoomResultStatus.SUCCESS);
         assertThat(result.room().status()).isEqualTo(RoomStatus.DRAFT);
         verify(roomRepository).insert(roomId.capture(), eq(BRANCH), eq(PROVIDER), eq("Deluxe Double"), eq("DOUBLE"), eq(2));
-        verify(roomRepository).replaceAmenities(roomId.getValue(), List.of("FREE_WIFI", "AIR_CONDITIONING"));
+        verify(roomRepository).replaceAmenities(roomId.getValue(), List.of("FREE_WIFI", "KITCHEN"));
 
         ArgumentCaptor<Object> event = ArgumentCaptor.forClass(Object.class);
         verify(outboxExternalApi).record(eq(Topics.ROOM_EVENTS), eq(roomId.getValue().toString()), event.capture());

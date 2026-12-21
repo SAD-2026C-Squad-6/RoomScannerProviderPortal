@@ -45,7 +45,6 @@ Search and ratings are in the contract but not built yet.
 
 Added here, still to be added to the contract:
 
-- Three more amenities: `PRIVATE_BATHROOM`, `AIR_CONDITIONING` and `DISABLED_FACILITIES`.
 - Editing a branch, listing a room's images, and the `Idempotency-Key` header.
 - `activeRoomCount` on a branch, and `current` on a conflict.
 - 409 when archiving a draft, or when deleting an image of a room that isn't active.
