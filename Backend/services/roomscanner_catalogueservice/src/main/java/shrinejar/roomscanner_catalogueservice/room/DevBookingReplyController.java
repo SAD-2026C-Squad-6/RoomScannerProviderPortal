@@ -14,8 +14,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomClosedMessage;
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomSellableMessage;
+import shrinejar.roomscanner_catalogueservice.shared.web.ApiError;
 import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
-import shrinejar.roomscanner_catalogueservice.shared.web.Problems;
 
 /**
  * DEVELOPMENT ONLY (active with the "dev" Spring profile): stands in for Booking and payment's Kafka replies
@@ -49,6 +49,6 @@ class DevBookingReplyController {
         return roomLifecycleApi.openArchiveRequest(roomId)
             .<ResponseEntity<?>>map(requestId -> ResponseEntity.ok(Map.of("applied",
                 roomLifecycleApi.onRoomClosed(new RoomClosedMessage(roomId, requestId, OffsetDateTime.now())))))
-            .orElseGet(() -> Problems.of(ErrorCode.STATE_CONFLICT, "The room has no open archive request.", null));
+            .orElseGet(() -> ApiError.response(ErrorCode.VERSION_CONFLICT, "The room has no open archive request."));
     }
 }

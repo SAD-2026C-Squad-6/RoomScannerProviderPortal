@@ -1,16 +1,22 @@
 package shrinejar.roomscanner_catalogueservice.shared.dto;
 
 /**
- * Fixed room amenities, also used as search service filters.
- * PP-ROOM-S06 lists the first four; PP-SEARCH-S01 / CP-SEARCH-S02 add the last three.
- * Must match the ck_amenity_code constraint (V3 migration).
+ * The four fixed room amenities of PP-ROOM-S06, also used as search service filters (PP-SEARCH-S01 asks for at
+ * least four). Must match the ck_amenity_code constraint (V9.1 migration).
  */
 public enum Amenity {
-    FREE_WIFI,
-    KITCHEN,
-    WASHING_MACHINE,
-    PETS_ALLOWED,
-    PRIVATE_BATHROOM,
-    AIR_CONDITIONING,
-    DISABLED_FACILITIES
+    FREE_WIFI("Free Wi-Fi"),
+    KITCHEN("Kitchen"),
+    WASHING_MACHINE("Washing machine"),
+    PETS_ALLOWED("Pets allowed");
+
+    private final String label;
+
+    Amenity(String label) {
+        this.label = label;
+    }
+
+    public String label() {
+        return label;
+    }
 }

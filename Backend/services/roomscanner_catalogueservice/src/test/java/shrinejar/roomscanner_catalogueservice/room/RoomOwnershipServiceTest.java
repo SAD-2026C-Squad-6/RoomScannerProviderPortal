@@ -17,8 +17,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi.RoomAccess;
+import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
-import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 
 class RoomOwnershipServiceTest {
@@ -41,7 +41,8 @@ class RoomOwnershipServiceTest {
     }
 
     private void storedWithStatus(RoomStatus status) {
-        RoomModel room = new RoomModel(ROOM, BRANCH, PROVIDER, "Deluxe", "DOUBLE", 2, status, null, null, 0, 1);
+        RoomModel room = new RoomModel(ROOM, BRANCH, PROVIDER, "Deluxe", "DOUBLE", 2, status, null, null, 0, 1,
+            null, OffsetDateTime.now(), OffsetDateTime.now());
         when(roomRepository.findById(ROOM)).thenReturn(Optional.of(room));
         when(roomRepository.lockById(ROOM)).thenReturn(Optional.of(room));
     }
@@ -67,8 +68,8 @@ class RoomOwnershipServiceTest {
 
     @Test
     void anArchivedRoomIsReadableOnlyToItsOwner() {
-        when(roomRepository.findArchived(ROOM, PROVIDER)).thenReturn(Optional.of(new RoomView(
-            ROOM, BRANCH, "Old", "DOUBLE", 2, RoomStatus.ARCHIVED, null, 0, List.of(), List.of(), null, OffsetDateTime.now())));
+        when(roomRepository.findArchived(ROOM, PROVIDER)).thenReturn(Optional.of(new ArchivedRoomView(
+            ROOM, BRANCH, "Old", "DOUBLE", 2, List.of(), OffsetDateTime.now())));
 
         assertThat(roomOwnershipService.accessFor(ROOM, PROVIDER)).isEqualTo(RoomAccess.NOT_ACTIVE);
         assertThat(roomOwnershipService.accessFor(ROOM, OTHER_PROVIDER)).isEqualTo(RoomAccess.MISSING);

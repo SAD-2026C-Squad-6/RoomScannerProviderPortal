@@ -10,12 +10,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
-import shrinejar.roomscanner_catalogueservice.room.dto.RoomView;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
+import shrinejar.roomscanner_catalogueservice.shared.paging.PageRequest;
 
 @Repository
 class RoomRepository {
@@ -23,10 +25,24 @@ class RoomRepository {
     // Rooms that are not archived (DRAFT, ACTIVE, ARCHIVE_PENDING); archived rooms live in archived_room_listing
     private static final String SELECT_ROOM = """
         SELECT ri.room_id, ri.branch_id, ri.provider_id, rl.name, rl.room_type, rl.capacity, rl.status,
-               rl.draft_reason, rl.archive_request_id, rl.archive_attempts, rl.version
+               rl.draft_reason, rl.archive_request_id, rl.archive_attempts, rl.version,
+               p.provider_type, ri.created_at, rl.updated_at
         FROM room_listing rl
         JOIN room_identity ri ON ri.room_id = rl.room_id
+        LEFT JOIN provider_summary p ON p.provider_id = ri.provider_id
         """;
+
+    private static final String SELECT_ARCHIVED = """
+        SELECT a.room_id, ri.branch_id, a.name, a.room_type, a.capacity, a.archived_at,
+               ARRAY(SELECT ra.amenity_code FROM room_amenity ra WHERE ra.room_id = a.room_id ORDER BY ra.amenity_code) AS amenities
+        FROM archived_room_listing a
+        JOIN room_identity ri ON ri.room_id = a.room_id
+        """;
+
+    private static final RowMapper<ArchivedRoomView> ARCHIVED_MAPPER = (rs, rowNum) -> new ArchivedRoomView(
+        rs.getObject("room_id", UUID.class), rs.getObject("branch_id", UUID.class), rs.getString("name"),
+        rs.getString("room_type"), rs.getInt("capacity"), List.of((String[]) rs.getArray("amenities").getArray()),
+        rs.getObject("archived_at", OffsetDateTime.class));
 
     private final JdbcClient catalogueDBClient;
 
@@ -35,12 +51,12 @@ class RoomRepository {
     }
 
     // A new room: its permanent identity plus a DRAFT listing (C3)
-    void insert(RoomModel room) {
+    void insert(UUID roomId, UUID branchId, UUID providerId, String name, String roomType, int capacity) {
         catalogueDBClient
             .sql("INSERT INTO room_identity (room_id, branch_id, provider_id) VALUES (:roomId, :branchId, :providerId)")
-            .param("roomId", room.roomId())
-            .param("branchId", room.branchId())
-            .param("providerId", room.providerId())
+            .param("roomId", roomId)
+            .param("branchId", branchId)
+            .param("providerId", providerId)
             .update();
 
         catalogueDBClient
@@ -48,10 +64,10 @@ class RoomRepository {
                 INSERT INTO room_listing (room_id, name, room_type, capacity, status)
                 VALUES (:roomId, :name, :roomType, :capacity, 'DRAFT')
                 """)
-            .param("roomId", room.roomId())
-            .param("name", room.name())
-            .param("roomType", room.roomType())
-            .param("capacity", room.capacity())
+            .param("roomId", roomId)
+            .param("name", name)
+            .param("roomType", roomType)
+            .param("capacity", capacity)
             .update();
     }
 
@@ -72,30 +88,53 @@ class RoomRepository {
             .optional();
     }
 
-    List<RoomModel> findByBranch(UUID branchId) {
+    // Oldest first. A null branchId or status means any.
+    List<RoomModel> findPage(UUID providerId, UUID branchId, RoomStatus status, PageRequest page) {
         return catalogueDBClient
-            .sql(SELECT_ROOM + " WHERE ri.branch_id = :branchId ORDER BY rl.name, ri.room_id")
+            .sql(SELECT_ROOM + """
+                WHERE ri.provider_id = :providerId
+                  AND (CAST(:branchId AS uuid) IS NULL OR ri.branch_id = CAST(:branchId AS uuid))
+                  AND (CAST(:status AS text) IS NULL OR rl.status = CAST(:status AS text))
+                  AND (CAST(:afterId AS uuid) IS NULL
+                       OR (ri.created_at, ri.room_id) > (CAST(:afterTime AS timestamptz), CAST(:afterId AS uuid)))
+                ORDER BY ri.created_at, ri.room_id
+                LIMIT :rows
+                """)
+            .param("providerId", providerId)
             .param("branchId", branchId)
+            .param("status", status == null ? null : status.name())
+            .param("afterTime", page.afterTime())
+            .param("afterId", page.afterId())
+            .param("rows", page.rowsToRead())
             .query(RoomModel.class)
             .list();
     }
 
-    // An archived room, read only by its id (opened from a booking that references it)
-    Optional<RoomView> findArchived(UUID roomId, UUID providerId) {
+    Optional<ArchivedRoomView> findArchived(UUID roomId, UUID providerId) {
         return catalogueDBClient
-            .sql("""
-                SELECT a.room_id, ri.branch_id, a.name, a.room_type, a.capacity, a.archived_at
-                FROM archived_room_listing a
-                JOIN room_identity ri ON ri.room_id = a.room_id
-                WHERE a.room_id = :roomId AND ri.provider_id = :providerId
-                """)
+            .sql(SELECT_ARCHIVED + " WHERE a.room_id = :roomId AND ri.provider_id = :providerId")
             .param("roomId", roomId)
             .param("providerId", providerId)
-            .query((rs, rowNum) -> new RoomView(
-                rs.getObject("room_id", UUID.class), rs.getObject("branch_id", UUID.class), rs.getString("name"),
-                rs.getString("room_type"), rs.getInt("capacity"), RoomStatus.ARCHIVED, null, 0, List.of(), List.of(),
-                null, rs.getObject("archived_at", OffsetDateTime.class)))
+            .query(ARCHIVED_MAPPER)
             .optional();
+    }
+
+    // Latest first
+    List<ArchivedRoomView> findArchivedPage(UUID providerId, PageRequest page) {
+        return catalogueDBClient
+            .sql(SELECT_ARCHIVED + """
+                WHERE ri.provider_id = :providerId
+                  AND (CAST(:afterId AS uuid) IS NULL
+                       OR (a.archived_at, a.room_id) < (CAST(:afterTime AS timestamptz), CAST(:afterId AS uuid)))
+                ORDER BY a.archived_at DESC, a.room_id DESC
+                LIMIT :rows
+                """)
+            .param("providerId", providerId)
+            .param("afterTime", page.afterTime())
+            .param("afterId", page.afterId())
+            .param("rows", page.rowsToRead())
+            .query(ARCHIVED_MAPPER)
+            .list();
     }
 
     // C4: content fields only; raises the version
@@ -113,11 +152,12 @@ class RoomRepository {
             .update();
     }
 
-    void bumpVersion(UUID roomId) {
-        catalogueDBClient
-            .sql("UPDATE room_listing SET version = version + 1, updated_at = now() WHERE room_id = :roomId")
+    int raiseVersion(UUID roomId) {
+        return catalogueDBClient
+            .sql("UPDATE room_listing SET version = version + 1, updated_at = now() WHERE room_id = :roomId RETURNING version")
             .param("roomId", roomId)
-            .update();
+            .query(Integer.class)
+            .single();
     }
 
     void replaceAmenities(UUID roomId, Collection<String> amenityCodes) {

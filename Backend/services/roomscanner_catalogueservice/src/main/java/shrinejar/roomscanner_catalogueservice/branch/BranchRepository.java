@@ -11,16 +11,18 @@ import org.springframework.stereotype.Repository;
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchView;
 import shrinejar.roomscanner_catalogueservice.branch.model.BranchModel;
 import shrinejar.roomscanner_catalogueservice.shared.dto.BranchLocation;
+import shrinejar.roomscanner_catalogueservice.shared.paging.PageRequest;
 
 @Repository
 class BranchRepository {
 
     // activeRoomCount is filled in by the service from the room module
     private static final String SELECT_VIEW = """
-        SELECT b.branch_id, b.name, b.address, b.city_id, c.name AS city_name, c.country_code,
-               b.version, 0 AS active_room_count
+        SELECT b.branch_id, b.name, b.address, b.city_id, c.name AS city_name, c.country_code, c.time_zone,
+               p.provider_type AS provider_category, b.version, b.created_at, b.updated_at, 0 AS active_room_count
         FROM branch b
         JOIN city c ON c.city_id = b.city_id
+        LEFT JOIN provider_summary p ON p.provider_id = b.provider_id
         """;
 
     private final JdbcClient catalogueDBClient;
@@ -87,19 +89,20 @@ class BranchRepository {
             .optional();
     }
 
-    boolean existsByIdAndProvider(UUID branchId, UUID providerId) {
+    // Oldest first
+    List<BranchView> findPageByProvider(UUID providerId, PageRequest page) {
         return catalogueDBClient
-            .sql("SELECT EXISTS (SELECT 1 FROM branch WHERE branch_id = :branchId AND provider_id = :providerId)")
-            .param("branchId", branchId)
+            .sql(SELECT_VIEW + """
+                WHERE b.provider_id = :providerId
+                  AND (CAST(:afterId AS uuid) IS NULL
+                       OR (b.created_at, b.branch_id) > (CAST(:afterTime AS timestamptz), CAST(:afterId AS uuid)))
+                ORDER BY b.created_at, b.branch_id
+                LIMIT :rows
+                """)
             .param("providerId", providerId)
-            .query(Boolean.class)
-            .single();
-    }
-
-    List<BranchView> findAllByProvider(UUID providerId) {
-        return catalogueDBClient
-            .sql(SELECT_VIEW + " WHERE b.provider_id = :providerId ORDER BY b.created_at")
-            .param("providerId", providerId)
+            .param("afterTime", page.afterTime())
+            .param("afterId", page.afterId())
+            .param("rows", page.rowsToRead())
             .query(BranchView.class)
             .list();
     }

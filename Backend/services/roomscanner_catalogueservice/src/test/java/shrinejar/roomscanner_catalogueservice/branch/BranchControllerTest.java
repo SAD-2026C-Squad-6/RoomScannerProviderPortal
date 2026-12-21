@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -25,6 +26,7 @@ import shrinejar.roomscanner_catalogueservice.branch.dto.BranchResult;
 import shrinejar.roomscanner_catalogueservice.branch.dto.BranchView;
 import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi;
 import shrinejar.roomscanner_catalogueservice.idempotency.IdempotencyExternalApi.CreateRequest;
+import shrinejar.roomscanner_catalogueservice.shared.dto.ProviderType;
 import shrinejar.roomscanner_catalogueservice.shared.web.IdempotencyKeyHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 
@@ -33,6 +35,7 @@ import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 class BranchControllerTest {
 
     private static final UUID PROVIDER = UUID.randomUUID();
+    private static final OffsetDateTime CREATED_AT = OffsetDateTime.parse("2026-12-11T03:15:00Z");
 
     @Autowired
     private MockMvc mockMvc;
@@ -48,18 +51,21 @@ class BranchControllerTest {
         UUID branchId = UUID.randomUUID();
         BranchForm form = new BranchForm("Saigon Central", "1 Le Loi", "VN-HCM", null);
         when(branchInternalApi.createBranch(PROVIDER, form)).thenReturn(BranchResult.success(
-            new BranchView(branchId, "Saigon Central", "1 Le Loi", "VN-HCM", "Ho Chi Minh City", "VN", 1, 0)));
+            new BranchView(branchId, "Saigon Central", "1 Le Loi", "VN-HCM", "Ho Chi Minh City", "VN",
+                "Asia/Ho_Chi_Minh", ProviderType.HOTEL, 1, CREATED_AT, CREATED_AT, 0)));
         when(idempotencyExternalApi.once(any(), any(), any(), any())).thenAnswer(call -> call.<Supplier<?>>getArgument(3).get());
 
-        mockMvc.perform(post("/branches").header(ProviderIdHeader.NAME, PROVIDER).header(IdempotencyKeyHeader.NAME, "key-1")
+        mockMvc.perform(post(BranchController.PATH).header(ProviderIdHeader.NAME, PROVIDER).header(IdempotencyKeyHeader.NAME, "key-1")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\": \"Saigon Central\", \"address\": \"1 Le Loi\", \"cityId\": \"VN-HCM\"}"))
             .andExpect(status().isCreated())
-            .andExpect(header().string("Location", "/branches/" + branchId))
-            .andExpect(jsonPath("$.branchId").value(branchId.toString()));
+            .andExpect(header().string("Location", "/api/v1/catalogue/branches/" + branchId))
+            .andExpect(jsonPath("$.branchId").value(branchId.toString()))
+            .andExpect(jsonPath("$.providerCategory").value("Hotel"))
+            .andExpect(jsonPath("$.createdAt").value("2026-12-11T03:15:00Z"));
 
         ArgumentCaptor<CreateRequest> request = ArgumentCaptor.forClass(CreateRequest.class);
         verify(idempotencyExternalApi).once(request.capture(), any(), any(), any());
-        assertThat(request.getValue()).isEqualTo(new CreateRequest(PROVIDER, "key-1", "POST /branches", form));
+        assertThat(request.getValue()).isEqualTo(new CreateRequest(PROVIDER, "key-1", "POST /api/v1/catalogue/branches", form));
     }
 }

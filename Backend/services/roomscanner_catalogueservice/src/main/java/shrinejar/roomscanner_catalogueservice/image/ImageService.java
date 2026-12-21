@@ -19,6 +19,7 @@ import shrinejar.roomscanner_catalogueservice.image.dto.ImageOrderForm;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResult;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResultStatus;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageView;
+import shrinejar.roomscanner_catalogueservice.image.dto.RoomImages;
 import shrinejar.roomscanner_catalogueservice.image.helper.ImageTypes;
 import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi;
 import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi.RoomAccess;
@@ -60,7 +61,7 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
         }
 
         if (bytes == null || bytes.length == 0) {
-            return ImageResult.failed(ImageResultStatus.INVALID, "file", "An image file is required");
+            return ImageResult.failed(ImageResultStatus.NO_FILE, "file", "Attach one image file");
         }
         if (bytes.length > maxBytes) {
             return ImageResult.failed(ImageResultStatus.FILE_TOO_LARGE, "file", "Images must be at most " + maxBytes / (1024 * 1024) + " MB");
@@ -78,8 +79,7 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
 
         UUID imageId = UUID.randomUUID();
         imageRepository.insert(imageId, roomId, bytes, contentType.get(), count + 1);
-        return ImageResult.uploaded(imageRepository.findMeta(imageId)
-            .orElseThrow(() -> new IllegalStateException("Image " + imageId + " disappeared inside its own transaction")));
+        return changed(roomId);
     }
 
     @Override
@@ -87,7 +87,7 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
         if (roomExternalApi.accessFor(roomId, providerId) == RoomAccess.MISSING) {
             return ImageResult.notFound();
         }
-        return ImageResult.images(imageRepository.findByRoom(roomId));
+        return ImageResult.success(imagesOf(roomId, roomExternalApi.currentVersion(roomId).orElse(null)));
     }
 
     @Override
@@ -98,11 +98,20 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
             return blocked.get();
         }
 
+        // Only from the version the client last read (R7)
+        Integer version = form == null ? null : form.version();
+        if (version == null) {
+            return ImageResult.failed(ImageResultStatus.INVALID, "version", "Send the room version you last read");
+        }
+        if (!version.equals(roomExternalApi.currentVersion(roomId).orElse(null))) {
+            return ImageResult.failed(ImageResultStatus.STATE_CONFLICT, "version", "The room was changed since you read it");
+        }
+
         List<ImageView> current = imageRepository.findByRoom(roomId);
         Set<UUID> currentIds = current.stream().map(ImageView::imageId).collect(Collectors.toSet());
 
         // The new order must list exactly the room's current image ids
-        List<UUID> requested = form == null || form.imageIds() == null ? List.of() : form.imageIds();
+        List<UUID> requested = form.imageIds() == null ? List.of() : form.imageIds();
         if (requested.size() != currentIds.size()
             || new HashSet<>(requested).size() != requested.size()
             || !currentIds.containsAll(requested)) {
@@ -112,7 +121,7 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
         for (int index = 0; index < requested.size(); index++) {
             imageRepository.updatePosition(requested.get(index), index + 1);
         }
-        return ImageResult.images(imageRepository.findByRoom(roomId));
+        return changed(roomId);
     }
 
     @Override
@@ -137,7 +146,7 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
                 imageRepository.updatePosition(remaining.get(index).imageId(), index + 1);
             }
         }
-        return ImageResult.images(imageRepository.findByRoom(roomId));
+        return changed(roomId);
     }
 
     @Override
@@ -151,8 +160,22 @@ class ImageService implements ImageInternalApi, ImageExternalApi {
             .collect(Collectors.groupingBy(
                 ImageView::roomId,
                 LinkedHashMap::new,
-                Collectors.mapping(image -> new ImageSummary(image.imageId(), image.url(), image.position()),
-                    Collectors.toList())));
+                Collectors.mapping(ImageService::toSummary, Collectors.toList())));
+    }
+
+    // Every change to the images raises the room's version, so an edit made from an older copy is refused
+    private ImageResult changed(UUID roomId) {
+        return ImageResult.success(imagesOf(roomId, roomExternalApi.raiseVersion(roomId)));
+    }
+
+    private RoomImages imagesOf(UUID roomId, Integer version) {
+        return new RoomImages(roomId, imageRepository.findByRoom(roomId).stream().map(ImageService::toSummary).toList(), version);
+    }
+
+    // Clients count positions from 0, as the contract does
+    private static ImageSummary toSummary(ImageView image) {
+        String url = ImageUrls.of(image.imageId());
+        return new ImageSummary(image.imageId(), url, url, image.contentType(), image.position() - 1);
     }
 
     // C5 step 1: the room belongs to the provider and is ACTIVE. Its row stays locked until this change commits,

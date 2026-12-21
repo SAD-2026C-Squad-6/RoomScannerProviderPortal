@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,7 +46,8 @@ class BranchServiceTest {
         when(cityExternalApi.findCity("FR-PAR")).thenReturn(Optional.empty());
         when(roomExternalApi.activeRoomCountsByBranch(any())).thenReturn(Map.of());
         when(branchRepository.findByIdAndProvider(any(), any())).thenAnswer(inv ->
-            Optional.of(new BranchView(inv.getArgument(0), "Beach", "1 Road", "VN-DAD", "Da Nang", "VN", 1, 0)));
+            Optional.of(new BranchView(inv.getArgument(0), "Beach", "1 Road", "VN-DAD", "Da Nang", "VN",
+                "Asia/Ho_Chi_Minh", null, 1, OffsetDateTime.now(), OffsetDateTime.now(), 0)));
     }
 
     private void branchIsLocked(String cityId, int version) {
