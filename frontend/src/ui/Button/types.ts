@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
 /**
  * - primary: solid ink, the one main action of a view ("Save room", "Approve").
@@ -19,7 +19,8 @@ export interface ButtonStyleOptions {
   fullWidth?: boolean
 }
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, ButtonStyleOptions {
+/** Includes `ref` (React 19 passes it as a prop), so dialogs can focus a button first. */
+export interface ButtonProps extends ComponentProps<'button'>, ButtonStyleOptions {
   /** Shows a spinner, sets aria-busy and blocks clicks. */
   loading?: boolean
   /** Replaces the label while loading, e.g. "Saving…". */
