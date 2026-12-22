@@ -1,0 +1,103 @@
+/**
+ * API paths and per-endpoint request policies, mirroring the frontend REST contract
+ * (SwaggerHub rmit-271/roomscanner-provider-portal-frontend-api 1.0.0-draft).
+ * Only services and the HTTP library use these. UI and hooks never build URLs.
+ *
+ * Paths are full gateway paths (they include /api/v1) and are joined to env.gatewayUrl.
+ * Path parameters are URL-encoded here, so services pass raw IDs.
+ */
+
+const id = (value: string) => encodeURIComponent(value)
+
+const CATALOGUE = '/api/v1/catalogue'
+
+export const endpoints = {
+  /** Catalogue and Search Service — contract 1.0.0-draft. */
+  catalogue: {
+    /** GET → ListingReferenceData (cities, categories, room types, amenities). */
+    referenceData: `${CATALOGUE}/reference-data`,
+    /** GET ?cursor&limit → ListingBranchPage · POST CreateBranchRequest → 201 ListingBranch. */
+    branches: `${CATALOGUE}/branches`,
+    /** GET → ListingBranch. */
+    branch: (branchId: string) => `${CATALOGUE}/branches/${id(branchId)}`,
+    /** POST CreateRoomRequest → 201 ListingRoom (DRAFT; re-fetch until ACTIVE or statusReason). */
+    branchRooms: (branchId: string) => `${CATALOGUE}/branches/${id(branchId)}/rooms`,
+    /** GET ?branchId&status&cursor&limit → ListingRoomPage. */
+    rooms: `${CATALOGUE}/rooms`,
+    /** GET → RoomDetail · PATCH PatchRoomRequest (with version) → ListingRoom. */
+    room: (roomId: string) => `${CATALOGUE}/rooms/${id(roomId)}`,
+    /** POST → 200 ArchivedRoom or 202 ListingRoom (ARCHIVE_PENDING). Safe to repeat. */
+    archiveRoom: (roomId: string) => `${CATALOGUE}/rooms/${id(roomId)}/archive`,
+    /** GET ?cursor&limit → ArchivedRoomPage. */
+    archivedRooms: `${CATALOGUE}/archived-rooms`,
+    /** GET → ArchivedRoom. */
+    archivedRoom: (roomId: string) => `${CATALOGUE}/archived-rooms/${id(roomId)}`,
+    /** POST multipart `file` (JPEG/PNG ≤ 5 MB, ≤ 10 per room) → 201 ListingRoomImages. */
+    roomImages: (roomId: string) => `${CATALOGUE}/rooms/${id(roomId)}/images`,
+    /** DELETE → ListingRoomImages. */
+    roomImage: (roomId: string, imageId: string) => `${CATALOGUE}/rooms/${id(roomId)}/images/${id(imageId)}`,
+    /** PUT ReorderImagesRequest (every imageId once, with version) → ListingRoomImages. */
+    roomImageOrder: (roomId: string) => `${CATALOGUE}/rooms/${id(roomId)}/images/order`,
+  },
+
+  /**
+   * GET ?cityId&term&providerType&roomType&amenities&checkIn&checkOut&guests&cursor&limit
+   * → SearchPage. `amenities` repeats (amenities=A&amenities=B): pass an array.
+   */
+  search: '/api/v1/search',
+
+  /**
+   * GET ?scope&commentsCursor → RatingStatistics (fresh CP round trip every call, never cached).
+   * `scope` is comma-separated (scope=OVERALL,SERVICE): pass scopes.join(','). Use requestPolicies.ratings.
+   */
+  ratings: '/api/v1/ratings',
+
+  /**
+   * Account Service auth. NOT in the contract yet: these follow the proposal in
+   * frontend/context.md §10 until the Account contract is published. The HTTP library uses `refresh` for the 401 → refresh cycle.
+   */
+  auth: {
+    register: '/api/v1/auth/register',
+    activate: '/api/v1/auth/activate',
+    resendActivation: '/api/v1/auth/activation-emails',
+    login: '/api/v1/auth/login',
+    /** Rotates the refresh token (HttpOnly cookie) and returns a new access JWE. */
+    refresh: '/api/v1/auth/refresh',
+    logout: '/api/v1/auth/logout',
+    /** Full-page navigation (not XHR) to start Google OIDC. */
+    googleStart: '/api/v1/auth/sso/google',
+    /** One-time code from the SSO callback → session, or SIGNUP_REQUIRED + ticket. */
+    googleExchange: '/api/v1/auth/sso/exchange',
+    /** Finish SSO sign-up with the missing non-password fields. */
+    completeProfile: '/api/v1/auth/sso/complete',
+  },
+} as const
+
+/** Paths whose 401 means "wrong credentials", not "token expired": never refresh for them. */
+export const authPathsWithoutRefresh: readonly string[] = [
+  endpoints.auth.login,
+  endpoints.auth.register,
+  endpoints.auth.refresh,
+  endpoints.auth.logout,
+  endpoints.auth.googleExchange,
+]
+
+/** Paths that need the refresh cookie sent cross-origin (prefix match). */
+export const credentialedPathPrefix = '/api/v1/auth/'
+
+/** Contract limits shared by every cursor-paged list. */
+export const paging = { defaultLimit: 20, maxLimit: 50 } as const
+
+/** Request options the contract prescribes for specific endpoints. Spread into the http call. */
+export const requestPolicies = {
+  /**
+   * The backend resends to CP after 1 s, 3 s and 9 s inside ONE call ("configure the gateway
+   * timeout above 15 seconds"), so the browser waits up to 20 s and does not resend itself.
+   * On RATINGS_UNAVAILABLE show "Ratings are unavailable right now." with a manual retry.
+   */
+  ratings: { timeoutMs: 20_000, retries: 0 },
+  /** Archive is documented as repeatable ("returns the current state"), so it may be resent. */
+  archiveRoom: { idempotent: true },
+  /** Uploads up to 5 MB need longer than the default 15 s on slow links. */
+  imageUpload: { timeoutMs: 60_000 },
+} as const

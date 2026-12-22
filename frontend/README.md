@@ -2,7 +2,7 @@
 
 React + Vite + TypeScript + Tailwind SPA, with `@headlessui/react` for the headless layer. Served by Nginx on Machine 3 in production.
 
-Architecture and requirements: [`docs/context.md`](../docs/context.md) §6.6 and [`docs/c4/`](../docs/c4/README.md).
+Architecture, requirements and design decisions: [`context.md`](context.md).
 
 ## Commands
 
@@ -20,7 +20,7 @@ npm run build
 ## Docker
 
 ```bash
-docker build -t pp-frontend --build-arg VITE_API_BASE_URL=https://<gateway>/api/v1 .
+docker build -t pp-frontend --build-arg VITE_GATEWAY_URL=https://<gateway> .
 docker run -p 3000:80 pp-frontend
 ```
 
@@ -65,3 +65,53 @@ If a rule blocks you, the dependency is probably pointing the wrong way. Fix the
 Rules: UI -> hook -> service (UI never calls a service directly); no `fetch` in UI files; strict TypeScript; every page responsive from 375 px to 1440 px.
 
 Import with the `@/` alias (`@/shared/http`), which maps to `src/`.
+
+## Global state (`src/state`)
+
+Built with React's `useReducer` + `useContext`, one context pair per slice. `AppStateProvider` (mounted in `main.tsx`) composes the slices. Only the session lives here. Server data (rooms, bookings, ...) belongs to module hooks, not global state.
+
+- **Session** has status `restoring` → `authenticated` | `anonymous`, plus the user and why the last session ended.
+- State and actions are separate contexts, so components that only dispatch don't re-render when the session changes.
+- **The access JWE is never in React state or storage.** It lives in memory in `sessionBridge`, which is how the HTTP library (outside React) reads it. The refresh token is an HttpOnly cookie the SPA never sees.
+- The JWE is encrypted, so user details come from auth response bodies, never from decoding the token.
+
+Use it from a module hook, never from UI (lint rule):
+
+```ts
+import { useSession } from '@/state'
+
+const { user, isAuthenticated, startSession, endSession, updateUser } = useSession()
+startSession({ accessToken, expiresIn, user })   // after login / SSO / restore
+endSession()                                      // after logout ('expired' is set automatically)
+```
+
+The auth module must resolve the start-up `restoring` status: call `http.refreshAccessToken()` once, then `startSession(...)` or `markRestoreFailed()`.
+
+## HTTP library (`src/shared/http`)
+
+Follows the frontend REST contract on SwaggerHub (`rmit-271/roomscanner-provider-portal-frontend-api` 1.0.0-draft). It currently covers **Catalogue and Search only**; auth paths are placeholders until the Account contract is published. Services call `http.get/post/put/patch/delete` on the `HttpClient` instance (FE-S03 helper class; call methods on `http`, do not destructure them). Paths and per-endpoint policies come from [`src/config/endpoints.ts`](src/config/endpoints.ts), never string literals.
+
+```ts
+import { endpoints, requestPolicies } from '@/config/endpoints'
+import { http, type CursorPage } from '@/shared/http'
+
+http.get<CursorPage<ListingRoom>>(endpoints.catalogue.rooms, { query: { branchId, status: 'ACTIVE', cursor }, signal })
+http.patch<ListingRoom>(endpoints.catalogue.room(roomId), { capacity: 3, version: room.version })
+http.post<ListingRoomImages>(endpoints.catalogue.roomImages(roomId), formData, requestPolicies.imageUpload)
+http.request('POST', endpoints.catalogue.archiveRoom(roomId), requestPolicies.archiveRoom) // 200 archived / 202 pending
+http.get<RatingStatistics>(endpoints.ratings, { query: { scope: scopes.join(',') }, ...requestPolicies.ratings })
+```
+
+| Concern | Behaviour |
+|---|---|
+| URL | `env.gatewayUrl` (origin only, `VITE_GATEWAY_URL`) + full contract path (`/api/v1/...`). Endpoint builders URL-encode IDs. Array query values repeat the key (`amenities`); comma lists are joined by the caller (`scope`) |
+| Headers | Only `Accept` and the Bearer JWE (unless `auth: false`). The contract declares no custom headers, and sending extra ones cross-origin would also need the gateway's CORS to allow them |
+| Concurrency | `version` goes **in the body** (PATCH room, PUT image order). A stale version returns 409 `VERSION_CONFLICT`: `error.isVersionConflict` |
+| Paging | Cursor-based: `{ cursor, limit ≤ 50 }` → `CursorPage<T>` `{ items, nextCursor }`. Pass `nextCursor` back until it is `null` |
+| Body | Objects as JSON. `FormData` sent as multipart (`file` field for room images) |
+| Timeout / cancel | 15 s per attempt by default (`timeoutMs`). Pass an `AbortSignal` to cancel |
+| 401 | One refresh shared by all concurrent calls, then resend. Only a refresh answered 400/401/403 ends the session (`endReason: 'expired'`, reported once); 408/429/5xx/network keep it. A late 401 after the session ended doesn't refresh again. It also refreshes ahead of expiry and doesn't send the request if that refresh is rejected. Login/register 401s are passed through as-is |
+| Retries | Network errors, timeouts, 502/503/504 and 429 with `Retry-After`. A `Retry-After` over 10 s (any status) is returned to the UI instead of waited out. Up to 2 retries with jittered backoff, **only for GET or requests marked `idempotent`** (the contract marks room archive as repeatable). Creates and version-checked edits are never resent. Ratings are not resent by the client: the backend already resends to CP after 1 s / 3 s / 9 s inside one call (`requestPolicies.ratings`: 20 s timeout). `AUTH_UNAVAILABLE` (login breaker open) fails fast |
+| Errors | Always an `ApiError` built from the contract envelope `{code, message, details: [{field, issue}]}`: `kind` (`http`, `network`, `timeout`, `aborted`, `invalid-response`), `status`, `code` (`ApiErrorCode`), user-readable `message`, `issues`, `fieldErrors` (by field), `retryAfterSeconds`, plus helpers like `isValidation`, `isNotFound`, `isVersionConflict` |
+
+Hooks branch on `ApiError`. For example, on `RATINGS_UNAVAILABLE` after the retries, show "Ratings are unavailable right now." (as the contract says). A 404 means absent **or** owned by another provider; the contract does not distinguish them.
