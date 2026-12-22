@@ -12,6 +12,11 @@ services:
     ports:
       - "8080:8080"
     environment:
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost/auth/google/callback}
+      AUTH_SIGNING_KEY: ${AUTH_SIGNING_KEY:?Set AUTH_SIGNING_KEY in .env}
+      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?Set AUTH_ENCRYPTION_KEY in .env}
       ACCOUNT_DB_USER: ${ACCOUNT_DB_USER:?Set ACCOUNT_DB_USER in .env}
       ACCOUNT_DB_PASS: ${ACCOUNT_DB_PASS:?Set ACCOUNT_DB_PASS in .env}
       ACCOUNT_DB_POOL_MAX: ${ACCOUNT_DB_POOL_MAX:-10}
@@ -19,7 +24,11 @@ services:
       ACCOUNT_SHARD_1_URL: jdbc:postgresql://account-shard-1:5432/${ACCOUNT_DB_NAME:?Set ACCOUNT_DB_NAME in .env}
       ACCOUNT_SHARD_2_URL: jdbc:postgresql://account-shard-2:5432/${ACCOUNT_DB_NAME:?Set ACCOUNT_DB_NAME in .env}
       ACCOUNT_DIRECTORY_URL: jdbc:postgresql://account-directory-db:5432/${ACCOUNT_DIRECTORY_DB_NAME:?Set ACCOUNT_DIRECTORY_DB_NAME in .env}
-      SPRING_DATA_REDIS_HOST: account-routing-redis
+      SPRING_DATA_REDIS_HOST: account-service-cache
+      ACCOUNT_REDIS_PASS: ${ACCOUNT_REDIS_PASS:?Set ACCOUNT_REDIS_PASS in .env}
+      GMAIL_USERNAME: ${GMAIL_USERNAME:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      ACTIVATION_PAGE_URL: ${ACTIVATION_PAGE_URL:-http://localhost/activate}
     depends_on:
       account-shard-0:
         condition: service_healthy
@@ -29,7 +38,7 @@ services:
         condition: service_healthy
       account-directory-db:
         condition: service_healthy
-      account-routing-redis:
+      account-service-cache:
         condition: service_healthy
     develop:
       watch:
@@ -93,11 +102,15 @@ services:
     networks:
       - app-net
 
-  # Account directory Redis cache
-  account-routing-redis:
+  # Account service Redis: sign-up tokens now; shard routes and login data later
+  account-service-cache:
     image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${ACCOUNT_REDIS_PASS:?Set ACCOUNT_REDIS_PASS in .env}"]
     ports:
       - "6379:6379"
+    environment:
+      # redis-cli reads the password from here, so the health check can log in
+      REDISCLI_AUTH: ${ACCOUNT_REDIS_PASS:?Set ACCOUNT_REDIS_PASS in .env}
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
