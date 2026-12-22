@@ -1,5 +1,5 @@
 # Catalogue and Search Service on its own, for local development.
-# Merge these services into the shared Backend compose file once the Account Service branch reaches dev.
+# To run it with Kafka and the other services, use ../docker-compose.yml instead.
 #   cp .env.example .env   (then set the user and password)
 #   docker compose up --build
 
