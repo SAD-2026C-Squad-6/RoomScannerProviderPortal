@@ -33,10 +33,18 @@ import java.util.UUID;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import java.sql.SQLException;
+
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
+import org.springframework.jdbc.BadSqlGrammarException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -424,12 +432,49 @@ class AuthControllerTest {
         when(resendCache.claimResendWait(any(), any())).thenReturn(true);
         when(tokenIssuer.issueActivationToken(any(), any())).thenThrow(new QueryTimeoutException("Redis is down"));
 
-        postJson("resend-activation", Map.of("email", "minh@gmail.com")).andExpect(status().isInternalServerError());
+        postJson("resend-activation", Map.of("email", "minh@gmail.com")).andExpect(status().isServiceUnavailable());
 
         verifyNoInteractions(gmailClient);
     }
 
     // ---------- form-sign-in ----------
+
+    // A database or Redis that cannot be reached is an outage, not a wrong password, and not a bug
+    @ParameterizedTest
+    @MethodSource("outages")
+    void signInAnswersUnavailableDuringAnOutage(DataAccessException outage) throws Exception {
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenThrow(outage);
+
+        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.detail").value("The service is temporarily unavailable. Please try again later."))
+            .andExpect(jsonPath("$.errors").doesNotExist())
+            .andExpect(cookie().doesNotExist(REFRESH_COOKIE));
+    }
+
+    static List<DataAccessException> outages() {
+        return List.of(
+            new CannotGetJdbcConnectionException("the shard is down"),
+            new RedisConnectionFailureException("Redis is down"),
+            new QueryTimeoutException("no answer in time"));
+    }
+
+    // These point to a bug or a broken setup, which trying again does not fix
+    @ParameterizedTest
+    @MethodSource("failuresThatAreNotOutages")
+    void signInAnswersServerErrorForOtherDatabaseFailures(DataAccessException failure) throws Exception {
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenThrow(failure);
+
+        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+            .andExpect(status().isInternalServerError())
+            .andExpect(jsonPath("$.detail").value("Internal server error occurred. Please try again later."));
+    }
+
+    static List<DataAccessException> failuresThatAreNotOutages() {
+        return List.of(
+            new BadSqlGrammarException("find account", "SELECT * FROM missing_table", new SQLException("no such table")),
+            new RedisSystemException("WRONGTYPE Operation against a key holding the wrong kind of value", null));
+    }
 
     @Test
     void formSignInWithAnEmailReturnsTheTokens() throws Exception {
@@ -622,7 +667,7 @@ class AuthControllerTest {
         when(accountApi.findLoginAccountById(session.accountId())).thenThrow(new QueryTimeoutException("database down"));
 
         mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie(REFRESH_COOKIE, "old-token")))
-            .andExpect(status().isInternalServerError());
+            .andExpect(status().isServiceUnavailable());
 
         verify(tokenIssuer, never()).redeemRefreshToken(anyString());
     }
@@ -679,7 +724,7 @@ class AuthControllerTest {
         doThrow(new QueryTimeoutException("Redis is down")).when(tokenIssuer).revokeRefreshToken("the-refresh");
 
         mvc.perform(post("/api/v1/auth/sign-out").cookie(new Cookie(REFRESH_COOKIE, "the-refresh")))
-            .andExpect(status().isInternalServerError())
+            .andExpect(status().isServiceUnavailable())
             .andExpect(cookie().doesNotExist(REFRESH_COOKIE));
     }
 

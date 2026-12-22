@@ -5,6 +5,9 @@ import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -46,6 +49,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.badRequest().body(ProblemDetail.forStatusAndDetail(
             HttpStatus.BAD_REQUEST,
             "The request body is not valid JSON or has a field with the wrong type. See the API documentation for the expected format."));
+    }
+
+    // A database or Redis cannot be reached or did not answer in time. The request itself is fine, so it can be
+    // sent again later, and the API Gateway's circuit breaker can tell an outage from a bug
+    @ExceptionHandler({DataAccessResourceFailureException.class, TransientDataAccessException.class})
+    ProblemDetail handleUnavailable(DataAccessException ex) {
+        log.warn("A database or Redis is unavailable: {}", ex.toString());
+        return ProblemDetail.forStatusAndDetail(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "The service is temporarily unavailable. Please try again later.");
     }
 
     // Catch all remaining exceptions that have no explicit handler

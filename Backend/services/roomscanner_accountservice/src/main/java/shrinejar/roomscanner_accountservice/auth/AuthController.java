@@ -73,7 +73,7 @@ class AuthController {
      * account gets a registration token for the sign-up form, and no cookie.
      * <p>
      * Errors: 400 when {@code token} is missing ({@code REQUIRED}) or Google rejects it
-     * ({@code INVALID_VALUE}); 409 when another account already uses the email; 503 when Google
+     * ({@code INVALID_VALUE}); 409 when another account already uses the email; 503 when Google,
      * cannot be reached.
      *
      * @param request the token from Google

@@ -45,6 +45,7 @@ Every field is a required `string`.
 | `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
 | `409 Conflict` | The email or phone number is already registered | Error with `errors` |
 | `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+| `503 Service Unavailable` | A database or Redis cannot be reached or did not answer in time. Sending the request again later is safe | Error without `errors` |
 
 The email is sent after the answer. If it cannot be sent, the answer is still `201`, because the account is saved. The user can then ask for a new one (see [Ask for the activation email again](#ask-for-the-activation-email-again)).
 
@@ -125,6 +126,7 @@ The link works for 24 hours. It can be used more than once in that time, so open
 | `400 Bad Request` | The token is missing (`REQUIRED`), or it is unknown or has expired (`INVALID_VALUE`) | Error with `errors` |
 | `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
 | `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+| `503 Service Unavailable` | A database or Redis cannot be reached or did not answer in time. Sending the request again later is safe | Error without `errors` |
 
 The error body is the same as for form register. Example `400`:
 
@@ -182,6 +184,7 @@ The email from registration does not count. Links sent earlier keep working unti
 | `400 Bad Request` | A field is missing or invalid | Error with `errors` |
 | `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
 | `500 Internal Server Error` | Something failed on the server. Trying again is safe | Error without `errors` |
+| `503 Service Unavailable` | A database or Redis cannot be reached or did not answer in time. Sending the request again later is safe | Error without `errors` |
 
 The error body is the same as for form register. Example `400`:
 
@@ -250,6 +253,7 @@ Five wrong passwords in a row lock the account for 15 minutes. Attempts with the
 | `403 Forbidden` | The password is right, but the account is not activated | Error without `errors` |
 | `429 Too Many Requests` | This was the fifth wrong password, or the account is locked | Error without `errors` |
 | `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+| `503 Service Unavailable` | A database or Redis cannot be reached or did not answer in time. Sending the request again later is safe | Error without `errors` |
 
 **Response body** (`200`, `application/json`)
 
@@ -351,7 +355,7 @@ Signs in a provider with a Google account. A new Google user gets a registration
 | `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
 | `409 Conflict` | Another account already uses the email (`OCCUPIED`) | Error with `errors` |
 | `500 Internal Server Error` | Something failed on the server | Error without `errors` |
-| `503 Service Unavailable` | Google cannot be reached | Error without `errors` |
+| `503 Service Unavailable` | Google, a database or Redis cannot be reached or did not answer in time | Error without `errors` |
 
 **Response body** (`200`, `application/json`)
 
@@ -465,7 +469,7 @@ Every field is a required `string`.
 - show an error for `email` too, although the form has no email field;
 - turn off the submit button while a request is running.
 
-After any other `400`, a `409` for the phone number or a `500`, the same registration token can be sent again until it expires.
+After any other `400`, a `409` for the phone number, a `500` or a `503`, the same registration token can be sent again until it expires.
 
 **Responses**
 
@@ -476,6 +480,7 @@ After any other `400`, a `409` for the phone number or a `500`, the same registr
 | `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
 | `409 Conflict` | The phone number or the Google email is already registered, or this Google user already has an account | Error with `errors` |
 | `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+| `503 Service Unavailable` | A database or Redis cannot be reached or did not answer in time. Sending the request again later is safe | Error without `errors` |
 
 The error body is the same as for form register. Example `400`:
 
@@ -523,7 +528,7 @@ No body. The browser sends the `refresh-token` cookie by itself. When the API is
 
 - send one refresh at a time, because each refresh token works only once. When several requests get a `401` together, they wait for the same refresh. Other browser tabs must wait too, for example with `navigator.locks`;
 - go to the sign-in page when this endpoint answers `401`, and not refresh again;
-- stay signed in when it answers `500`, and try again later.
+- stay signed in when it answers `500` or `503`, and try again later.
 
 **Responses**
 
@@ -532,6 +537,7 @@ No body. The browser sends the `refresh-token` cookie by itself. When the API is
 | `200 OK` | The session is valid | `accessToken`. A new `refresh-token` cookie is set |
 | `401 Unauthorized` | The cookie is missing, unknown, expired or already used, or the account no longer exists | Error without `errors` |
 | `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+| `503 Service Unavailable` | A database or Redis cannot be reached or did not answer in time. Sending the request again later is safe | Error without `errors` |
 
 **Response body** (`200`, `application/json`)
 
@@ -595,8 +601,8 @@ Access tokens made earlier in the same session, before the last refresh, are not
 | Status | When | Body |
 |---|---|---|
 | `204 No Content` | Signed out. The response deletes the `refresh-token` cookie | Empty |
-| `500 Internal Server Error` | Something failed in the Account Service, for example its Redis could not be reached | Error without `errors` |
-| `503 Service Unavailable` | The API Gateway could not reach its Revocation Redis. Nothing was changed | Error from the API Gateway |
+| `500 Internal Server Error` | Something failed in the Account Service | Error without `errors` |
+| `503 Service Unavailable` | The API Gateway could not reach its Revocation Redis, or the Account Service could not reach its Redis | Error without `errors` |
 
 Example request:
 
