@@ -14,6 +14,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import shrinejar.roomscanner_accountservice.auth.dto.AccountRegisterForm;
+import shrinejar.roomscanner_accountservice.auth.dto.ActivationRequest;
+import shrinejar.roomscanner_accountservice.auth.dto.FormSignInRequest;
+import shrinejar.roomscanner_accountservice.auth.dto.FormSignInResponse;
 import shrinejar.roomscanner_accountservice.auth.dto.RefreshResponse;
 import shrinejar.roomscanner_accountservice.auth.dto.SSORegisterForm;
 import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInRequest;
@@ -36,6 +39,21 @@ class AuthController {
     ResponseEntity<Void> formRegister(@RequestBody AccountRegisterForm registerForm) {
         authInternalApi.formRegister(registerForm);
         return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    @PostMapping("/activate")
+    ResponseEntity<Void> activate(@RequestBody ActivationRequest request) {
+        authInternalApi.activate(request);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/form-sign-in")
+    ResponseEntity<FormSignInResponse> formSignIn(@RequestBody FormSignInRequest request) {
+        TokenPair tokens = authInternalApi.formSignIn(request);
+
+        return ResponseEntity.ok()
+            .header(HttpHeaders.SET_COOKIE, buildRefreshCookie(tokens.refreshToken()))
+            .body(new FormSignInResponse(tokens.accessToken()));
     }
 
     /**

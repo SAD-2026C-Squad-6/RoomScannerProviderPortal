@@ -6,7 +6,7 @@
 
 `POST /api/v1/auth/form-register`
 
-Creates a provider account with an email and a password.
+Creates a provider account with an email and a password. The account starts not activated, and the service emails an activation link to the address (see [Activate an account](#activate-an-account)). Until the account is activated, password sign-in answers `403`.
 
 **Request body** (`application/json`)
 
@@ -45,6 +45,8 @@ Every field is a required `string`.
 | `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
 | `409 Conflict` | The email or phone number is already registered | Error with `errors` |
 | `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+
+The email is sent after the answer. If it cannot be sent, the answer is still `201`, because the account is saved.
 
 **Error body** (`application/problem+json`)
 
@@ -90,6 +92,171 @@ Example `409`:
       "message": "Email has already been registered"
     }
   }
+}
+```
+
+### Activate an account
+
+`POST /api/v1/auth/activate`
+
+Activates an account that registered with the form, so it can sign in with a password. The link in the activation email opens the frontend page `/activate?token=...`, and the page sends that token here. Opening the link alone does not activate the account, because some email programs open links by themselves.
+
+Accounts that registered with Google are already activated.
+
+**Request body** (`application/json`)
+
+| Field | Type | Rule |
+|---|---|---|
+| `token` | `string` | Required. The `token` from the link in the activation email |
+
+```json
+{
+  "token": "jSJ_95W5-m81-n_VrAag0FBBT1DS9eeKIVHU_nt8Ddk"
+}
+```
+
+The link works for 24 hours. It can be used more than once in that time, so opening it twice is not an error.
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `204 No Content` | The account is activated, or already was | Empty |
+| `400 Bad Request` | The token is missing (`REQUIRED`), or it is unknown or has expired (`INVALID_VALUE`) | Error with `errors` |
+| `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
+| `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+
+The error body is the same as for form register. Example `400`:
+
+```json
+{
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Some fields are invalid.",
+  "errors": {
+    "token": {
+      "code": "INVALID_VALUE",
+      "message": "This activation link is invalid or has expired"
+    }
+  }
+}
+```
+
+### Sign in with a password
+
+`POST /api/v1/auth/form-sign-in`
+
+Signs in a provider who registered with the form. Google accounts have no password and sign in with Google.
+
+**Request body** (`application/json`)
+
+Send the password with either the email or the phone number. When both are sent, the email is used.
+
+| Field | Type | Rule |
+|---|---|---|
+| `email` | `string` | Required without a phone number. Upper and lower case are the same |
+| `phoneDialCode` | `string` | Required without an email, such as `+84` |
+| `phoneNumber` | `string` | Required without an email. The leading `0` is optional |
+| `password` | `string` | Required |
+
+With the email:
+
+```json
+{
+  "email": "lan@example.com",
+  "password": "Sample#Pass1"
+}
+```
+
+With the phone number:
+
+```json
+{
+  "phoneDialCode": "+84",
+  "phoneNumber": "0912345678",
+  "password": "Sample#Pass1"
+}
+```
+
+**The lock**
+
+Five wrong passwords in a row lock the account for 15 minutes. Attempts with the email and with the phone number count together, and they are forgotten after 60 seconds without a new one. During the lock, even the right password is refused. The lock ends by itself, and trying again does not make it longer. Users who are already signed in stay signed in.
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `200 OK` | The user is signed in | `accessToken`. The `refresh-token` cookie is set |
+| `400 Bad Request` | A field is missing or invalid | Error with `errors` |
+| `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
+| `401 Unauthorized` | There is no such account, the password is wrong, or it is a Google account | Error without `errors` |
+| `403 Forbidden` | The password is right, but the account is not activated | Error without `errors` |
+| `429 Too Many Requests` | This was the fifth wrong password, or the account is locked | Error without `errors` |
+| `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+
+**Response body** (`200`, `application/json`)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `accessToken` | `string` | Valid for 15 minutes |
+
+The cookie is the same as after a Google login.
+
+Example `200`:
+
+```json
+{
+  "accessToken": "eyJjdHkiOiJKV1QiLCJlbmMi..."
+}
+```
+
+Example `400`:
+
+```json
+{
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Some fields are invalid.",
+  "errors": {
+    "email": {
+      "code": "INVALID_FORMAT",
+      "message": "Invalid email format"
+    },
+    "password": {
+      "code": "REQUIRED",
+      "message": "Required"
+    }
+  }
+}
+```
+
+Example `401`:
+
+```json
+{
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "The email, phone number or password is incorrect"
+}
+```
+
+Example `403`:
+
+```json
+{
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "Your account is not activated yet. Please open the link in the activation email"
+}
+```
+
+Example `429`:
+
+```json
+{
+  "title": "Too Many Requests",
+  "status": 429,
+  "detail": "Too many failed sign-ins. This account is locked for now. Please try again later"
 }
 ```
 

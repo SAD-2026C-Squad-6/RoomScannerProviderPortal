@@ -106,4 +106,17 @@ class AuthTokenCacheTest {
         assertThat(cache.findRefreshSession("never-stored")).isEmpty();
         assertThat(cache.takeRefreshSession("never-stored")).isEmpty();
     }
+
+    // ---------- activation links ----------
+
+    @Test
+    void savesAnActivationAndFindsItsAccount() {
+        UUID accountId = UUID.randomUUID();
+        cache.saveActivation("abc123", accountId, LIFETIME);
+        verify(values).set("activate:abc123", accountId.toString(), LIFETIME);
+
+        when(values.get("activate:abc123")).thenReturn(accountId.toString());
+        assertThat(cache.findActivation("abc123")).contains(accountId);
+        assertThat(cache.findActivation("never-stored")).isEmpty();
+    }
 }

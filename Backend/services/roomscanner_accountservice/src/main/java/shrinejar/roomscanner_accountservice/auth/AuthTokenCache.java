@@ -2,6 +2,7 @@ package shrinejar.roomscanner_accountservice.auth;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
@@ -16,6 +17,7 @@ class AuthTokenCache {
 
     private static final String SIGN_UP_PREFIX = "sso:registration:";
     private static final String REFRESH_PREFIX = "refresh:";
+    private static final String ACTIVATION_PREFIX = "activate:";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final StringRedisTemplate redis;
@@ -64,5 +66,19 @@ class AuthTokenCache {
             return Optional.empty();
         }
         return Optional.of(JSON.readValue(json, RefreshSession.class));
+    }
+
+    // ---------- activation links ----------
+
+    void saveActivation(String tokenHash, UUID accountId, Duration lifetime) {
+        redis.opsForValue().set(ACTIVATION_PREFIX + tokenHash, accountId.toString(), lifetime);
+    }
+
+    Optional<UUID> findActivation(String tokenHash) {
+        String accountId = redis.opsForValue().get(ACTIVATION_PREFIX + tokenHash);
+        if (accountId == null) {
+            return Optional.empty();
+        }
+        return Optional.of(UUID.fromString(accountId));
     }
 }

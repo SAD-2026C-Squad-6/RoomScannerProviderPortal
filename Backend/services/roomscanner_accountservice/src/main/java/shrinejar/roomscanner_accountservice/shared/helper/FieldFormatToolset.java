@@ -140,6 +140,11 @@ public final class FieldFormatToolset {
         }
     }
 
+    // At sign-in the rules do not matter: the password is either the right one or not
+    public static void validateSignInPassword(String password, List<FieldError> errors) {
+        missing(password, "password", errors);
+    }
+
     public static void validateRepeatPassword(String password, String repeat, List<FieldError> errors) {
         if (!missing(repeat, "repeatPassword", errors) && password != null && !repeat.equals(password)) {
             errors.add(new FieldError("repeatPassword", "MISMATCH", "Passwords do not match"));

@@ -118,6 +118,19 @@ class AuthTokenIssuer {
         return token;
     }
 
+    // ---------- activation tokens ----------
+
+    String issueActivationToken(UUID accountId, Duration lifetime) {
+        String token = generateToken();
+        authTokenCache.saveActivation(hashToken(token), accountId, lifetime);
+        return token;
+    }
+
+    // Returns the account a token activates. Empty when the token is unknown or expired
+    Optional<UUID> findAccountToActivate(String token) {
+        return authTokenCache.findActivation(hashToken(token));
+    }
+
     // ---------- helpers ----------
 
     private static String generateToken() {
@@ -126,7 +139,7 @@ class AuthTokenIssuer {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    // Only a hash of a refresh token goes into Redis, so a copy of Redis holds nothing usable
+    // Only a hash of these tokens goes into Redis, so a copy of Redis holds nothing usable
     private static String hashToken(String token) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));

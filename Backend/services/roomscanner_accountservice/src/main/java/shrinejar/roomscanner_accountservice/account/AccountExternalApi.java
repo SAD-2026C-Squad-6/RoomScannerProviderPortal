@@ -12,8 +12,11 @@ public interface AccountExternalApi {
     /** Throws a 409 {@link FieldErrorsException} that lists the identifiers another account already has. Pass null for one you don't have. */
     void checkAccountIdentifierAvailability(String email, String phoneDialCode, String phoneNumber, String googleSubject);
 
-    /** Creates the account. Throws the same 409 when an identifier was taken in the meantime, and then nothing is stored. */
-    void createAccount(NewAccountRequest request);
+    /** Creates the account and returns its id. Throws the same 409 when an identifier was taken in the meantime, and then nothing is stored. */
+    UUID createAccount(NewAccountRequest request);
+
+    /** Marks the account's email as verified, which allows password login. Returns false when there is no such account. */
+    boolean activateAccount(UUID accountId);
 
     /** The account registered with this Google account, read from the directory and its shard and never from the cache; empty when there is none. */
     Optional<LoginAccount> findLoginAccountByGoogleSubject(String googleSubject);

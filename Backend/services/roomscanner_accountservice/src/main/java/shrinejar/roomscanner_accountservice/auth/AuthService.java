@@ -3,22 +3,30 @@ package shrinejar.roomscanner_accountservice.auth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import shrinejar.roomscanner_accountservice.account.AccountExternalApi;
+import shrinejar.roomscanner_accountservice.auth.config.ActivationProperties;
+import shrinejar.roomscanner_accountservice.auth.config.LoginProperties;
 import shrinejar.roomscanner_accountservice.auth.dto.AccountRegisterForm;
+import shrinejar.roomscanner_accountservice.auth.dto.ActivationRequest;
+import shrinejar.roomscanner_accountservice.auth.dto.FormSignInRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.GoogleIdentity;
 import shrinejar.roomscanner_accountservice.auth.dto.RefreshSession;
 import shrinejar.roomscanner_accountservice.auth.dto.SSORegisterForm;
 import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInResult;
 import shrinejar.roomscanner_accountservice.auth.dto.TokenPair;
+import shrinejar.roomscanner_accountservice.auth.lib.GmailClient;
 import shrinejar.roomscanner_accountservice.auth.lib.GoogleClient;
 import shrinejar.roomscanner_accountservice.shared.FieldErrorsException;
 import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
@@ -29,6 +37,7 @@ import shrinejar.roomscanner_accountservice.shared.enums.Role;
 import shrinejar.roomscanner_accountservice.shared.helper.FieldFormatToolset;
 
 @Service
+@EnableConfigurationProperties({LoginProperties.class, ActivationProperties.class})
 class AuthService implements AuthInternalApi {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
@@ -38,19 +47,34 @@ class AuthService implements AuthInternalApi {
 
     // Internal beans
     private final GoogleClient googleClient;
+    private final GmailClient gmailClient;
     private final AuthTokenCache authTokenCache;
     private final AuthTokenIssuer authTokenIssuer;
+    private final LoginAttemptCache loginAttemptCache;
+    private final LoginProperties loginProperties;
+    private final ActivationProperties activationProperties;
+    private final PasswordEncoder passwordEncoder;
 
     AuthService(
         AccountExternalApi accountExternalApi,
         GoogleClient googleClient,
+        GmailClient gmailClient,
         AuthTokenCache authTokenCache,
-        AuthTokenIssuer authTokenIssuer
+        AuthTokenIssuer authTokenIssuer,
+        LoginAttemptCache loginAttemptCache,
+        LoginProperties loginProperties,
+        ActivationProperties activationProperties,
+        PasswordEncoder passwordEncoder
     ) {
         this.accountExternalApi = accountExternalApi;
         this.googleClient = googleClient;
+        this.gmailClient = gmailClient;
         this.authTokenCache = authTokenCache;
         this.authTokenIssuer = authTokenIssuer;
+        this.loginAttemptCache = loginAttemptCache;
+        this.loginProperties = loginProperties;
+        this.activationProperties = activationProperties;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Override
@@ -65,7 +89,70 @@ class AuthService implements AuthInternalApi {
         accountExternalApi.checkAccountIdentifierAvailability(form.email(), form.phoneDialCode(), form.phoneNumber(), null);
 
         // Proceed to create account
-        accountExternalApi.createAccount(toNewAccountRequest(form));
+        UUID accountId = accountExternalApi.createAccount(toNewAccountRequest(form));
+
+        // Email the activation link
+        sendActivationEmail(accountId, form.email());
+    }
+
+    @Override
+    public void activate(ActivationRequest request) {
+        // Validate the request data
+        validate(request);
+
+        // Find the account the link was sent to, and activate it.
+        // The token stays valid until it expires, so opening the link twice is not an error
+        Optional<UUID> accountId = authTokenIssuer.findAccountToActivate(request.token());
+        if (accountId.isEmpty() || !accountExternalApi.activateAccount(accountId.get())) {
+            throw rejected("token", "This activation link is invalid or has expired");
+        }
+    }
+
+    @Override
+    public TokenPair formSignIn(FormSignInRequest signInRequest) {
+        // Normalize the request data
+        FormSignInRequest request = normalize(signInRequest);
+
+        // Validate the request data
+        validate(request);
+
+        // Find the account. A Google account has no password, so it gets the same answer as an unknown account
+        Optional<LoginAccount> found = findAccountToSignIn(request);
+        if (found.isEmpty() || found.get().passwordHash() == null) {
+            throw wrongCredentials();
+        }
+        LoginAccount account = found.get();
+
+        // A locked account is refused, even with the right password
+        if (loginAttemptCache.isLocked(account.id())) {
+            throw accountLocked();
+        }
+
+        // Count the attempt before checking the password, so many guesses at the same time cannot pass the limit
+        long attempts = loginAttemptCache.addAttempt(account.id(), loginProperties.attemptLifetime());
+        if (attempts > loginProperties.maxAttempts()) {
+            throw accountLocked();
+        }
+
+        // Check the password. The last allowed attempt locks the account when it is wrong
+        if (!passwordEncoder.matches(request.password(), account.passwordHash())) {
+            if (attempts == loginProperties.maxAttempts()) {
+                loginAttemptCache.saveLock(account.id(), loginProperties.lockLifetime());
+                throw accountLocked();
+            }
+            throw wrongCredentials();
+        }
+
+        // The password is right, so the earlier wrong ones no longer count
+        loginAttemptCache.deleteAttempts(account.id());
+
+        // Said only after the right password, so strangers do not learn about it
+        if (!account.emailVerified()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Your account is not activated yet. Please open the link in the activation email");
+        }
+
+        // Issue the tokens. A password login has no Google subject
+        return issueTokens(new RefreshSession(account.id(), null));
     }
 
     @Override
@@ -159,6 +246,33 @@ class AuthService implements AuthInternalApi {
         return new TokenPair(accessToken, refreshToken);
     }
 
+    // The account is already saved, so a failure here does not fail the registration
+    private void sendActivationEmail(UUID accountId, String email) {
+        String token;
+        try {
+            token = authTokenIssuer.issueActivationToken(accountId, activationProperties.linkLifetime());
+        } catch (DataAccessException e) {
+            log.warn("Redis is unavailable, so account {} got no activation email: {}", accountId, e.getMessage());
+            return;
+        }
+        gmailClient.sendActivationEmail(accountId, email, activationProperties.pageUrl() + "?token=" + token);
+    }
+
+    private Optional<LoginAccount> findAccountToSignIn(FormSignInRequest request) {
+        if (!FieldFormatToolset.isBlank(request.email())) {
+            return accountExternalApi.findLoginAccountByEmail(request.email());
+        }
+        return accountExternalApi.findLoginAccountByPhone(request.phoneDialCode(), request.phoneNumber());
+    }
+
+    private ResponseStatusException wrongCredentials() {
+        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "The email, phone number or password is incorrect");
+    }
+
+    private ResponseStatusException accountLocked() {
+        return new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many failed sign-ins. This account is locked for now. Please try again later");
+    }
+
     private ResponseStatusException sessionEnded() {
         return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Your session has ended. Please sign in again");
     }
@@ -169,6 +283,14 @@ class AuthService implements AuthInternalApi {
     }
 
     // Request data cleaners
+    private FormSignInRequest normalize(FormSignInRequest request) {
+        return new FormSignInRequest(
+            FieldFormatToolset.lower(FieldFormatToolset.trim(request.email())),
+            FieldFormatToolset.trim(request.phoneDialCode()),
+            FieldFormatToolset.normalizePhoneNumber(FieldFormatToolset.trim(request.phoneDialCode()), FieldFormatToolset.trim(request.phoneNumber())),
+            request.password());
+    }
+
     private SSORegisterForm normalize(SSORegisterForm form) {
         return new SSORegisterForm(
             form.registrationToken(),
@@ -199,6 +321,28 @@ class AuthService implements AuthInternalApi {
         validateProfile(form.phoneDialCode(), form.phoneNumber(), form.country(), form.companyName(), form.address(), errors);
         FieldFormatToolset.validatePassword(form.password(), errors);
         FieldFormatToolset.validateRepeatPassword(form.password(), form.repeatPassword(), errors);
+
+        throwIfInvalid(errors);
+    }
+
+    private void validate(ActivationRequest request) {
+        List<FieldError> errors = new ArrayList<>();
+        FieldFormatToolset.validateToken(request.token(), errors);
+        throwIfInvalid(errors);
+    }
+
+    private void validate(FormSignInRequest request) {
+        List<FieldError> errors = new ArrayList<>();
+
+        boolean hasEmail = !FieldFormatToolset.isBlank(request.email());
+        boolean hasPhone = !FieldFormatToolset.isBlank(request.phoneDialCode()) || !FieldFormatToolset.isBlank(request.phoneNumber());
+        if (hasEmail || !hasPhone) {
+            FieldFormatToolset.validateEmail(request.email(), errors);
+        } else {
+            FieldFormatToolset.validateDialCode(request.phoneDialCode(), errors);
+            FieldFormatToolset.validatePhoneNumber(request.phoneDialCode(), request.phoneNumber(), errors);
+        }
+        FieldFormatToolset.validateSignInPassword(request.password(), errors);
 
         throwIfInvalid(errors);
     }

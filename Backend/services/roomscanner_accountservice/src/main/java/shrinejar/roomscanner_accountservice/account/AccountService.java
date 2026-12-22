@@ -86,7 +86,7 @@ class AccountService implements AccountExternalApi {
     }
 
     @Override
-    public void createAccount(NewAccountRequest request) {
+    public UUID createAccount(NewAccountRequest request) {
         // Convert the request into an account model and assign a UUID
         AccountModel account = generateAccountModel(request);
 
@@ -119,6 +119,17 @@ class AccountService implements AccountExternalApi {
             // Rethrow the exception so the global handler turns it into a response
             throw e;
         }
+
+        return account.id();
+    }
+
+    @Override
+    public boolean activateAccount(UUID accountId) {
+        Optional<AccountRoute> route = findRouteById(accountId);
+        if (route.isEmpty()) {
+            return false;
+        }
+        return accountRepository.updateEmailVerified(route.get().shardId(), accountId);
     }
 
     // ---------- shard routing: the cache first, then the directory ----------

@@ -165,6 +165,18 @@ class AuthTokenIssuerTest {
     // ---------- registration tokens ----------
 
     @Test
+    void anActivationTokenIsStoredOnlyAsAHashAndFoundByIt() {
+        String token = issuer.issueActivationToken(ACCOUNT_ID, Duration.ofHours(24));
+
+        ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
+        verify(cache).saveActivation(hash.capture(), eq(ACCOUNT_ID), eq(Duration.ofHours(24)));
+        assertThat(hash.getValue()).matches("[0-9a-f]{64}");
+
+        when(cache.findActivation(hash.getValue())).thenReturn(Optional.of(ACCOUNT_ID));
+        assertThat(issuer.findAccountToActivate(token)).contains(ACCOUNT_ID);
+    }
+
+    @Test
     void registrationTokenIsStoredForTenMinutes() {
         GoogleIdentity identity = new GoogleIdentity("sub-lan", "lan@gmail.com");
 

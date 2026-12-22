@@ -60,6 +60,15 @@ class AccountRepository {
             .optional();
     }
 
+    // Returns false when the shard does not hold the account
+    boolean updateEmailVerified(short shardId, UUID accountId) {
+        int updatedRows = clientFor(shardId)
+            .sql("UPDATE accounts SET email_verified = TRUE WHERE id = :id")
+            .param("id", accountId)
+            .update();
+        return updatedRows == 1;
+    }
+
     private static AccountModel mapAccount(ResultSet rs, int rowNumber) throws SQLException {
         return new AccountModel(
             rs.getObject("id", UUID.class),

@@ -26,6 +26,9 @@ services:
       ACCOUNT_DIRECTORY_URL: jdbc:postgresql://account-directory-db:5432/${ACCOUNT_DIRECTORY_DB_NAME:?Set ACCOUNT_DIRECTORY_DB_NAME in .env}
       SPRING_DATA_REDIS_HOST: account-service-cache
       ACCOUNT_REDIS_PASS: ${ACCOUNT_REDIS_PASS:?Set ACCOUNT_REDIS_PASS in .env}
+      GMAIL_USERNAME: ${GMAIL_USERNAME:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      ACTIVATION_PAGE_URL: ${ACTIVATION_PAGE_URL:-http://localhost/activate}
     depends_on:
       account-shard-0:
         condition: service_healthy

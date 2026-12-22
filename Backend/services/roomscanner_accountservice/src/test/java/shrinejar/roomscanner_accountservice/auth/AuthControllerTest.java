@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -21,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +37,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.ResultMatcher;
@@ -42,8 +46,11 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import shrinejar.roomscanner_accountservice.account.AccountExternalApi;
+import shrinejar.roomscanner_accountservice.auth.config.ActivationProperties;
+import shrinejar.roomscanner_accountservice.auth.config.LoginProperties;
 import shrinejar.roomscanner_accountservice.auth.dto.GoogleIdentity;
 import shrinejar.roomscanner_accountservice.auth.dto.RefreshSession;
+import shrinejar.roomscanner_accountservice.auth.lib.GmailClient;
 import shrinejar.roomscanner_accountservice.auth.lib.GoogleClient;
 import shrinejar.roomscanner_accountservice.shared.FieldErrorsException;
 import shrinejar.roomscanner_accountservice.shared.GlobalExceptionHandler;
@@ -58,6 +65,10 @@ import tools.jackson.databind.json.JsonMapper;
 class AuthControllerTest {
 
     private static final String REFRESH_COOKIE = "refresh-token";
+    private static final String PASSWORD = "Sample#Pass1";
+    private static final LoginProperties LOGIN_SETTINGS = new LoginProperties(5, Duration.ofSeconds(60), Duration.ofMinutes(15));
+
+    private static final ActivationProperties ACTIVATION_SETTINGS = new ActivationProperties("https://pp.test/activate", Duration.ofHours(24));
 
     private static final String URL = "/api/v1/auth/form-register";
 
@@ -67,11 +78,16 @@ class AuthControllerTest {
     private final AccountExternalApi accountApi = mock(AccountExternalApi.class);
     // By default Google rejects the token, and no registration or refresh token is known
     private final GoogleClient googleClient = mock(GoogleClient.class);
+    private final GmailClient gmailClient = mock(GmailClient.class);
     private final AuthTokenCache tokenCache = mock(AuthTokenCache.class);
     private final AuthTokenIssuer tokenIssuer = mock(AuthTokenIssuer.class);
+    // By default no account is locked
+    private final LoginAttemptCache attemptCache = mock(LoginAttemptCache.class);
+    private final PasswordEncoder passwordEncoder = spy(new BCryptPasswordEncoder(4));   // 4 is the fastest setting
 
     private final MockMvc mvc = MockMvcBuilders
-        .standaloneSetup(new AuthController(new AuthService(accountApi, googleClient, tokenCache, tokenIssuer)))
+        .standaloneSetup(new AuthController(new AuthService(
+            accountApi, googleClient, gmailClient, tokenCache, tokenIssuer, attemptCache, LOGIN_SETTINGS, ACTIVATION_SETTINGS, passwordEncoder)))
         .setControllerAdvice(new GlobalExceptionHandler())
         .build();
 
@@ -143,6 +159,28 @@ class AuthControllerTest {
             .andExpect(jsonPath("$.errors.email.code").value("OCCUPIED"));
 
         verify(accountApi, never()).createAccount(any());
+        verifyNoInteractions(gmailClient);
+    }
+
+    @Test
+    void formRegisterEmailsTheActivationLink() throws Exception {
+        UUID accountId = UUID.randomUUID();
+        when(accountApi.createAccount(any())).thenReturn(accountId);
+        when(tokenIssuer.issueActivationToken(accountId, Duration.ofHours(24))).thenReturn("abc");
+
+        register(validForm()).andExpect(status().isCreated());
+
+        verify(gmailClient).sendActivationEmail(accountId, "provider@example.com", "https://pp.test/activate?token=abc");
+    }
+
+    // The account is already saved, so the registration itself worked
+    @Test
+    void formRegisterSucceedsWithoutAnEmailWhenRedisIsDown() throws Exception {
+        when(tokenIssuer.issueActivationToken(any(), any())).thenThrow(new QueryTimeoutException("Redis is down"));
+
+        register(validForm()).andExpect(status().isCreated());
+
+        verifyNoInteractions(gmailClient);
     }
 
     @Test
@@ -250,6 +288,168 @@ class AuthControllerTest {
         postJson("sso-sign-in", Map.of("token", "good-token")).andExpect(status().isConflict());
 
         verifyNoInteractions(tokenCache, tokenIssuer);
+    }
+
+    // ---------- activate ----------
+
+    @Test
+    void activateActivatesTheAccountOfTheLink() throws Exception {
+        UUID accountId = UUID.randomUUID();
+        when(tokenIssuer.findAccountToActivate("abc")).thenReturn(Optional.of(accountId));
+        when(accountApi.activateAccount(accountId)).thenReturn(true);
+
+        postJson("activate", Map.of("token", "abc")).andExpect(status().isNoContent()).andExpect(content().string(""));
+
+        verify(accountApi).activateAccount(accountId);
+    }
+
+    @Test
+    void activateWithAnUnknownTokenOrForAMissingAccountIsRejected() throws Exception {
+        when(tokenIssuer.findAccountToActivate("account-is-gone")).thenReturn(Optional.of(UUID.randomUUID()));
+
+        for (String token : List.of("unknown", "account-is-gone")) {
+            postJson("activate", Map.of("token", token))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors", aMapWithSize(1)))
+                .andExpect(jsonPath("$.errors.token.code").value("INVALID_VALUE"))
+                .andExpect(jsonPath("$.errors.token.message").value("This activation link is invalid or has expired"));
+        }
+    }
+
+    @Test
+    void activateWithoutATokenIsRejectedBeforeRedisIsAsked() throws Exception {
+        postJson("activate", Map.of())
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors.token.code").value("REQUIRED"));
+
+        verifyNoInteractions(tokenIssuer, accountApi);
+    }
+
+    // ---------- form-sign-in ----------
+
+    @Test
+    void formSignInWithAnEmailReturnsTheTokens() throws Exception {
+        LoginAccount account = localAccount(true);
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
+        when(attemptCache.addAttempt(account.id(), Duration.ofSeconds(60))).thenReturn(1L);
+        when(tokenIssuer.issueAccessToken(account.id(), null)).thenReturn("access");
+        when(tokenIssuer.issueRefreshToken(new RefreshSession(account.id(), null))).thenReturn("refresh");
+
+        postJson("form-sign-in", Map.of("email", " Minh@Gmail.com ", "password", PASSWORD))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", aMapWithSize(1)))
+            .andExpect(jsonPath("$.accessToken").value("access"))
+            .andExpectAll(refreshCookieIs("refresh"));
+
+        // Earlier wrong passwords no longer count
+        verify(attemptCache).deleteAttempts(account.id());
+    }
+
+    // The number is looked up in the same form as registration stores it
+    @ParameterizedTest
+    @ValueSource(strings = {"0912345678", "912345678", " 0912345678 "})
+    void formSignInWithAPhoneNumberReturnsTheTokens(String phoneNumber) throws Exception {
+        LoginAccount account = localAccount(true);
+        when(accountApi.findLoginAccountByPhone("+84", "912345678")).thenReturn(Optional.of(account));
+        when(tokenIssuer.issueAccessToken(account.id(), null)).thenReturn("access");
+        when(tokenIssuer.issueRefreshToken(new RefreshSession(account.id(), null))).thenReturn("refresh");
+
+        postJson("form-sign-in", Map.of("phoneDialCode", "+84", "phoneNumber", phoneNumber, "password", PASSWORD))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.accessToken").value("access"));
+    }
+
+    @Test
+    void formSignInReportsMissingAndInvalidFields() throws Exception {
+        postJson("form-sign-in", Map.of())
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors", aMapWithSize(2)))
+            .andExpect(jsonPath("$.errors.email.code").value("REQUIRED"))
+            .andExpect(jsonPath("$.errors.password.code").value("REQUIRED"));
+        postJson("form-sign-in", Map.of("email", "not-an-email", "password", "x"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors", aMapWithSize(1)))
+            .andExpect(jsonPath("$.errors.email.code").value("INVALID_FORMAT"));
+        postJson("form-sign-in", Map.of("phoneNumber", "0912345678", "password", "x"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors", aMapWithSize(1)))
+            .andExpect(jsonPath("$.errors.phoneDialCode.code").value("REQUIRED"));
+
+        verifyNoInteractions(accountApi, attemptCache);
+    }
+
+    @Test
+    void formSignInGivesUnknownGoogleAndWrongPasswordTheSameAnswer() throws Exception {
+        LoginAccount local = localAccount(true);
+        LoginAccount google = new LoginAccount(UUID.randomUUID(), "lan@gmail.com", null, AuthProvider.GOOGLE, true);
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(local));
+        when(accountApi.findLoginAccountByEmail("lan@gmail.com")).thenReturn(Optional.of(google));
+        when(attemptCache.addAttempt(local.id(), Duration.ofSeconds(60))).thenReturn(4L);
+
+        for (String email : List.of("nobody@gmail.com", "lan@gmail.com", "minh@gmail.com")) {
+            postJson("form-sign-in", Map.of("email", email, "password", "Wrong#Pass1"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("The email, phone number or password is incorrect"))
+                .andExpect(cookie().doesNotExist(REFRESH_COOKIE));
+        }
+
+        verify(attemptCache, never()).saveLock(any(), any());
+        verify(attemptCache, never()).deleteAttempts(any());
+        verifyNoInteractions(tokenIssuer);
+    }
+
+    @Test
+    void theFifthWrongPasswordLocksTheAccount() throws Exception {
+        LoginAccount account = localAccount(true);
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
+        when(attemptCache.addAttempt(account.id(), Duration.ofSeconds(60))).thenReturn(5L);
+
+        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", "Wrong#Pass1"))
+            .andExpect(status().isTooManyRequests());
+
+        verify(attemptCache).saveLock(account.id(), Duration.ofMinutes(15));
+    }
+
+    @Test
+    void aLockedAccountIsRefusedEvenWithTheRightPassword() throws Exception {
+        LoginAccount account = localAccount(true);
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
+        when(attemptCache.isLocked(account.id())).thenReturn(true);
+
+        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+            .andExpect(status().isTooManyRequests());
+
+        // Trying again during the lock does not count, so it does not make the lock longer
+        verify(attemptCache, never()).addAttempt(any(), any());
+        verifyNoInteractions(tokenIssuer);
+    }
+
+    // Many guesses at the same time: from the sixth on, the password is not even checked
+    @Test
+    void moreThanFiveAttemptsAreRefusedWithoutCheckingThePassword() throws Exception {
+        LoginAccount account = localAccount(true);
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
+        when(attemptCache.addAttempt(account.id(), Duration.ofSeconds(60))).thenReturn(6L);
+
+        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+            .andExpect(status().isTooManyRequests());
+
+        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
+    void anAccountThatIsNotActivatedCannotSignIn() throws Exception {
+        LoginAccount account = localAccount(false);
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
+
+        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+            .andExpect(status().isForbidden())
+            .andExpect(cookie().doesNotExist(REFRESH_COOKIE));
+        // With a wrong password, nothing tells that the account is not activated
+        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", "Wrong#Pass1"))
+            .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(tokenIssuer);
     }
 
     // ---------- refresh ----------
@@ -369,6 +569,8 @@ class AuthControllerTest {
             "lan@gmail.com", "+84", "912345678", "VN", "Lan Stay", "1 Test Street",
             null, AuthProvider.GOOGLE, Role.USER, true, "sub-lan"));
         verify(tokenCache).deleteSignUp("ticket");
+        // Google already checked the email
+        verifyNoInteractions(gmailClient);
     }
 
     @Test
@@ -468,6 +670,10 @@ class AuthControllerTest {
         form.put("password", "Sample#Pass1");
         form.put("repeatPassword", "Sample#Pass1");
         return form;
+    }
+
+    private LoginAccount localAccount(boolean activated) {
+        return new LoginAccount(UUID.randomUUID(), "minh@gmail.com", new BCryptPasswordEncoder(4).encode(PASSWORD), AuthProvider.LOCAL, activated);
     }
 
     private static FieldErrorsException taken(String field) {

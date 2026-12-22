@@ -67,14 +67,14 @@ class AccountServiceTest {
 
     @Test
     void storesAccountInItsCountryShardWithHashedPassword() {
-        service.createAccount(request("Sample#Pass1"));
+        UUID accountId = service.createAccount(request("Sample#Pass1"));
 
         AccountDirectoryEntryModel entry = claimedEntry();
         ArgumentCaptor<AccountModel> stored = ArgumentCaptor.forClass(AccountModel.class);
         verify(shards).insert(eq((short) 1), stored.capture());
 
         assertThat(entry.shardId()).isEqualTo((short) 1);
-        assertThat(stored.getValue().id()).isEqualTo(entry.id());
+        assertThat(stored.getValue().id()).isEqualTo(entry.id()).isEqualTo(accountId);
         assertThat(stored.getValue().email()).isEqualTo("provider@example.com");
         assertThat(stored.getValue().passwordHash()).isNotEqualTo("Sample#Pass1");
         assertThat(encoder.matches("Sample#Pass1", stored.getValue().passwordHash())).isTrue();
@@ -351,8 +351,19 @@ class AccountServiceTest {
     }
 
     @Test
+    void activatingAnAccountUpdatesOnlyItsShard() {
+        when(routes.findById(ACCOUNT_ID)).thenReturn(Optional.of(ROUTE_IN_SHARD_2));
+        when(shards.updateEmailVerified((short) 2, ACCOUNT_ID)).thenReturn(true);
+
+        assertThat(service.activateAccount(ACCOUNT_ID)).isTrue();
+        verify(shards).updateEmailVerified((short) 2, ACCOUNT_ID);
+        verifyNoMoreInteractions(shards);
+    }
+
+    @Test
     void anUnknownIdNeverReachesAShard() {
         assertThat(service.findLoginAccountById(UUID.randomUUID())).isEmpty();
+        assertThat(service.activateAccount(UUID.randomUUID())).isFalse();
 
         verifyNoInteractions(shards);
     }
