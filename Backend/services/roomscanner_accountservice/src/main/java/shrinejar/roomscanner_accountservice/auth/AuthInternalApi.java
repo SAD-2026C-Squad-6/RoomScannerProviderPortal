@@ -24,4 +24,6 @@ interface AuthInternalApi {
     void ssoRegister(SSORegisterForm registerForm);
 
     TokenPair refresh(String refreshToken);
+
+    void signOut(String refreshToken);
 }

@@ -68,6 +68,10 @@ class AuthTokenCache {
         return Optional.of(JSON.readValue(json, RefreshSession.class));
     }
 
+    void deleteRefreshSession(String tokenHash) {
+        redis.delete(REFRESH_PREFIX + tokenHash);
+    }
+
     // ---------- activation links ----------
 
     void saveActivation(String tokenHash, UUID accountId, Duration lifetime) {

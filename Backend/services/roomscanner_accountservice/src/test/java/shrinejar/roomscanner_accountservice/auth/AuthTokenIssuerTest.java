@@ -72,7 +72,7 @@ class AuthTokenIssuerTest {
         assertThat(open(issuer.issueAccessToken(ACCOUNT_ID, null)).getClaims()).doesNotContainKey("googleSubject");
     }
 
-    // Logout will revoke one token by its ID, so two tokens must never share one
+    // The API Gateway revokes one token by its ID at sign-out, so two tokens must never share one
     @Test
     void everyTokenHasItsOwnId() throws Exception {
         String first = open(issuer.issueAccessToken(ACCOUNT_ID, null)).getJWTID();
@@ -160,6 +160,17 @@ class AuthTokenIssuerTest {
         issuer.redeemRefreshToken(token);
 
         verify(cache).takeRefreshSession(hash.getValue());
+    }
+
+    @Test
+    void revokingARefreshTokenDeletesItsSession() {
+        String token = issuer.issueRefreshToken(new RefreshSession(ACCOUNT_ID, null));
+        ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
+        verify(cache).saveRefreshSession(hash.capture(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+        issuer.revokeRefreshToken(token);
+
+        verify(cache).deleteRefreshSession(hash.getValue());
     }
 
     // ---------- registration tokens ----------

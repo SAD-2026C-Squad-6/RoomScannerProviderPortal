@@ -558,3 +558,56 @@ Example `401`:
   "detail": "Your session has ended. Please sign in again"
 }
 ```
+
+### Sign out
+
+`POST /api/v1/auth/sign-out`
+
+Signs the provider out on this device. The access token stops working at once, the refresh cookie can no longer be used, and the browser deletes it. Other devices stay signed in.
+
+The API Gateway revokes the access token, then passes the request on to the Account Service, which ends the session.
+
+**Request**
+
+No body. Send the tokens the frontend still has:
+
+| Where | Value | Rule |
+|---|---|---|
+| `Authorization` header | `Bearer <access token>` | Optional |
+| `refresh-token` cookie | The refresh token | Optional. The browser sends it by itself. When the API is on another origin than the page, send the request with `credentials: "include"` |
+
+Signing out works with both tokens, with only one or with none, for example after the access token expired or when the user signs out a second time.
+
+**What happens**
+
+- **API Gateway:** if the access token is valid and not expired, the gateway lists it in its Revocation Redis as `revoked:{jti}` until it expires, and answers `401` for it from then on. A missing, invalid or expired token is skipped, because it cannot be used anyway.
+- **Account Service:** deletes the refresh session, so `POST /refresh` answers `401` for that cookie.
+
+Access tokens made earlier in the same session, before the last refresh, are not listed. Each of them stops working 15 minutes after it was made.
+
+**The frontend must:**
+
+- delete its copy of the access token after a `204`;
+- show an error when this endpoint answers `500` or `503`, and let the user try again. The cookie is kept then, so signing out again is safe.
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `204 No Content` | Signed out. The response deletes the `refresh-token` cookie | Empty |
+| `500 Internal Server Error` | Something failed in the Account Service, for example its Redis could not be reached | Error without `errors` |
+| `503 Service Unavailable` | The API Gateway could not reach its Revocation Redis. Nothing was changed | Error from the API Gateway |
+
+Example request:
+
+```http
+POST /api/v1/auth/sign-out HTTP/1.1
+Authorization: Bearer eyJjdHkiOiJKV1QiLCJlbmMi...
+Cookie: refresh-token=...
+```
+
+The cookie in a `204` answer:
+
+```http
+Set-Cookie: refresh-token=; Path=/api/v1/auth; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; HttpOnly; SameSite=Strict
+```

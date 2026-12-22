@@ -13,6 +13,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -36,6 +37,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -642,6 +644,56 @@ class AuthControllerTest {
     }
 
     // The cookie that a login or a refresh must set
+    // ---------- sign-out ----------
+
+    @Test
+    void signOutEndsTheSessionAndDeletesTheCookie() throws Exception {
+        mvc.perform(post("/api/v1/auth/sign-out")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer the-access")
+                .cookie(new Cookie(REFRESH_COOKIE, "the-refresh")))
+            .andExpect(status().isNoContent())
+            .andExpect(content().string(""))
+            .andExpectAll(refreshCookieIsDeleted());
+
+        // The access token is left to the API Gateway
+        verify(tokenIssuer).revokeRefreshToken("the-refresh");
+        verifyNoMoreInteractions(tokenIssuer);
+    }
+
+    // For example when the user signs out a second time
+    @Test
+    void signOutWithoutACookieStillSucceeds() throws Exception {
+        mvc.perform(post("/api/v1/auth/sign-out"))
+            .andExpect(status().isNoContent())
+            .andExpectAll(refreshCookieIsDeleted());
+        mvc.perform(post("/api/v1/auth/sign-out").cookie(new Cookie(REFRESH_COOKIE, "")))
+            .andExpect(status().isNoContent())
+            .andExpectAll(refreshCookieIsDeleted());
+
+        verifyNoInteractions(tokenIssuer);
+    }
+
+    // The browser keeps the cookie, so the user can sign out again
+    @Test
+    void signOutFailsAndKeepsTheCookieWhenTheSessionCannotBeEnded() throws Exception {
+        doThrow(new QueryTimeoutException("Redis is down")).when(tokenIssuer).revokeRefreshToken("the-refresh");
+
+        mvc.perform(post("/api/v1/auth/sign-out").cookie(new Cookie(REFRESH_COOKIE, "the-refresh")))
+            .andExpect(status().isInternalServerError())
+            .andExpect(cookie().doesNotExist(REFRESH_COOKIE));
+    }
+
+    private static ResultMatcher[] refreshCookieIsDeleted() {
+        return new ResultMatcher[] {
+            cookie().value(REFRESH_COOKIE, ""),
+            cookie().maxAge(REFRESH_COOKIE, 0),
+            cookie().httpOnly(REFRESH_COOKIE, true),
+            cookie().secure(REFRESH_COOKIE, true),
+            cookie().path(REFRESH_COOKIE, "/api/v1/auth"),
+            header().string("Set-Cookie", containsString("SameSite=Strict"))
+        };
+    }
+
     private static ResultMatcher[] refreshCookieIs(String token) {
         return new ResultMatcher[] {
             cookie().value(REFRESH_COOKIE, token),

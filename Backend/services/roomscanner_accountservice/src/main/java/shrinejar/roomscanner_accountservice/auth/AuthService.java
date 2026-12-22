@@ -280,6 +280,16 @@ class AuthService implements AuthInternalApi {
         return issueTokens(session.get());
     }
 
+    // The API Gateway has already revoked the access token. This ends the session, so no new access token can be made from it
+    @Override
+    public void signOut(String refreshToken) {
+        // No cookie means there is no session to end
+        if (FieldFormatToolset.isBlank(refreshToken)) {
+            return;
+        }
+        authTokenIssuer.revokeRefreshToken(refreshToken);
+    }
+
     private TokenPair issueTokens(RefreshSession session) {
         String accessToken = authTokenIssuer.issueAccessToken(session.accountId(), session.googleSubject());
         String refreshToken = authTokenIssuer.issueRefreshToken(session);

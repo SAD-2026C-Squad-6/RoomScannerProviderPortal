@@ -102,6 +102,13 @@ class AuthTokenCacheTest {
     }
 
     @Test
+    void deletingARefreshSessionRemovesItsKey() {
+        cache.deleteRefreshSession("abc123");
+
+        verify(redis).delete("refresh:abc123");
+    }
+
+    @Test
     void unknownRefreshSessionFindsNothing() {
         assertThat(cache.findRefreshSession("never-stored")).isEmpty();
         assertThat(cache.takeRefreshSession("never-stored")).isEmpty();

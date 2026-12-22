@@ -1,5 +1,6 @@
 package shrinejar.roomscanner_accountservice.auth;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -114,14 +115,30 @@ class AuthController {
             .body(new RefreshResponse(tokens.accessToken()));
     }
 
+    // The API Gateway revokes the access token before it forwards this request, so only the cookie is used here.
+    // It is optional, so signing out works a second time too
+    @PostMapping("/sign-out")
+    ResponseEntity<Void> signOut(@CookieValue(name = REFRESH_COOKIE_NAME, required = false) String refreshToken) {
+        authInternalApi.signOut(refreshToken);
+
+        // An empty cookie that has already expired makes the browser delete it
+        return ResponseEntity.noContent()
+            .header(HttpHeaders.SET_COOKIE, buildRefreshCookie("", Duration.ZERO))
+            .build();
+    }
+
     // Build a cookie for storing refresh token
     private String buildRefreshCookie(String refreshToken) {
+        return buildRefreshCookie(refreshToken, AuthTokenIssuer.REFRESH_LIFETIME);
+    }
+
+    private String buildRefreshCookie(String refreshToken, Duration lifetime) {
         return ResponseCookie.from(REFRESH_COOKIE_NAME, refreshToken)
             .httpOnly(true)
             .secure(true)
             .sameSite("Strict")
             .path("/api/v1/auth")
-            .maxAge(AuthTokenIssuer.REFRESH_LIFETIME)
+            .maxAge(lifetime)
             .build()
             .toString();
     }

@@ -72,7 +72,7 @@ class AuthTokenIssuer {
             .claim("googleSubject", googleSubject)
             .issueTime(Date.from(now))
             .expirationTime(Date.from(now.plus(tokenProperties.accessLifetime())))
-            .jwtID(UUID.randomUUID().toString())   // what logout will revoke
+            .jwtID(UUID.randomUUID().toString())   // what the API Gateway revokes at sign-out
             .build();
 
         try {
@@ -107,6 +107,11 @@ class AuthTokenIssuer {
     // Uses up the token and returns its session. Empty when the token is unknown, expired or already used
     Optional<RefreshSession> redeemRefreshToken(String token) {
         return authTokenCache.takeRefreshSession(hashToken(token));
+    }
+
+    // Ends the session of a refresh token, so the token cannot be used again
+    void revokeRefreshToken(String token) {
+        authTokenCache.deleteRefreshSession(hashToken(token));
     }
 
     // ---------- registration tokens ----------
