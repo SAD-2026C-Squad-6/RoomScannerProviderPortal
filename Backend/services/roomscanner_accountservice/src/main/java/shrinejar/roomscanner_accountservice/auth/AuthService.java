@@ -22,6 +22,7 @@ import shrinejar.roomscanner_accountservice.auth.dto.ActivationRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.FormSignInRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.GoogleIdentity;
 import shrinejar.roomscanner_accountservice.auth.dto.RefreshSession;
+import shrinejar.roomscanner_accountservice.auth.dto.ResendActivationRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.SSORegisterForm;
 import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInResult;
@@ -51,6 +52,7 @@ class AuthService implements AuthInternalApi {
     private final AuthTokenCache authTokenCache;
     private final AuthTokenIssuer authTokenIssuer;
     private final LoginAttemptCache loginAttemptCache;
+    private final ActivationResendCache activationResendCache;
     private final LoginProperties loginProperties;
     private final ActivationProperties activationProperties;
     private final PasswordEncoder passwordEncoder;
@@ -62,6 +64,7 @@ class AuthService implements AuthInternalApi {
         AuthTokenCache authTokenCache,
         AuthTokenIssuer authTokenIssuer,
         LoginAttemptCache loginAttemptCache,
+        ActivationResendCache activationResendCache,
         LoginProperties loginProperties,
         ActivationProperties activationProperties,
         PasswordEncoder passwordEncoder
@@ -72,6 +75,7 @@ class AuthService implements AuthInternalApi {
         this.authTokenCache = authTokenCache;
         this.authTokenIssuer = authTokenIssuer;
         this.loginAttemptCache = loginAttemptCache;
+        this.activationResendCache = activationResendCache;
         this.loginProperties = loginProperties;
         this.activationProperties = activationProperties;
         this.passwordEncoder = passwordEncoder;
@@ -91,8 +95,12 @@ class AuthService implements AuthInternalApi {
         // Proceed to create account
         UUID accountId = accountExternalApi.createAccount(toNewAccountRequest(form));
 
-        // Email the activation link
-        sendActivationEmail(accountId, form.email());
+        // Email the activation link. The account is already saved, so a failure here does not fail the registration
+        try {
+            emailActivationLink(accountId, form.email());
+        } catch (DataAccessException e) {
+            log.warn("Redis is unavailable, so account {} got no activation email: {}", accountId, e.getMessage());
+        }
     }
 
     @Override
@@ -109,6 +117,38 @@ class AuthService implements AuthInternalApi {
     }
 
     @Override
+    public void resendActivation(ResendActivationRequest resendRequest) {
+        // Normalize the request data
+        ResendActivationRequest request = normalize(resendRequest);
+
+        // Validate the request data
+        validate(request);
+
+        // Only a password account that is not activated yet gets an email.
+        // Every other account gets the same answer without an email, so the frontend shows one message for all
+        Optional<LoginAccount> found = findAccount(request.email(), request.phoneDialCode(), request.phoneNumber());
+        if (found.isEmpty() || found.get().passwordHash() == null || found.get().emailVerified()) {
+            return;
+        }
+        LoginAccount account = found.get();
+
+        // One email per wait, so clicking twice sends one email
+        if (!activationResendCache.claimResendWait(account.id(), activationProperties.resendWait())) {
+            return;
+        }
+
+        // A few emails per window, so nobody can flood the inbox or use up the Gmail sending limit
+        long resends = activationResendCache.addResend(account.id(), activationProperties.resendWindow());
+        if (resends > activationProperties.maxResends()) {
+            log.info("Account {} asked for too many activation emails, so no email was sent", account.id());
+            return;
+        }
+
+        // Email a new link. Earlier links keep working until they expire
+        emailActivationLink(account.id(), account.email());
+    }
+
+    @Override
     public TokenPair formSignIn(FormSignInRequest signInRequest) {
         // Normalize the request data
         FormSignInRequest request = normalize(signInRequest);
@@ -117,7 +157,7 @@ class AuthService implements AuthInternalApi {
         validate(request);
 
         // Find the account. A Google account has no password, so it gets the same answer as an unknown account
-        Optional<LoginAccount> found = findAccountToSignIn(request);
+        Optional<LoginAccount> found = findAccount(request.email(), request.phoneDialCode(), request.phoneNumber());
         if (found.isEmpty() || found.get().passwordHash() == null) {
             throw wrongCredentials();
         }
@@ -246,23 +286,18 @@ class AuthService implements AuthInternalApi {
         return new TokenPair(accessToken, refreshToken);
     }
 
-    // The account is already saved, so a failure here does not fail the registration
-    private void sendActivationEmail(UUID accountId, String email) {
-        String token;
-        try {
-            token = authTokenIssuer.issueActivationToken(accountId, activationProperties.linkLifetime());
-        } catch (DataAccessException e) {
-            log.warn("Redis is unavailable, so account {} got no activation email: {}", accountId, e.getMessage());
-            return;
-        }
+    // Saves a new activation token and emails its link. Gmail is called in the background, so only Redis can fail here
+    private void emailActivationLink(UUID accountId, String email) {
+        String token = authTokenIssuer.issueActivationToken(accountId, activationProperties.linkLifetime());
         gmailClient.sendActivationEmail(accountId, email, activationProperties.pageUrl() + "?token=" + token);
     }
 
-    private Optional<LoginAccount> findAccountToSignIn(FormSignInRequest request) {
-        if (!FieldFormatToolset.isBlank(request.email())) {
-            return accountExternalApi.findLoginAccountByEmail(request.email());
+    // When both are given, the email is used
+    private Optional<LoginAccount> findAccount(String email, String phoneDialCode, String phoneNumber) {
+        if (!FieldFormatToolset.isBlank(email)) {
+            return accountExternalApi.findLoginAccountByEmail(email);
         }
-        return accountExternalApi.findLoginAccountByPhone(request.phoneDialCode(), request.phoneNumber());
+        return accountExternalApi.findLoginAccountByPhone(phoneDialCode, phoneNumber);
     }
 
     private ResponseStatusException wrongCredentials() {
@@ -289,6 +324,13 @@ class AuthService implements AuthInternalApi {
             FieldFormatToolset.trim(request.phoneDialCode()),
             FieldFormatToolset.normalizePhoneNumber(FieldFormatToolset.trim(request.phoneDialCode()), FieldFormatToolset.trim(request.phoneNumber())),
             request.password());
+    }
+
+    private ResendActivationRequest normalize(ResendActivationRequest request) {
+        return new ResendActivationRequest(
+            FieldFormatToolset.lower(FieldFormatToolset.trim(request.email())),
+            FieldFormatToolset.trim(request.phoneDialCode()),
+            FieldFormatToolset.normalizePhoneNumber(FieldFormatToolset.trim(request.phoneDialCode()), FieldFormatToolset.trim(request.phoneNumber())));
     }
 
     private SSORegisterForm normalize(SSORegisterForm form) {
@@ -333,18 +375,27 @@ class AuthService implements AuthInternalApi {
 
     private void validate(FormSignInRequest request) {
         List<FieldError> errors = new ArrayList<>();
-
-        boolean hasEmail = !FieldFormatToolset.isBlank(request.email());
-        boolean hasPhone = !FieldFormatToolset.isBlank(request.phoneDialCode()) || !FieldFormatToolset.isBlank(request.phoneNumber());
-        if (hasEmail || !hasPhone) {
-            FieldFormatToolset.validateEmail(request.email(), errors);
-        } else {
-            FieldFormatToolset.validateDialCode(request.phoneDialCode(), errors);
-            FieldFormatToolset.validatePhoneNumber(request.phoneDialCode(), request.phoneNumber(), errors);
-        }
+        validateEmailOrPhone(request.email(), request.phoneDialCode(), request.phoneNumber(), errors);
         FieldFormatToolset.validateSignInPassword(request.password(), errors);
-
         throwIfInvalid(errors);
+    }
+
+    private void validate(ResendActivationRequest request) {
+        List<FieldError> errors = new ArrayList<>();
+        validateEmailOrPhone(request.email(), request.phoneDialCode(), request.phoneNumber(), errors);
+        throwIfInvalid(errors);
+    }
+
+    // Without a phone number the email is required. When both are given, only the email is checked, because only it is used
+    private void validateEmailOrPhone(String email, String phoneDialCode, String phoneNumber, List<FieldError> errors) {
+        boolean hasEmail = !FieldFormatToolset.isBlank(email);
+        boolean hasPhone = !FieldFormatToolset.isBlank(phoneDialCode) || !FieldFormatToolset.isBlank(phoneNumber);
+        if (hasEmail || !hasPhone) {
+            FieldFormatToolset.validateEmail(email, errors);
+        } else {
+            FieldFormatToolset.validateDialCode(phoneDialCode, errors);
+            FieldFormatToolset.validatePhoneNumber(phoneDialCode, phoneNumber, errors);
+        }
     }
 
     private void validate(SSORegisterForm form) {

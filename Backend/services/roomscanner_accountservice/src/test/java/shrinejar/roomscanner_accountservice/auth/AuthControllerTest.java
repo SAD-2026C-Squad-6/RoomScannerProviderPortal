@@ -68,7 +68,8 @@ class AuthControllerTest {
     private static final String PASSWORD = "Sample#Pass1";
     private static final LoginProperties LOGIN_SETTINGS = new LoginProperties(5, Duration.ofSeconds(60), Duration.ofMinutes(15));
 
-    private static final ActivationProperties ACTIVATION_SETTINGS = new ActivationProperties("https://pp.test/activate", Duration.ofHours(24));
+    private static final ActivationProperties ACTIVATION_SETTINGS =
+        new ActivationProperties("https://pp.test/activate", Duration.ofHours(24), Duration.ofSeconds(60), 5, Duration.ofHours(24));
 
     private static final String URL = "/api/v1/auth/form-register";
 
@@ -83,11 +84,13 @@ class AuthControllerTest {
     private final AuthTokenIssuer tokenIssuer = mock(AuthTokenIssuer.class);
     // By default no account is locked
     private final LoginAttemptCache attemptCache = mock(LoginAttemptCache.class);
+    // By default every account is still waiting, so no email is sent again
+    private final ActivationResendCache resendCache = mock(ActivationResendCache.class);
     private final PasswordEncoder passwordEncoder = spy(new BCryptPasswordEncoder(4));   // 4 is the fastest setting
 
     private final MockMvc mvc = MockMvcBuilders
         .standaloneSetup(new AuthController(new AuthService(
-            accountApi, googleClient, gmailClient, tokenCache, tokenIssuer, attemptCache, LOGIN_SETTINGS, ACTIVATION_SETTINGS, passwordEncoder)))
+            accountApi, googleClient, gmailClient, tokenCache, tokenIssuer, attemptCache, resendCache, LOGIN_SETTINGS, ACTIVATION_SETTINGS, passwordEncoder)))
         .setControllerAdvice(new GlobalExceptionHandler())
         .build();
 
@@ -323,6 +326,105 @@ class AuthControllerTest {
             .andExpect(jsonPath("$.errors.token.code").value("REQUIRED"));
 
         verifyNoInteractions(tokenIssuer, accountApi);
+    }
+
+    // ---------- resend-activation ----------
+
+    @Test
+    void resendActivationEmailsANewLink() throws Exception {
+        LoginAccount account = localAccount(false);
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
+        when(resendCache.claimResendWait(account.id(), Duration.ofSeconds(60))).thenReturn(true);
+        when(resendCache.addResend(account.id(), Duration.ofHours(24))).thenReturn(5L);
+        when(tokenIssuer.issueActivationToken(account.id(), Duration.ofHours(24))).thenReturn("new");
+
+        postJson("resend-activation", Map.of("email", " Minh@Gmail.com "))
+            .andExpect(status().isNoContent())
+            .andExpect(content().string(""));
+
+        verify(gmailClient).sendActivationEmail(account.id(), "minh@gmail.com", "https://pp.test/activate?token=new");
+    }
+
+    // The email goes to the address the account has, whichever identifier the user typed
+    @Test
+    void resendActivationFindsTheAccountByItsPhoneNumber() throws Exception {
+        LoginAccount account = localAccount(false);
+        when(accountApi.findLoginAccountByPhone("+84", "912345678")).thenReturn(Optional.of(account));
+        when(resendCache.claimResendWait(any(), any())).thenReturn(true);
+        when(tokenIssuer.issueActivationToken(any(), any())).thenReturn("new");
+
+        postJson("resend-activation", Map.of("phoneDialCode", "+84", "phoneNumber", "0912345678"))
+            .andExpect(status().isNoContent());
+
+        verify(gmailClient).sendActivationEmail(account.id(), "minh@gmail.com", "https://pp.test/activate?token=new");
+    }
+
+    // An unknown, a Google and an activated account get the same answer, without an email
+    @Test
+    void resendActivationSendsNothingToAnAccountThatNeedsNoActivation() throws Exception {
+        LoginAccount google = new LoginAccount(UUID.randomUUID(), "lan@gmail.com", null, AuthProvider.GOOGLE, true);
+        when(accountApi.findLoginAccountByEmail("lan@gmail.com")).thenReturn(Optional.of(google));
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(localAccount(true)));
+
+        for (String email : List.of("nobody@gmail.com", "lan@gmail.com", "minh@gmail.com")) {
+            postJson("resend-activation", Map.of("email", email))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        }
+
+        verifyNoInteractions(resendCache, tokenIssuer, gmailClient);
+    }
+
+    @Test
+    void resendActivationSendsNothingWhileTheAccountIsWaiting() throws Exception {
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(localAccount(false)));
+
+        postJson("resend-activation", Map.of("email", "minh@gmail.com")).andExpect(status().isNoContent());
+
+        // A request during the wait does not count towards the limit
+        verify(resendCache, never()).addResend(any(), any());
+        verifyNoInteractions(tokenIssuer, gmailClient);
+    }
+
+    @Test
+    void resendActivationSendsNothingAfterTooManyEmails() throws Exception {
+        LoginAccount account = localAccount(false);
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
+        when(resendCache.claimResendWait(any(), any())).thenReturn(true);
+        when(resendCache.addResend(account.id(), Duration.ofHours(24))).thenReturn(6L);
+
+        postJson("resend-activation", Map.of("email", "minh@gmail.com")).andExpect(status().isNoContent());
+
+        verifyNoInteractions(tokenIssuer, gmailClient);
+    }
+
+    @Test
+    void resendActivationReportsMissingAndInvalidFields() throws Exception {
+        postJson("resend-activation", Map.of())
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors", aMapWithSize(1)))
+            .andExpect(jsonPath("$.errors.email.code").value("REQUIRED"));
+        postJson("resend-activation", Map.of("email", "not-an-email"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors.email.code").value("INVALID_FORMAT"));
+        postJson("resend-activation", Map.of("phoneNumber", "0912345678"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors", aMapWithSize(1)))
+            .andExpect(jsonPath("$.errors.phoneDialCode.code").value("REQUIRED"));
+
+        verifyNoInteractions(accountApi, resendCache);
+    }
+
+    // Unlike at registration, nothing was saved yet, so the user is told that it failed
+    @Test
+    void resendActivationFailsWhenTheLinkCannotBeSaved() throws Exception {
+        when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(localAccount(false)));
+        when(resendCache.claimResendWait(any(), any())).thenReturn(true);
+        when(tokenIssuer.issueActivationToken(any(), any())).thenThrow(new QueryTimeoutException("Redis is down"));
+
+        postJson("resend-activation", Map.of("email", "minh@gmail.com")).andExpect(status().isInternalServerError());
+
+        verifyNoInteractions(gmailClient);
     }
 
     // ---------- form-sign-in ----------

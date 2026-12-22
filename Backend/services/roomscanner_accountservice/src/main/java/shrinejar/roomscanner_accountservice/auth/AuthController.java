@@ -17,6 +17,7 @@ import shrinejar.roomscanner_accountservice.auth.dto.AccountRegisterForm;
 import shrinejar.roomscanner_accountservice.auth.dto.ActivationRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.FormSignInRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.FormSignInResponse;
+import shrinejar.roomscanner_accountservice.auth.dto.ResendActivationRequest;
 import shrinejar.roomscanner_accountservice.auth.dto.RefreshResponse;
 import shrinejar.roomscanner_accountservice.auth.dto.SSORegisterForm;
 import shrinejar.roomscanner_accountservice.auth.dto.SSOSignInRequest;
@@ -44,6 +45,12 @@ class AuthController {
     @PostMapping("/activate")
     ResponseEntity<Void> activate(@RequestBody ActivationRequest request) {
         authInternalApi.activate(request);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/resend-activation")
+    ResponseEntity<Void> resendActivation(@RequestBody ResendActivationRequest request) {
+        authInternalApi.resendActivation(request);
         return ResponseEntity.noContent().build();
     }
 

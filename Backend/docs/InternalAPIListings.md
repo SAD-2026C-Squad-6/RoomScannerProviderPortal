@@ -46,7 +46,7 @@ Every field is a required `string`.
 | `409 Conflict` | The email or phone number is already registered | Error with `errors` |
 | `500 Internal Server Error` | Something failed on the server | Error without `errors` |
 
-The email is sent after the answer. If it cannot be sent, the answer is still `201`, because the account is saved.
+The email is sent after the answer. If it cannot be sent, the answer is still `201`, because the account is saved. The user can then ask for a new one (see [Ask for the activation email again](#ask-for-the-activation-email-again)).
 
 **Error body** (`application/problem+json`)
 
@@ -115,7 +115,7 @@ Accounts that registered with Google are already activated.
 }
 ```
 
-The link works for 24 hours. It can be used more than once in that time, so opening it twice is not an error.
+The link works for 24 hours. It can be used more than once in that time, so opening it twice is not an error. After it expires, the user can ask for a new one (see [Ask for the activation email again](#ask-for-the-activation-email-again)).
 
 **Responses**
 
@@ -137,6 +137,63 @@ The error body is the same as for form register. Example `400`:
     "token": {
       "code": "INVALID_VALUE",
       "message": "This activation link is invalid or has expired"
+    }
+  }
+}
+```
+
+### Ask for the activation email again
+
+`POST /api/v1/auth/resend-activation`
+
+Emails a new activation link to an account that registered with the form and is not activated yet. The email goes to the address the account has, so the user can identify the account by its email or by its phone number, as at sign-in.
+
+**Request body** (`application/json`)
+
+Send either the email or the phone number. When both are sent, the email is used.
+
+| Field | Type | Rule |
+|---|---|---|
+| `email` | `string` | Required without a phone number. Upper and lower case are the same |
+| `phoneDialCode` | `string` | Required without an email, such as `+84` |
+| `phoneNumber` | `string` | Required without an email. The leading `0` is optional |
+
+```json
+{
+  "email": "lan@example.com"
+}
+```
+
+**When no email is sent**
+
+The answer is `204` in all of these cases too, so the frontend can show one message, such as "If your account still needs activation, we've sent a new link":
+
+- there is no such account, it registered with Google, or it is already activated;
+- this account was sent an email less than a minute ago;
+- this account was already sent 5 emails within 24 hours. The count starts again 24 hours after the first of them.
+
+The email from registration does not count. Links sent earlier keep working until they expire. The frontend should disable its button for a minute after each request.
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `204 No Content` | The request was handled. A new email is sent if the account needs one | Empty |
+| `400 Bad Request` | A field is missing or invalid | Error with `errors` |
+| `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
+| `500 Internal Server Error` | Something failed on the server. Trying again is safe | Error without `errors` |
+
+The error body is the same as for form register. Example `400`:
+
+```json
+{
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Some fields are invalid.",
+  "errors": {
+    "phoneDialCode": {
+      "code": "REQUIRED",
+      "message": "Required"
     }
   }
 }
