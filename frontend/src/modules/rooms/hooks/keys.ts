@@ -1,0 +1,6 @@
+/** Query keys for catalogue data; changes invalidate by prefix. */
+export const roomsKeys = {
+  all: ['catalogue'] as const,
+  reference: ['catalogue', 'reference'] as const,
+  branches: ['catalogue', 'branches'] as const,
+}
