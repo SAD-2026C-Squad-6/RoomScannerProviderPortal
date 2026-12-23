@@ -70,3 +70,23 @@ describe('toSubmitFailure', () => {
     expect(isCancelled(new Error('x'))).toBe(false)
   })
 })
+
+describe('toFormRejection', () => {
+  it('renames wire fields to form fields', async () => {
+    const { toFormRejection, FormRejection } = await import('.')
+    const error = apiErrorFromResponse(400, { code: 'INVALID_REQUEST', details: [{ field: 'residenceCountry', issue: 'Required.' }, { field: 'request', issue: 'Bad form.' }] })
+    const rejection = toFormRejection(error, { fieldNames: { residenceCountry: 'country' } })
+    expect(rejection).toBeInstanceOf(FormRejection)
+    expect(toSubmitFailure(rejection)).toEqual({ fields: { country: 'Required.' }, message: 'Bad form.' })
+  })
+
+  it('maps known codes and leaves other failures alone', async () => {
+    const { toFormRejection } = await import('.')
+    const taken = toFormRejection(apiErrorFromResponse(409, { code: 'EMAIL_TAKEN', message: 'x' }), {
+      codes: { EMAIL_TAKEN: { field: 'email', message: 'An account with this email already exists.', reason: 'email-taken' } },
+    })
+    expect(taken).toMatchObject({ fields: { email: 'An account with this email already exists.' }, reason: 'email-taken' })
+    const down = apiErrorFromResponse(503, null)
+    expect(toFormRejection(down)).toBe(down)
+  })
+})
