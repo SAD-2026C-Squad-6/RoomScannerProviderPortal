@@ -11,7 +11,7 @@ export const uploaderStyles = {
   spinner: 'absolute inset-0 flex items-center justify-center',
   tileButton:
     'h-7 cursor-pointer rounded-full border-[1.5px] border-ink bg-surface px-2.5 font-body text-xs font-semibold text-ink hover:bg-hover ' +
-    'disabled:cursor-not-allowed disabled:opacity-60',
+    'disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
   remove: 'absolute top-2 right-2',
   actions: 'absolute right-2 bottom-2 left-2 hidden flex-wrap gap-1.5 sm:flex',
   menu: 'absolute bottom-2 left-2 sm:hidden',

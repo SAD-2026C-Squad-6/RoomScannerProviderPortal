@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { Link } from 'react-router-dom'
 
 import { amenityLabels, roomStatusDisplay, roomTypeLabels } from '@/config/reference'
@@ -32,6 +33,7 @@ interface RoomRowProps {
 
 function RoomRow({ room, branchName, isNew, onArchived }: RoomRowProps) {
   const archive = useArchiveRoom(room.id, { onArchived })
+  const trigger = useRef<HTMLButtonElement>(null)
   const status = roomStatusDisplay[room.status]
   const cover = room.photos[0]
   return (
@@ -67,14 +69,24 @@ function RoomRow({ room, branchName, isNew, onArchived }: RoomRowProps) {
         </div>
         <div className="col-start-2 flex flex-wrap items-center gap-3 sm:col-start-auto sm:contents">
           <Badge tone={status.tone}>{status.label}</Badge>
-          {room.status !== 'archiving' && archive.state === 'idle' && (
-            <Button variant="secondary" size="md" aria-label={`Archive ${room.name}`} onClick={archive.ask}>
+          {/* Stays while the prompt shows, so "Keep it" can hand focus back to it. */}
+          {room.status !== 'archiving' && archive.state !== 'archiving' && (
+            <Button ref={trigger} variant="secondary" size="md" aria-label={`Archive ${room.name}`} aria-expanded={archive.state !== 'idle'} onClick={archive.ask}>
               Archive
             </Button>
           )}
         </div>
       </div>
-      <ArchivePrompt roomName={room.name} state={archive.state} onArchive={() => void archive.archive()} onKeep={archive.cancel} className="mx-4 mb-4 sm:mx-6" />
+      <ArchivePrompt
+        roomName={room.name}
+        state={archive.state}
+        onArchive={() => void archive.archive()}
+        onKeep={() => {
+          archive.cancel()
+          trigger.current?.focus()
+        }}
+        className="mx-4 mb-4 sm:mx-6"
+      />
     </li>
   )
 }

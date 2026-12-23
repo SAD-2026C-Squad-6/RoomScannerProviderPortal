@@ -110,10 +110,15 @@ function PhotoTile({ image, index, count, editable, busy, subject, onRemove, onM
   const uploading = image.status === 'uploading'
   const off = busy || uploading
   const position = `photo ${index + 1} of ${subject}`
+  // While a change saves, the buttons say so (aria-disabled) but keep focus; a disabled button
+  // would drop keyboard focus to the page.
+  const guard = (action: () => void) => () => {
+    if (!off) action()
+  }
   const moves = [
-    index > 0 && { label: 'Earlier', name: `Move ${position} earlier`, run: () => onMove(image, index - 1) },
-    index < count - 1 && { label: 'Later', name: `Move ${position} later`, run: () => onMove(image, index + 1) },
-    !isCover && { label: 'Make cover', name: `Make ${position} the cover`, run: () => onMove(image, 0) },
+    index > 0 && { label: 'Earlier', name: `Move ${position} earlier`, run: guard(() => onMove(image, index - 1)) },
+    index < count - 1 && { label: 'Later', name: `Move ${position} later`, run: guard(() => onMove(image, index + 1)) },
+    !isCover && { label: 'Make cover', name: `Make ${position} the cover`, run: guard(() => onMove(image, 0)) },
   ].filter((move): move is { label: string; name: string; run: () => void } => Boolean(move))
 
   return (
@@ -127,20 +132,20 @@ function PhotoTile({ image, index, count, editable, busy, subject, onRemove, onM
       )}
       {editable && !uploading && (
         <>
-          <button type="button" className={cx(uploaderStyles.tileButton, uploaderStyles.remove)} aria-label={`Remove ${position}`} disabled={off} onClick={() => onRemove(image)}>
+          <button type="button" className={cx(uploaderStyles.tileButton, uploaderStyles.remove)} aria-label={`Remove ${position}`} aria-disabled={off || undefined} onClick={guard(() => onRemove(image))}>
             Remove
           </button>
           {moves.length > 0 && (
             <>
               <span className={uploaderStyles.actions}>
                 {moves.map((move) => (
-                  <button key={move.label} type="button" className={uploaderStyles.tileButton} aria-label={move.name} disabled={off} onClick={move.run}>
+                  <button key={move.label} type="button" className={uploaderStyles.tileButton} aria-label={move.name} aria-disabled={off || undefined} onClick={move.run}>
                     {move.label}
                   </button>
                 ))}
               </span>
               <Menu as="div" className={uploaderStyles.menu}>
-                <MenuButton className={uploaderStyles.tileButton} aria-label={`Move ${position}`} disabled={off}>
+                <MenuButton className={uploaderStyles.tileButton} aria-label={`Move ${position}`} aria-disabled={off || undefined}>
                   Move
                 </MenuButton>
                 <MenuItems anchor="top start" className={uploaderStyles.menuItems}>

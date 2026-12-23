@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { AsyncContent } from '@/headless'
+import { AsyncContent, useReturnFocus } from '@/headless'
 import { PackageForm, PackageList, packageLabel, RoomPolicyList, useDiscountPackages, useRoomPolicies, type DiscountPackage } from '@/modules/discounts'
 import { Button, PageHeader, PlusIcon, StatusLine } from '@/ui'
 
@@ -16,6 +16,16 @@ export default function DiscountsPage() {
   const [form, setForm] = useState<FormState>({ open: false })
   const [note, setNote] = useState<string | null>(null)
   const list = packages.data ?? []
+  const focus = useReturnFocus()
+  const open = (editing: DiscountPackage | null) => {
+    focus.remember()
+    setNote(null)
+    setForm({ open: true, editing })
+  }
+  const close = () => {
+    setForm({ open: false })
+    focus.restore()
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -23,17 +33,10 @@ export default function DiscountsPage() {
         title="Discounts"
         description="Lower prices for Premium members, until you cancel the package."
         actions={
-          !form.open && (
-            <Button
-              onClick={() => {
-                setNote(null)
-                setForm({ open: true, editing: null })
-              }}
-            >
-              <PlusIcon size={16} aria-hidden="true" />
-              New package
-            </Button>
-          )
+          <Button aria-expanded={form.open && !form.editing} onClick={() => open(null)}>
+            <PlusIcon size={16} aria-hidden="true" />
+            New package
+          </Button>
         }
       />
       {note && <StatusLine>{note}</StatusLine>}
@@ -42,9 +45,9 @@ export default function DiscountsPage() {
           key={form.editing?.id ?? 'new'}
           editing={form.editing}
           packages={list}
-          onClose={() => setForm({ open: false })}
+          onClose={close}
           onSaved={(pkg, created) => {
-            setForm({ open: false })
+            close()
             setNote(created ? `${pkg.name} is ready. Put it on rooms below.` : `${pkg.name} is saved. New quotes use it; bookings already made keep their price.`)
           }}
         />
@@ -53,10 +56,7 @@ export default function DiscountsPage() {
         <PackageList
           packages={list}
           editingId={form.open ? form.editing?.id : null}
-          onEdit={(pkg) => {
-            setNote(null)
-            setForm({ open: true, editing: pkg })
-          }}
+          onEdit={open}
           onCancelled={(pkg, roomCount) => {
             if (form.open && form.editing?.id === pkg.id) setForm({ open: false })
             setNote(`${pkg.name} is cancelled.${roomCount ? ' Its rooms are back to full price.' : ''}`)

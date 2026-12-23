@@ -39,6 +39,8 @@ describe('ActivationStatus', () => {
     await userEvent.type(screen.getByLabelText('Email you signed up with'), 'hello@sunrise.vn')
     await userEvent.click(screen.getByRole('button', { name: 'Send a new link' }))
     expect(await screen.findByText('hello@sunrise.vn')).toBeInTheDocument()
+    // The form went away, so focus moves to the message that replaced it.
+    expect(screen.getByRole('status')).toHaveFocus()
   })
 
   it('sends a used link to sign in', async () => {

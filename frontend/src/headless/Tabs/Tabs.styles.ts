@@ -8,5 +8,5 @@ export const tabsStyles = {
     '-mb-[1.5px] cursor-pointer border-b-[3px] border-transparent pb-2.5 text-ink-4 whitespace-nowrap hover:text-ink focus:outline-none data-focus-visible:outline-2 data-focus-visible:outline-sage-600 ' +
     'data-selected:border-ink data-selected:text-ink data-disabled:cursor-not-allowed data-disabled:opacity-50',
   count: 'ml-1.5 tabular-nums',
-  panel: 'focus:outline-none',
+  panel: 'rounded-sm focus:outline-none data-focus-visible:outline-2 data-focus-visible:outline-offset-4 data-focus-visible:outline-sage-600',
 }

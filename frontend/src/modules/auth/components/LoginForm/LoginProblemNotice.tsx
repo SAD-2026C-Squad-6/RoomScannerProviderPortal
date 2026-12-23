@@ -13,6 +13,19 @@ function seconds(value: number) {
   return value === 1 ? '1 second' : `${value} seconds`
 }
 
+/**
+ * The countdown is for the eye only: a live region that changed every second would be read out
+ * every second. Screen readers hear one fixed phrase instead.
+ */
+function Countdown({ value }: { value: number }) {
+  return (
+    <>
+      <span aria-hidden="true">{seconds(value)}</span>
+      <span className="sr-only">a short while</span>
+    </>
+  )
+}
+
 /** One message per failure, so the host knows what happened and what to do (Sign-in errors artboard). */
 export function LoginProblemNotice({ problem, lockSeconds, resend, onResend }: Props) {
   switch (problem.reason) {
@@ -26,13 +39,13 @@ export function LoginProblemNotice({ problem, lockSeconds, resend, onResend }: P
     case 'locked':
       return (
         <Notice tone="warning">
-          <strong>Too many tries.</strong> Sign-in is paused for {seconds(lockSeconds)} to keep your account safe.
+          <strong>Too many tries.</strong> Sign-in is paused for <Countdown value={lockSeconds} /> to keep your account safe.
         </Notice>
       )
     case 'rate-limited':
       return (
         <Notice tone="warning">
-          <strong>Too many requests.</strong> Wait {seconds(lockSeconds)} and try again.
+          <strong>Too many requests.</strong> Wait <Countdown value={lockSeconds} /> and try again.
         </Notice>
       )
     case 'inactive':

@@ -31,6 +31,15 @@ function Phone({ error, onCountry = () => {} }: { error?: string; onCountry?: (c
 }
 
 describe('PhoneField', () => {
+  it('explains a missing code on the code field as well as the number', async () => {
+    function NoCode() {
+      return <PhoneField label="Phone" id="phone" country={null} onCountryChange={() => {}} number="" onNumberChange={() => {}} options={options} error="Choose a country code." />
+    }
+    render(<NoCode />)
+    expect(screen.getByRole('combobox', { name: 'Country code' })).toHaveAccessibleDescription('Choose a country code.')
+    expect(screen.getByRole('textbox', { name: 'Phone number' })).toHaveAccessibleDescription('Choose a country code.')
+  })
+
   it('groups the code and number under one label', () => {
     render(<Phone />)
     expect(screen.getByRole('group', { name: 'Phone' })).toBeInTheDocument()

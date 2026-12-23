@@ -20,8 +20,9 @@ function RoomRow({ room, packages, onAssigned }: { room: RoomPolicy; packages: r
   const assign = useAssignPackage(room.roomId)
   const current = packages.find((pkg) => pkg.id === room.packageId) ?? null
   const guestPays = discountedPrice(room.price, current)
+  // Not disabled while saving: that would drop keyboard focus. A second pick waits (mutate ignores it).
   const pick = async (packageId: string | null) => {
-    if (packageId === room.packageId) return
+    if (packageId === room.packageId || assign.pending) return
     const outcome = await assign.mutate(packageId)
     if (outcome.ok) onAssigned(room, packages.find((pkg) => pkg.id === packageId) ?? null)
   }
@@ -38,7 +39,7 @@ function RoomRow({ room, packages, onAssigned }: { room: RoomPolicy; packages: r
           {formatMoney(room.price)}
         </span>
         <div className="col-span-2 md:col-span-1">
-          <PackagePicker label={`Package for ${room.roomName}`} hideLabel packages={packages} value={room.packageId} onChange={(id) => void pick(id)} price={room.price} disabled={assign.pending} />
+          <PackagePicker label={`Package for ${room.roomName}`} hideLabel packages={packages} value={room.packageId} onChange={(id) => void pick(id)} price={room.price} />
         </div>
         <span className="col-span-2 flex items-baseline justify-between gap-2 md:col-span-1 md:flex-col md:items-end md:justify-start">
           <span className="text-meta text-ink-3 md:hidden">Guest pays a night</span>

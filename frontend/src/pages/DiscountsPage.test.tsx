@@ -42,6 +42,7 @@ describe('DiscountsPage', () => {
   it('adds a package after checking its name and percent', async () => {
     renderPage()
     await userEvent.click(await screen.findByRole('button', { name: 'New package' }))
+    expect(screen.getByLabelText('Name')).toHaveFocus()
     await userEvent.type(screen.getByLabelText('Name'), 'Winter saver')
     await userEvent.type(screen.getByLabelText('Percent off'), '70')
     await userEvent.click(screen.getByRole('button', { name: 'Add package' }))
@@ -54,6 +55,7 @@ describe('DiscountsPage', () => {
     await userEvent.type(screen.getByLabelText('Percent off'), '12')
     await userEvent.click(screen.getByRole('button', { name: 'Add package' }))
     expect(await screen.findByText('Tet Holiday is ready. Put it on rooms below.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New package' })).toHaveFocus())
     await waitFor(async () => expect((await activeRows())[0]).toHaveTextContent('Tet Holiday'))
     expect(screen.queryByRole('form')).not.toBeInTheDocument()
   })

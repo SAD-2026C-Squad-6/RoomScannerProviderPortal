@@ -42,11 +42,10 @@ function PackageRow({ pkg, editing, onEdit, onCancelled }: { pkg: DiscountPackag
           <Button size="sm" variant="secondary" aria-label={`Edit ${pkg.name}`} onClick={onEdit}>
             Edit
           </Button>
-          {!confirm.isAsking && (
-            <Button size="sm" variant="secondary" aria-label={`Cancel ${pkg.name}`} onClick={() => confirm.ask()}>
-              Cancel
-            </Button>
-          )}
+          {/* Stays while asking, so "Keep it" can hand focus back to it. */}
+          <Button size="sm" variant="secondary" aria-label={`Cancel ${pkg.name}`} aria-expanded={confirm.isAsking} onClick={() => confirm.ask()}>
+            Cancel
+          </Button>
         </span>
       </div>
       <InlineConfirm

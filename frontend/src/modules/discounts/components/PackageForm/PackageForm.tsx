@@ -1,7 +1,7 @@
 import { useId } from 'react'
 
 import { discountLimits } from '@/config/limits'
-import { FormErrorSummary } from '@/headless'
+import { FormErrorSummary, useFocusFirst } from '@/headless'
 import { Button, cardStyles, TextField } from '@/ui'
 import { cx } from '@/utils/cx'
 
@@ -17,10 +17,18 @@ export interface PackageFormProps {
 
 /** New or edited package (design "Discounts"): a name and a percent off, for Premium members only. */
 export function PackageForm({ editing, packages, onSaved, onClose }: PackageFormProps) {
+  // Opened in place from a button: the first field takes focus.
+  const panel = useFocusFirst<HTMLFormElement>()
   const form = usePackageForm({ editing, packages, onSaved })
   const titleId = useId()
   return (
-    <form noValidate aria-labelledby={titleId} onSubmit={form.handleSubmit} className={cx(cardStyles.base, cardStyles.variants.raised, cardStyles.padding.lg, 'flex flex-col gap-5')}>
+    <form
+      ref={panel}
+      noValidate
+      aria-labelledby={titleId}
+      onSubmit={form.handleSubmit}
+      className={cx(cardStyles.base, cardStyles.variants.raised, cardStyles.padding.lg, 'flex flex-col gap-5')}
+    >
       <h2 id={titleId} className="m-0 font-display text-2xl font-bold tracking-title">
         {editing ? `Edit ${editing.name}` : 'New package'}
       </h2>

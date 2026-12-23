@@ -70,13 +70,12 @@ export function ProfileForm({ profile, onSaved, onConflict }: ProfileFormProps) 
         confirmLabel="Save and move"
         pendingLabel="Saving…"
       />
-      {!moveConfirm.isAsking && (
-        <div className="flex flex-wrap items-center gap-3 border-t-2 border-dotted border-ink pt-4">
-          <Button type="submit" loading={form.submitting} loadingText="Saving…">
-            Save changes
-          </Button>
-        </div>
-      )}
+      {/* Stays while the country question shows, so "Keep it" can hand focus back to Save. */}
+      <div className="flex flex-wrap items-center gap-3 border-t-2 border-dotted border-ink pt-4">
+        <Button type="submit" loading={form.submitting} loadingText="Saving…">
+          Save changes
+        </Button>
+      </div>
     </form>
   )
 }

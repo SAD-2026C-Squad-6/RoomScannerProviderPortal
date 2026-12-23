@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { branchCountryNames } from '@/config/reference'
 import { paths } from '@/config/routes'
-import { AsyncContent } from '@/headless'
+import { AsyncContent, useReturnFocus } from '@/headless'
 import {
   AddBranchForm,
   AddRoomForm,
@@ -31,6 +31,8 @@ export default function RoomsPage() {
   const tracker = useNewRoomTracker()
   const [open, setOpen] = useState<OpenForm>(null)
   const [branchNote, setBranchNote] = useState<ReactNode>(null)
+  const note = useRef<HTMLParagraphElement>(null)
+  const focus = useReturnFocus()
 
   const list = branches.data ?? []
   const requested = params.get('branch')
@@ -49,8 +51,13 @@ export default function RoomsPage() {
     setParams(value === 'all' ? {} : { branch: value }, { replace: true })
   }
   const openForm = (form: OpenForm) => {
+    focus.remember()
     clearNotes()
     setOpen(form)
+  }
+  const closeForm = () => {
+    setOpen(null)
+    focus.restore()
   }
   const onBranchAdded = (branch: Branch) => {
     setFilter(branch.id)
@@ -64,6 +71,8 @@ export default function RoomsPage() {
   }
   const onArchived = (room: ArchivedRoom) => {
     clearNotes()
+    // The archived row leaves the list; the note about it takes focus.
+    requestAnimationFrame(() => note.current?.focus())
     setBranchNote(
       <>
         {room.name} is archived. <Link to={paths.archivedRooms}>See archived rooms</Link>
@@ -91,7 +100,7 @@ export default function RoomsPage() {
           )
         }
       />
-      <p role="status" className="m-0 text-sm font-semibold text-sage-800 empty:hidden">
+      <p ref={note} tabIndex={-1} role="status" className="m-0 text-sm font-semibold text-sage-800 outline-none empty:hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink">
         {branchNote}
         {tracker.progress && <NewRoomNote progress={tracker.progress} branches={list} />}
       </p>
@@ -100,7 +109,7 @@ export default function RoomsPage() {
           <AsyncContent status={reference.status} error={reference.error} onRetry={reference.refetch}>
             {reference.data &&
               (formOpen === 'branch' ? (
-                <AddBranchForm branches={list} cities={reference.data.cities} onAdded={onBranchAdded} onClose={firstBranch ? undefined : () => setOpen(null)} />
+                <AddBranchForm branches={list} cities={reference.data.cities} onAdded={onBranchAdded} onClose={firstBranch ? undefined : closeForm} />
               ) : (
                 <AddRoomForm
                   key={filter}
@@ -108,7 +117,7 @@ export default function RoomsPage() {
                   branchId={current?.id ?? list[0]?.id ?? null}
                   reference={reference.data}
                   onSaved={onRoomSaved}
-                  onClose={() => setOpen(null)}
+                  onClose={closeForm}
                 />
               ))}
           </AsyncContent>

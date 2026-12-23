@@ -1,7 +1,7 @@
 import { useId, useMemo } from 'react'
 
 import { branchCountryNames } from '@/config/reference'
-import { FormErrorSummary, SearchableSelect, type SearchableOption } from '@/headless'
+import { FormErrorSummary, SearchableSelect, useFocusFirst, type SearchableOption } from '@/headless'
 import { Button, cardStyles, TextField } from '@/ui'
 import { cx } from '@/utils/cx'
 
@@ -19,6 +19,8 @@ export interface AddBranchFormProps {
 
 /** Add a branch: a name, a city in the sub-region and a street address (PP-ROOM-S01). */
 export function AddBranchForm({ branches, cities, onAdded, onClose }: AddBranchFormProps) {
+  // Opened in place from a button: the first field takes focus.
+  const panel = useFocusFirst<HTMLFormElement>()
   const form = useAddBranch({ branches, onAdded })
   const titleId = useId()
   const cityOptions = useMemo<SearchableOption<string>[]>(
@@ -28,6 +30,7 @@ export function AddBranchForm({ branches, cities, onAdded, onClose }: AddBranchF
 
   return (
     <form
+      ref={panel}
       noValidate
       aria-labelledby={titleId}
       onSubmit={form.handleSubmit}

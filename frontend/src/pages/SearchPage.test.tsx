@@ -63,6 +63,9 @@ describe('SearchPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Search' }))
     await waitFor(async () => expect(await resultNames()).toEqual(['Sunrise Homestay', 'Đà Lạt Garden Resort']))
     expect(screen.getByLabelText('url')).toHaveTextContent('city=VN-DL&amenity=PETS_ALLOWED')
+    // The form isn't rebuilt by its own search: focus stays on the button, and the count is read out.
+    expect(screen.getByRole('button', { name: 'Search' })).toHaveFocus()
+    expect(screen.getByText('2 places match.')).toHaveAttribute('role', 'status')
   })
 
   it('still shows results when ratings couldn’t be read', async () => {

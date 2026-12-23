@@ -67,8 +67,6 @@ export default function BookingsPage() {
     )
   }
 
-  const rowProblem = workflow.problem && !bookingRef ? workflow.problem : null
-
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -82,12 +80,7 @@ export default function BookingsPage() {
           </>
         }
       />
-      <BookingOutcomeNote workflow={workflow} />
-      {rowProblem && (
-        <p role="alert" className="m-0 text-sm font-semibold text-danger">
-          {rowProblem.message}
-        </p>
-      )}
+      <BookingOutcomeNote workflow={workflow} exceptRef={bookingRef} />
 
       <div className="flex flex-wrap items-start gap-7">
         <section aria-label="Booking lists" className={cx('min-w-0 flex-[999_1_560px] flex-col gap-4', bookingRef ? 'hidden lg:flex' : 'flex')}>

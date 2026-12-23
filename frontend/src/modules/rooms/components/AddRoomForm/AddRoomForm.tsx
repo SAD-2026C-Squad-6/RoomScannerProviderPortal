@@ -2,7 +2,7 @@ import { useId, useMemo } from 'react'
 
 import { imageLimits, listingCurrency, roomLimits } from '@/config/limits'
 import { amenityLabels, roomTypeLabels } from '@/config/reference'
-import { ChipMultiSelect, FormErrorSummary, ImageUploader, Select, type ChipOption, type SelectOption } from '@/headless'
+import { ChipMultiSelect, FormErrorSummary, ImageUploader, Select, useFocusFirst, type ChipOption, type SelectOption } from '@/headless'
 import { Button, cardStyles, TextField } from '@/ui'
 import { cx } from '@/utils/cx'
 
@@ -20,6 +20,8 @@ export interface AddRoomFormProps {
 
 /** Add a room: one listing per room type, with its units, price, amenities and photos (PP-ROOM-S02, S05, S06). */
 export function AddRoomForm({ branches, branchId, reference, onSaved, onClose }: AddRoomFormProps) {
+  // Opened in place from a button: the first field takes focus.
+  const panel = useFocusFirst<HTMLFormElement>()
   const { form, photos, photoErrors, addPhotos, removePhoto, movePhoto } = useAddRoom({ branchId, onSaved })
   const titleId = useId()
   const { values, errors } = form
@@ -34,6 +36,7 @@ export function AddRoomForm({ branches, branchId, reference, onSaved, onClose }:
 
   return (
     <form
+      ref={panel}
       noValidate
       aria-labelledby={titleId}
       onSubmit={form.handleSubmit}

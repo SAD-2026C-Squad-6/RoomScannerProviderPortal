@@ -79,9 +79,9 @@ export function BookingList({ list, label, variant = 'workflow', renderActions, 
   )
   if (!workflow) return rows
   return (
-    <div className="overflow-x-auto">
-      <div className="min-w-[640px]">
-        <div aria-hidden="true" className={cx(workflowColumns, 'border-b-[1.5px] border-ink bg-sunken px-5 py-3 text-meta text-ink-3')}>
+    <div>
+      <div>
+        <div aria-hidden="true" className={cx(workflowColumns, 'hidden border-b-[1.5px] border-ink bg-sunken px-5 py-3 text-meta text-ink-3 md:grid')}>
           <span>Guest</span>
           <span>Stay</span>
           <span className="text-right">Total</span>

@@ -102,14 +102,21 @@ describe('RoomsPage', () => {
     expect(await screen.findByText('Attic Single is archived.', { exact: false }, { timeout: 4000 })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'See archived rooms' })).toHaveAttribute('href', '/rooms/archived')
     await waitFor(async () => expect(await roomNames()).not.toContain('Attic Single'))
+    await waitFor(() => expect(screen.getByText('Attic Single is archived.', { exact: false })).toHaveFocus())
   })
 
   it('keeps the room when the host changes their mind', async () => {
     renderPage('/rooms?branch=b-dalat')
     await userEvent.click(await screen.findByRole('button', { name: 'Archive Attic Single' }))
+    expect(screen.getByRole('group', { name: 'Archive Attic Single?' })).toHaveFocus()
     await userEvent.click(screen.getByRole('button', { name: 'Keep it' }))
     expect(screen.queryByRole('group', { name: 'Archive Attic Single?' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Archive Attic Single' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archive Attic Single' })).toHaveFocus()
+
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('group', { name: 'Archive Attic Single?' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archive Attic Single' })).toHaveFocus()
   })
 
   it('says when a room couldn’t be archived', async () => {

@@ -95,6 +95,9 @@ describe('ImageUploader', () => {
     expect(screen.getByRole('img', { name: 'Uploading' })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('1 photo added.')
     expect(screen.getByRole('alert')).toHaveTextContent('balcony.jpg')
-    expect(screen.getByRole('button', { name: 'Remove photo 1 of Lake View' })).toBeDisabled()
+    // Marked unavailable but still focusable, so keyboard focus isn't dropped while a change saves.
+    const remove = screen.getByRole('button', { name: 'Remove photo 1 of Lake View' })
+    expect(remove).toHaveAttribute('aria-disabled', 'true')
+    expect(remove).toBeEnabled()
   })
 })
