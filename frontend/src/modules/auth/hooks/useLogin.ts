@@ -7,6 +7,7 @@ import { identifierKind, splitInternationalPhone } from '@/utils/validation'
 
 import { LoginFailure, type LoginFailureReason } from '../errors'
 import { authService } from '../services'
+import { useResendActivation } from './useResendActivation'
 
 /** The server locks sign-in after 5 failures within 60 s (PP-LOGIN-M02); this mirrors it for the hint. */
 const MAX_TRIES = 5
@@ -100,18 +101,7 @@ export function useLogin() {
   const lockProblem = problem?.reason === 'locked' || problem?.reason === 'rate-limited'
   const shownProblem = lockProblem && !locked ? null : problem
 
-  const [resend, setResend] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle')
-  const inactiveEmail = problem?.email
-  const resendActivation = useCallback(async () => {
-    if (!inactiveEmail) return
-    setResend('sending')
-    try {
-      await authService.resendActivation(inactiveEmail)
-      setResend('sent')
-    } catch {
-      setResend('failed')
-    }
-  }, [inactiveEmail])
+  const { state: resend, resend: resendActivation } = useResendActivation(problem?.email)
 
   return { form, problem: shownProblem, locked, lockSeconds, sessionExpired: endReason === 'expired', resend, resendActivation }
 }

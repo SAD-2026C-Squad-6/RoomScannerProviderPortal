@@ -24,6 +24,7 @@ export const routes: RouteObject[] = [
         children: [
           { path: paths.login, ...page(() => import('@/pages/LoginPage'), 'Sign in') },
           { path: paths.register, ...page(() => import('@/pages/RegisterPage'), 'Create a host account') },
+          { path: paths.registerCheckEmail, ...page(() => import('@/pages/RegisterCheckEmailPage'), 'Check your email') },
         ],
       },
       {

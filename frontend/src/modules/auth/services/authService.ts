@@ -1,10 +1,11 @@
 /** Account Service auth calls. The only auth code that knows URLs and DTOs. */
 import { endpoints } from '@/config/endpoints'
-import { AuthErrorCode, type LoginRequest, type ProfileDto, type SessionResponse } from '@/shared/contract'
+import { AuthErrorCode, type LoginRequest, type ProfileDto, type RegisterRequest, type RegisterResponse, type SessionResponse } from '@/shared/contract'
+import { toFormRejection, type RejectionRules } from '@/shared/errors'
 import { ApiErrorCode, http, isApiError } from '@/shared/http'
 
 import { LoginFailure, type LoginFailureReason } from '../errors'
-import type { AuthSession, LoginCredentials } from '../types'
+import type { AuthSession, LoginCredentials, Registration } from '../types'
 import { isSessionUserDto, toAuthSession, toAuthUser, userFromProfile } from './mappers'
 
 /** Backend codes → the module's failure reasons. Extend here when the Account contract lands. */
@@ -15,6 +16,14 @@ const failureByCode: Record<string, LoginFailureReason> = {
   [AuthErrorCode.SSO_ACCOUNT]: 'sso',
   [AuthErrorCode.AUTH_UNAVAILABLE]: 'unavailable',
   [ApiErrorCode.RATE_LIMITED]: 'rate-limited',
+}
+
+/** Wire field names → RegisterForm field names, and refusals the form shows in place. */
+const registrationRejections: RejectionRules = {
+  fieldNames: { residenceCountry: 'country', phone: 'phoneNumber' },
+  codes: {
+    [AuthErrorCode.EMAIL_TAKEN]: { field: 'email', message: 'An account with this email already exists.', reason: 'email-taken' },
+  },
 }
 
 function toLoginFailure(error: unknown): LoginFailure {
@@ -55,6 +64,28 @@ export const authService = {
       return toAuthSession(await http.post<SessionResponse>(endpoints.auth.login, body))
     } catch (error) {
       throw toLoginFailure(error)
+    }
+  },
+
+  /**
+   * Creates a pending account; the Account Service emails an activation link (PP-REG-S03).
+   * Resolves the email the link went to. Rejects with a FormRejection for field problems and a
+   * taken email (PP-REG-S02); other failures pass through.
+   */
+  async register(registration: Registration): Promise<string> {
+    const body: RegisterRequest = {
+      email: registration.email,
+      phone: registration.phone,
+      residenceCountry: registration.countryOfResidence,
+      companyName: registration.companyName,
+      address: registration.address,
+      password: registration.password,
+    }
+    try {
+      const reply = await http.post<RegisterResponse>(endpoints.auth.register, body)
+      return reply?.email ?? registration.email
+    } catch (error) {
+      throw toFormRejection(error, registrationRejections)
     }
   },
 

@@ -1,3 +1,6 @@
+export { AuthHero, AuthSplit, authCardColumn } from './AuthHero'
 export { authCardStyles } from './authCard.styles'
+export { CheckEmail, type CheckEmailProps } from './CheckEmail'
 export { LoginForm, type LoginFormProps } from './LoginForm'
+export { RegisterForm, type RegisterFormProps } from './RegisterForm'
 export { SessionGate } from './SessionGate'
