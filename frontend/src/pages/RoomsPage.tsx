@@ -1,65 +1,118 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
+import { branchCountryNames } from '@/config/reference'
 import { AsyncContent } from '@/headless'
-import { AddBranchForm, BranchList, BranchPicker, useBranches, useCatalogueReference, type Branch, type BranchFilter } from '@/modules/rooms'
+import {
+  AddBranchForm,
+  AddRoomForm,
+  BranchPicker,
+  NewRoomNote,
+  RoomList,
+  useBranches,
+  useCatalogueReference,
+  useNewRoomTracker,
+  useRooms,
+  type Branch,
+  type BranchFilter,
+  type Room,
+} from '@/modules/rooms'
 import { Button, PageHeader } from '@/ui'
+
+type OpenForm = 'branch' | 'room' | null
 
 /** Branches and the rooms guests can book (PP-ROOM-S01–S06). The branch filter lives in the URL. */
 export default function RoomsPage() {
   const [params, setParams] = useSearchParams()
   const branches = useBranches()
   const reference = useCatalogueReference()
-  const [adding, setAdding] = useState(false)
-  const [note, setNote] = useState('')
+  const tracker = useNewRoomTracker()
+  const [open, setOpen] = useState<OpenForm>(null)
+  const [branchNote, setBranchNote] = useState('')
 
   const list = branches.data ?? []
   const requested = params.get('branch')
   const filter: BranchFilter = requested && list.some((branch) => branch.id === requested) ? requested : 'all'
+  const current = list.find((branch) => branch.id === filter) ?? null
+  const rooms = useRooms(filter)
   const firstBranch = branches.status === 'success' && list.length === 0
-  const formOpen = adding || firstBranch
+  const formOpen: OpenForm = firstBranch ? 'branch' : open
 
+  const clearNotes = () => {
+    setBranchNote('')
+    tracker.clear()
+  }
   const setFilter = (value: BranchFilter) => {
-    setNote('')
+    clearNotes()
     setParams(value === 'all' ? {} : { branch: value }, { replace: true })
   }
-  const onAdded = (branch: Branch) => {
-    setAdding(false)
+  const openForm = (form: OpenForm) => {
+    clearNotes()
+    setOpen(form)
+  }
+  const onBranchAdded = (branch: Branch) => {
     setFilter(branch.id)
-    setNote(`${branch.name} is added. Now add the rooms guests can book there.`)
+    setBranchNote(`${branch.name} is added. Now add the rooms guests can book there.`)
+    setOpen('room')
+  }
+  const onRoomSaved = (room: Room, photos: File[]) => {
+    setOpen(null)
+    setBranchNote('')
+    void tracker.track(room, photos)
   }
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Rooms"
+        description={current && `${current.address}, ${current.cityName}, ${branchCountryNames[current.country]}`}
         actions={
           list.length > 0 && (
             <>
               <BranchPicker branches={list} value={filter} onChange={setFilter} />
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setNote('')
-                  setAdding(true)
-                }}
-              >
+              <Button variant="secondary" onClick={() => openForm('branch')}>
                 Add branch
               </Button>
+              <Button onClick={() => openForm('room')}>Add room</Button>
             </>
           )
         }
       />
       <p role="status" className="m-0 text-sm font-semibold text-sage-800 empty:hidden">
-        {note}
+        {branchNote}
+        {tracker.progress && <NewRoomNote progress={tracker.progress} branches={list} />}
       </p>
       <AsyncContent status={branches.status} error={branches.error} onRetry={branches.refetch}>
         {formOpen && (
           <AsyncContent status={reference.status} error={reference.error} onRetry={reference.refetch}>
-            <AddBranchForm branches={list} cities={reference.data?.cities ?? []} onAdded={onAdded} onClose={firstBranch ? undefined : () => setAdding(false)} />
+            {reference.data &&
+              (formOpen === 'branch' ? (
+                <AddBranchForm branches={list} cities={reference.data.cities} onAdded={onBranchAdded} onClose={firstBranch ? undefined : () => setOpen(null)} />
+              ) : (
+                <AddRoomForm
+                  key={filter}
+                  branches={list}
+                  branchId={current?.id ?? list[0]?.id ?? null}
+                  reference={reference.data}
+                  onSaved={onRoomSaved}
+                  onClose={() => setOpen(null)}
+                />
+              ))}
           </AsyncContent>
         )}
-        {list.length > 0 && <BranchList branches={filter === 'all' ? list : list.filter((branch) => branch.id === filter)} />}
+        {list.length > 0 && (
+          <AsyncContent status={rooms.status} error={rooms.error} onRetry={rooms.refetch}>
+            <RoomList
+              rooms={rooms.items}
+              branches={list}
+              branch={current}
+              hasMore={rooms.hasMore}
+              loadingMore={rooms.loadingMore}
+              onLoadMore={rooms.loadMore}
+              newRoomId={tracker.progress?.room.id}
+            />
+          </AsyncContent>
+        )}
       </AsyncContent>
     </div>
   )
