@@ -33,6 +33,11 @@ localStorage.setItem('rs-mock-fail', 'ratings')            // or: auth, account,
 localStorage.removeItem('rs-mock-fail')                     // back to normal
 ```
 
+## Profile behaviour
+
+- Saving checks `version` (409 `VERSION_CONFLICT`); a blank name, phone, address or country gives 400 with field details.
+- A logo must be JPEG or PNG (415) and at most 5 MB (413). The stored URL is a browser object URL, so it lasts until reload.
+
 ## Catalogue behaviour
 
 - New rooms start as `DRAFT` and turn `ACTIVE` after the settle time. A price of 0 stays a draft with a `statusReason`.
