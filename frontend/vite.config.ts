@@ -37,8 +37,9 @@ export default defineConfig(({ mode }) => {
         provider: 'v8',
         reporter: ['text', 'html'],
         reportsDirectory: 'coverage',
-        include: ['src/modules/*/hooks/**', 'src/modules/*/services/**'],
-        exclude: ['**/*.test.*', '**/index.ts'],
+        // Reported: every layer below the UI. Gated (thresholds): the three modules US-1824 names.
+        include: ['src/modules/*/hooks/**', 'src/modules/*/services/**', 'src/shared/**', 'src/state/**', 'src/headless/**'],
+        exclude: ['**/*.test.*', '**/index.ts', '**/types.ts', '**/*.styles.ts'],
         // US-1824: hooks and services of auth, rooms and bookings stay at 70% or more.
         thresholds: {
           'src/modules/auth/{hooks,services}/**': { lines: 70, functions: 70, statements: 70, branches: 70 },
