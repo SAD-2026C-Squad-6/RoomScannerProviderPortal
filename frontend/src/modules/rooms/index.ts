@@ -2,6 +2,8 @@
 export {
   AddBranchForm,
   AddRoomForm,
+  ArchivedRoomList,
+  ArchiveRoomCard,
   EditRoomForm,
   BranchPicker,
   NewRoomNote,
@@ -10,6 +12,8 @@ export {
   RoomPriceCard,
   type AddBranchFormProps,
   type AddRoomFormProps,
+  type ArchivedRoomListProps,
+  type ArchiveRoomCardProps,
   type BranchFilter,
   type BranchPickerProps,
   type EditRoomFormProps,
@@ -22,6 +26,8 @@ export {
   roomsKeys,
   useAddBranch,
   useAddRoom,
+  useArchivedRooms,
+  useArchiveRoom,
   useBranches,
   useCatalogueReference,
   useEditRoom,
@@ -31,12 +37,14 @@ export {
   useRooms,
   type AddBranchValues,
   type AddRoomValues,
+  type ArchiveState,
   type EditRoomValues,
   type NewRoomProgress,
 } from './hooks'
 export { guestsText } from './format'
 export type {
   Amenity,
+  ArchivedRoom,
   Branch,
   BranchCountry,
   CatalogueReference,

@@ -1,6 +1,6 @@
-import type { DiscountSnapshot, ListingBranch, ListingReferenceData, ListingRoom, ListingRoomImage, RoomDetail, SellableSnapshot } from '@/shared/contract'
+import type { ArchivedRoom as ArchivedRoomDto, DiscountSnapshot, ListingBranch, ListingReferenceData, ListingRoom, ListingRoomImage, RoomDetail, SellableSnapshot } from '@/shared/contract'
 
-import type { Branch, CatalogueReference, Room, RoomDetails, RoomDiscount, RoomPhoto, RoomStatus, Sellable } from '../types'
+import type { ArchivedRoom, Branch, CatalogueReference, Room, RoomDetails, RoomDiscount, RoomPhoto, RoomStatus, Sellable } from '../types'
 
 export function toBranch(dto: ListingBranch): Branch {
   return {
@@ -69,4 +69,16 @@ function toSellable(dto: SellableSnapshot): Sellable {
 
 export function toRoomDetails(dto: RoomDetail): RoomDetails {
   return { ...toRoom(dto), sellable: dto.sellable ? toSellable(dto.sellable) : null, sellableUnavailable: dto.sellableStatus === 'UNAVAILABLE' }
+}
+
+export function toArchivedRoom(dto: ArchivedRoomDto): ArchivedRoom {
+  return {
+    id: dto.roomId,
+    branchId: dto.branchId,
+    name: dto.name,
+    type: dto.roomType,
+    capacity: dto.capacity,
+    amenities: [...dto.amenities],
+    archivedAt: dto.archivedAt,
+  }
 }

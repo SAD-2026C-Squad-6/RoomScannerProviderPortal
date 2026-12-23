@@ -2,13 +2,20 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
-import { db } from '@/mocks'
+import { db, mockTiming } from '@/mocks'
 import { authorizeMockApi, http, HttpResponse, mockServer, setupMockApi } from '@/test/mockApi'
 
 import RoomDetailsPage from './RoomDetailsPage'
 
 setupMockApi()
-beforeEach(authorizeMockApi)
+const settleMs = mockTiming.settleMs
+beforeEach(() => {
+  authorizeMockApi()
+  mockTiming.settleMs = 20
+})
+afterEach(() => {
+  mockTiming.settleMs = settleMs
+})
 
 function renderPage(roomId = 'r-deluxe') {
   render(
@@ -129,6 +136,14 @@ describe('RoomDetailsPage', () => {
     renderPage()
     await userEvent.upload(await screen.findByLabelText('Add photos to Deluxe Double'), new File(['x'], 'pool.jpg', { type: 'image/jpeg' }))
     expect(await screen.findByText('pool.jpg wasn’t added. A room can have 10 photos.')).toBeInTheDocument()
+  })
+
+  it('archives the room from its page (PP-ROOM-S04)', async () => {
+    renderPage('r-attic')
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive room' }))
+    await userEvent.click(within(screen.getByRole('group', { name: 'Archive Attic Single?' })).getByRole('button', { name: 'Archive room' }))
+    expect(await screen.findByRole('heading', { name: 'Attic Single is archived' }, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Archived rooms' })).toHaveAttribute('href', '/rooms/archived')
   })
 
   it('explains a room that isn’t in the catalogue', async () => {

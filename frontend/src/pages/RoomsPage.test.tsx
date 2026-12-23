@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
@@ -90,6 +90,34 @@ describe('RoomsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Add a room to Sunrise Hanoi' })).toBeInTheDocument()
     expect(await screen.findByText('No rooms at Sunrise Hanoi yet')).toBeInTheDocument()
     expect(screen.getByLabelText('url')).toHaveTextContent(/branch=/)
+  })
+
+  it('archives a room after the host confirms (PP-ROOM-S04)', async () => {
+    renderPage('/rooms?branch=b-dalat')
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive Attic Single' }))
+    const prompt = screen.getByRole('group', { name: 'Archive Attic Single?' })
+    expect(prompt).toHaveTextContent('Guests will no longer see it or be able to book it. Bookings already made stay as they are.')
+    await userEvent.click(within(prompt).getByRole('button', { name: 'Archive room' }))
+    expect(await screen.findByText(/Archiving Attic Single/)).toBeInTheDocument()
+    expect(await screen.findByText('Attic Single is archived.', { exact: false }, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'See archived rooms' })).toHaveAttribute('href', '/rooms/archived')
+    await waitFor(async () => expect(await roomNames()).not.toContain('Attic Single'))
+  })
+
+  it('keeps the room when the host changes their mind', async () => {
+    renderPage('/rooms?branch=b-dalat')
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive Attic Single' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Keep it' }))
+    expect(screen.queryByRole('group', { name: 'Archive Attic Single?' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archive Attic Single' })).toBeInTheDocument()
+  })
+
+  it('says when a room couldn’t be archived', async () => {
+    mockServer.use(http.post('/api/v1/catalogue/rooms/:roomId/archive', () => HttpResponse.json({ code: 'SERVICE_UNAVAILABLE', message: 'Down' }, { status: 503 })))
+    renderPage('/rooms?branch=b-dalat')
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive Attic Single' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Archive room' }))
+    expect(await screen.findByRole('alert', {}, { timeout: 8000 })).toHaveTextContent('Attic Single couldn’t be archived. It’s still on sale.')
   })
 
   it('opens the first-branch form for a new provider, with no way to skip it', async () => {

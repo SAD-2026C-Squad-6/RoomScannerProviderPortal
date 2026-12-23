@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useState, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { branchCountryNames } from '@/config/reference'
+import { paths } from '@/config/routes'
 import { AsyncContent } from '@/headless'
 import {
   AddBranchForm,
@@ -13,6 +14,7 @@ import {
   useCatalogueReference,
   useNewRoomTracker,
   useRooms,
+  type ArchivedRoom,
   type Branch,
   type BranchFilter,
   type Room,
@@ -28,7 +30,7 @@ export default function RoomsPage() {
   const reference = useCatalogueReference()
   const tracker = useNewRoomTracker()
   const [open, setOpen] = useState<OpenForm>(null)
-  const [branchNote, setBranchNote] = useState('')
+  const [branchNote, setBranchNote] = useState<ReactNode>(null)
 
   const list = branches.data ?? []
   const requested = params.get('branch')
@@ -39,7 +41,7 @@ export default function RoomsPage() {
   const formOpen: OpenForm = firstBranch ? 'branch' : open
 
   const clearNotes = () => {
-    setBranchNote('')
+    setBranchNote(null)
     tracker.clear()
   }
   const setFilter = (value: BranchFilter) => {
@@ -57,8 +59,16 @@ export default function RoomsPage() {
   }
   const onRoomSaved = (room: Room, photos: File[]) => {
     setOpen(null)
-    setBranchNote('')
+    setBranchNote(null)
     void tracker.track(room, photos)
+  }
+  const onArchived = (room: ArchivedRoom) => {
+    clearNotes()
+    setBranchNote(
+      <>
+        {room.name} is archived. <Link to={paths.archivedRooms}>See archived rooms</Link>
+      </>,
+    )
   }
 
   return (
@@ -74,6 +84,9 @@ export default function RoomsPage() {
                 Add branch
               </Button>
               <Button onClick={() => openForm('room')}>Add room</Button>
+              <Link to={paths.archivedRooms} className="text-sm font-semibold">
+                Archived rooms
+              </Link>
             </>
           )
         }
@@ -110,6 +123,7 @@ export default function RoomsPage() {
               loadingMore={rooms.loadingMore}
               onLoadMore={rooms.loadMore}
               newRoomId={tracker.progress?.room.id}
+              onArchived={onArchived}
             />
           </AsyncContent>
         )}

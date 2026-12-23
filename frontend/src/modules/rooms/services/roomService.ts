@@ -1,12 +1,12 @@
 /** Catalogue room calls. The only rooms code that knows room URLs and DTOs. */
 import { endpoints } from '@/config/endpoints'
-import type { CreateRoomRequest, ListingRoom, ListingRoomImages, ListingRoomPage, PatchRoomRequest, ReorderImagesRequest, RoomDetail } from '@/shared/contract'
+import type { ArchivedRoom as ArchivedRoomDto, ArchivedRoomPage as ArchivedRoomPageDto, CreateRoomRequest, ListingRoom, ListingRoomImages, ListingRoomPage, PatchRoomRequest, ReorderImagesRequest, RoomDetail } from '@/shared/contract'
 import { toFormRejection, type RejectionRules } from '@/shared/errors'
 import { ApiErrorCode, http, isApiError } from '@/shared/http'
 
 import { PhotoRejection, RoomConflict, type PhotoRejectionReason } from '../errors'
-import type { NewRoom, Room, RoomChanges, RoomDetails, RoomPage, RoomPhoto } from '../types'
-import { toRoom, toRoomDetails, toRoomPhotos } from './mappers'
+import type { ArchivedRoom, ArchivedRoomPage, NewRoom, Room, RoomChanges, RoomDetails, RoomPage, RoomPhoto } from '../types'
+import { toArchivedRoom, toRoom, toRoomDetails, toRoomPhotos } from './mappers'
 
 const ROOM_PAGE_SIZE = 20
 
@@ -14,6 +14,9 @@ const ROOM_PAGE_SIZE = 20
 const createRejections: RejectionRules = {
   fieldNames: { roomType: 'type', 'sellable.nightlyRate': 'price', 'sellable.baseQuantity': 'units', 'sellable.packageId': 'request' },
 }
+
+/** Archiving finishes in Booking: done at once, or pending while Booking closes the room. */
+export type ArchiveResult = { kind: 'archived'; room: ArchivedRoom } | { kind: 'pending'; room: Room }
 
 export interface RoomPhotos {
   photos: RoomPhoto[]
@@ -140,5 +143,38 @@ export const roomService = {
     } catch (error) {
       throw toRoomChangeError(error)
     }
+  },
+
+  /**
+   * Takes the room off sale and moves it to the archive (PP-ROOM-S04). Search stops showing it at
+   * once; bookings already made stay. Safe to repeat: each call answers with the current state.
+   */
+  async archiveRoom(roomId: string): Promise<ArchiveResult> {
+    const { data, status } = await http.request<ArchivedRoomDto | ListingRoom>('POST', endpoints.catalogue.archiveRoom(roomId), { idempotent: true })
+    return status === 202 ? { kind: 'pending', room: toRoom(data as ListingRoom) } : { kind: 'archived', room: toArchivedRoom(data as ArchivedRoomDto) }
+  },
+
+  /** Repeats the archive call until Booking has closed the room. Rejects when time runs out. */
+  async waitUntilArchived(roomId: string, { signal, intervalMs = 1000, timeoutMs = 30_000 }: { signal?: AbortSignal; intervalMs?: number; timeoutMs?: number } = {}): Promise<ArchivedRoom> {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      const result = await roomService.archiveRoom(roomId)
+      if (result.kind === 'archived') return result.room
+      if (Date.now() + intervalMs > deadline) throw new Error('The archive is still being finished.')
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, intervalMs)
+        signal?.addEventListener('abort', () => {
+          clearTimeout(timer)
+          reject(signal.reason)
+        })
+      })
+    }
+  },
+
+  async listArchivedRooms(options: { cursor?: string; signal?: AbortSignal } = {}): Promise<ArchivedRoomPage> {
+    const query: Record<string, string | number> = { limit: ROOM_PAGE_SIZE }
+    if (options.cursor) query.cursor = options.cursor
+    const page = await http.get<ArchivedRoomPageDto>(endpoints.catalogue.archivedRooms, { query, signal: options.signal })
+    return { items: page.items.map(toArchivedRoom), nextCursor: page.nextCursor }
   },
 }

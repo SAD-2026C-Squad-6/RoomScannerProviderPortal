@@ -124,3 +124,19 @@ export interface RoomChanges {
   capacity?: number
   amenities?: Amenity[]
 }
+
+/** A room taken off sale for good (PP-ROOM-S04). Its identity and booking history stay. */
+export interface ArchivedRoom {
+  id: string
+  branchId: string
+  name: string
+  type: RoomType
+  capacity: number
+  amenities: Amenity[]
+  archivedAt: string
+}
+
+export interface ArchivedRoomPage {
+  items: ArchivedRoom[]
+  nextCursor: string | null
+}

@@ -1,10 +1,21 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { roomStatusDisplay, roomTypeLabels } from '@/config/reference'
 import { paths } from '@/config/routes'
 import { AsyncContent } from '@/headless'
-import { EditRoomForm, guestsText, RoomPhotosCard, RoomPriceCard, useBranches, useCatalogueReference, useRoomDetails } from '@/modules/rooms'
-import { Badge, PageHeader } from '@/ui'
+import {
+  ArchiveRoomCard,
+  EditRoomForm,
+  guestsText,
+  RoomPhotosCard,
+  RoomPriceCard,
+  useBranches,
+  useCatalogueReference,
+  useRoomDetails,
+  type ArchivedRoom,
+} from '@/modules/rooms'
+import { Badge, buttonStyles, PageHeader, PageMessage } from '@/ui'
 
 /** One room: photos, details, and what guests pay (PP-ROOM-S03, S05, S06). */
 export default function RoomDetailsPage() {
@@ -14,6 +25,29 @@ export default function RoomDetailsPage() {
   const branches = useBranches()
   const room = details.data
   const branch = room && branches.data?.find((entry) => entry.id === room.branchId)
+  const [archived, setArchived] = useState<ArchivedRoom | null>(null)
+
+  if (archived)
+    return (
+      <PageMessage
+        titleAs="h1"
+        eyebrow="Archived"
+        tone="success"
+        title={`${archived.name} is archived`}
+        actions={
+          <>
+            <Link to={paths.rooms} className={buttonStyles({ size: 'lg' })}>
+              All rooms
+            </Link>
+            <Link to={paths.archivedRooms} className={buttonStyles({ variant: 'secondary', size: 'lg' })}>
+              Archived rooms
+            </Link>
+          </>
+        }
+      >
+        Guests can no longer find or book it. Bookings already made stay as they are.
+      </PageMessage>
+    )
 
   return (
     <div className="flex flex-col gap-6">
@@ -53,7 +87,10 @@ export default function RoomDetailsPage() {
                   )}
                 </AsyncContent>
               </div>
-              <RoomPriceCard room={room} />
+              <div className="flex flex-col gap-6">
+                <RoomPriceCard room={room} />
+                {room.status !== 'archiving' && <ArchiveRoomCard room={room} onArchived={setArchived} />}
+              </div>
             </div>
           </>
         )}

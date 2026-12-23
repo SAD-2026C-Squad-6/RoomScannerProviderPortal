@@ -1,6 +1,8 @@
 export { roomsKeys } from './keys'
 export { useAddBranch, type AddBranchValues } from './useAddBranch'
 export { useAddRoom, type AddRoomValues } from './useAddRoom'
+export { useArchivedRooms } from './useArchivedRooms'
+export { useArchiveRoom, type ArchiveState } from './useArchiveRoom'
 export { useBranches } from './useBranches'
 export { useCatalogueReference } from './useCatalogueReference'
 export { useEditRoom, type EditRoomValues } from './useEditRoom'

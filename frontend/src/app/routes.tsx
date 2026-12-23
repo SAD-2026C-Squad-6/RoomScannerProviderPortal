@@ -47,6 +47,7 @@ export const routes: RouteObject[] = [
               { index: true, ...page(() => import('@/pages/TodayPage'), 'Today') },
               { path: paths.bookings, ...page(() => import('@/pages/BookingsPage'), 'Bookings') },
               { path: paths.rooms, ...page(() => import('@/pages/RoomsPage'), 'Rooms') },
+              { path: paths.archivedRooms, ...page(() => import('@/pages/ArchivedRoomsPage'), 'Archived rooms') },
               { path: routePatterns.room, ...page(() => import('@/pages/RoomDetailsPage'), 'Room details') },
               { path: paths.discounts, ...page(() => import('@/pages/DiscountsPage'), 'Discounts') },
               { path: paths.search, ...page(() => import('@/pages/SearchPage'), 'Search') },
