@@ -91,3 +91,36 @@ export interface RoomPage {
   items: Room[]
   nextCursor: string | null
 }
+
+/** A discount package on a room, as Booking last reported it. */
+export interface RoomDiscount {
+  packageId: string
+  name: string
+  type: 'percent' | 'fixed'
+  /** Percent (10 = 10 %) or minor units of currency. */
+  value: number
+  currency: string | null
+  effectiveUntil: string | null
+}
+
+/** Price, units and discount: Booking owns these; the Catalogue shows a read-only copy that may lag. */
+export interface Sellable {
+  pricePerNight: Money
+  units: number
+  discount: RoomDiscount | null
+  asOf: string
+}
+
+export interface RoomDetails extends Room {
+  /** Null while Booking hasn't answered, or when it can't be read (see sellableUnavailable). */
+  sellable: Sellable | null
+  sellableUnavailable: boolean
+}
+
+/** What a host can change on a room (the contract's PatchRoomRequest). */
+export interface RoomChanges {
+  name?: string
+  type?: RoomType
+  capacity?: number
+  amenities?: Amenity[]
+}

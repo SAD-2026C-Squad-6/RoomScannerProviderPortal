@@ -1,11 +1,12 @@
 /** Catalogue room calls. The only rooms code that knows room URLs and DTOs. */
 import { endpoints } from '@/config/endpoints'
-import type { CreateRoomRequest, ListingRoom, ListingRoomImages, ListingRoomPage } from '@/shared/contract'
+import type { CreateRoomRequest, ListingRoom, ListingRoomImages, ListingRoomPage, PatchRoomRequest, ReorderImagesRequest, RoomDetail } from '@/shared/contract'
 import { toFormRejection, type RejectionRules } from '@/shared/errors'
-import { http } from '@/shared/http'
+import { ApiErrorCode, http, isApiError } from '@/shared/http'
 
-import type { NewRoom, Room, RoomPage, RoomPhoto } from '../types'
-import { toRoom, toRoomPhotos } from './mappers'
+import { PhotoRejection, RoomConflict, type PhotoRejectionReason } from '../errors'
+import type { NewRoom, Room, RoomChanges, RoomDetails, RoomPage, RoomPhoto } from '../types'
+import { toRoom, toRoomDetails, toRoomPhotos } from './mappers'
 
 const ROOM_PAGE_SIZE = 20
 
@@ -17,6 +18,23 @@ const createRejections: RejectionRules = {
 export interface RoomPhotos {
   photos: RoomPhoto[]
   version: number
+}
+
+const updateRejections: RejectionRules = { fieldNames: { roomType: 'type' } }
+
+/** Version conflicts become RoomConflict; field problems a FormRejection; the rest pass through. */
+function toRoomChangeError(error: unknown, rules: RejectionRules = {}): unknown {
+  if (isApiError(error) && error.isVersionConflict) return new RoomConflict({ cause: error })
+  return toFormRejection(error, rules)
+}
+
+function photoReason(error: unknown): PhotoRejectionReason | null {
+  if (!isApiError(error) || error.kind !== 'http') return null
+  if (error.status === 415 || error.code === ApiErrorCode.UNSUPPORTED_FILE) return 'type'
+  if (error.status === 413 || error.code === ApiErrorCode.FILE_TOO_LARGE) return 'size'
+  if (error.code === ApiErrorCode.IMAGE_LIMIT_REACHED || error.code === ApiErrorCode.LIMIT_REACHED) return 'count'
+  if (error.status === 422) return 'not-on-sale'
+  return null
 }
 
 const toRoomPhotosResult = (dto: ListingRoomImages): RoomPhotos => ({ photos: toRoomPhotos(dto.images), version: dto.version })
@@ -73,10 +91,54 @@ export const roomService = {
     }
   },
 
-  /** One JPEG or PNG, up to 5 MB, 10 per room (PP-ROOM-S05). Only rooms on sale take photos. */
+  /** The room with Booking's read-only price, units and discount (PP-ROOM-S03). */
+  async getRoomDetails(roomId: string, signal?: AbortSignal): Promise<RoomDetails> {
+    return toRoomDetails(await http.get<RoomDetail>(endpoints.catalogue.room(roomId), { signal }))
+  },
+
+  /**
+   * Saves changed details with the version last read. Rejects with RoomConflict when someone
+   * saved in between, or a FormRejection for field problems.
+   */
+  async updateRoom(roomId: string, changes: RoomChanges, version: number): Promise<Room> {
+    const body: PatchRoomRequest = { version }
+    if (changes.name !== undefined) body.name = changes.name
+    if (changes.type !== undefined) body.roomType = changes.type
+    if (changes.capacity !== undefined) body.capacity = changes.capacity
+    if (changes.amenities !== undefined) body.amenities = changes.amenities
+    try {
+      return toRoom(await http.patch<ListingRoom>(endpoints.catalogue.room(roomId), body))
+    } catch (error) {
+      throw toRoomChangeError(error, updateRejections)
+    }
+  },
+
+  /**
+   * One JPEG or PNG, up to 5 MB, 10 per room (PP-ROOM-S05). Only rooms on sale take photos.
+   * Rejects with a PhotoRejection naming the file when the Catalogue refuses it.
+   */
   async addPhoto(roomId: string, file: File): Promise<RoomPhotos> {
     const form = new FormData()
     form.append('file', file)
-    return toRoomPhotosResult(await http.post<ListingRoomImages>(endpoints.catalogue.roomImages(roomId), form))
+    try {
+      return toRoomPhotosResult(await http.post<ListingRoomImages>(endpoints.catalogue.roomImages(roomId), form))
+    } catch (error) {
+      const reason = photoReason(error)
+      throw reason ? new PhotoRejection(file.name, reason, { cause: error }) : error
+    }
+  },
+
+  async removePhoto(roomId: string, photoId: string): Promise<RoomPhotos> {
+    return toRoomPhotosResult(await http.delete<ListingRoomImages>(endpoints.catalogue.roomImage(roomId, photoId)))
+  },
+
+  /** Every photo once, in the new order (first is the cover), with the room's version. */
+  async reorderPhotos(roomId: string, photoIds: string[], version: number): Promise<RoomPhotos> {
+    const body: ReorderImagesRequest = { imageIds: photoIds, version }
+    try {
+      return toRoomPhotosResult(await http.put<ListingRoomImages>(endpoints.catalogue.roomImageOrder(roomId), body))
+    } catch (error) {
+      throw toRoomChangeError(error)
+    }
   },
 }

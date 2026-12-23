@@ -26,5 +26,11 @@ export const paths = {
   completeProfile: '/auth/complete-profile',
 } as const
 
+/** Router patterns for pages with ids (the path builders above encode real ids). */
+export const routePatterns = {
+  booking: '/bookings/:bookingRef',
+  room: '/rooms/:roomId',
+} as const
+
 /** Where to go after sign-in when the user didn't ask for a page. */
 export const homePath = paths.today

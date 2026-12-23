@@ -1,6 +1,6 @@
 import type { RouteObject } from 'react-router-dom'
 
-import { paths } from '@/config/routes'
+import { paths, routePatterns } from '@/config/routes'
 
 import { RouteErrorPage } from './errors/RouteErrorPage'
 import { NotFoundPage } from './errors/NotFoundPage'
@@ -47,6 +47,7 @@ export const routes: RouteObject[] = [
               { index: true, ...page(() => import('@/pages/TodayPage'), 'Today') },
               { path: paths.bookings, ...page(() => import('@/pages/BookingsPage'), 'Bookings') },
               { path: paths.rooms, ...page(() => import('@/pages/RoomsPage'), 'Rooms') },
+              { path: routePatterns.room, ...page(() => import('@/pages/RoomDetailsPage'), 'Room details') },
               { path: paths.discounts, ...page(() => import('@/pages/DiscountsPage'), 'Discounts') },
               { path: paths.search, ...page(() => import('@/pages/SearchPage'), 'Search') },
               { path: paths.ratings, ...page(() => import('@/pages/RatingsPage'), 'Ratings') },
