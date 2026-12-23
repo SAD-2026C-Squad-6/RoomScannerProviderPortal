@@ -54,6 +54,7 @@ export const routes: RouteObject[] = [
               { path: paths.search, ...page(() => import('@/pages/SearchPage'), 'Search') },
               { path: paths.ratings, ...page(() => import('@/pages/RatingsPage'), 'Ratings') },
               { path: paths.profile, ...page(() => import('@/pages/ProfilePage'), 'Your business') },
+              { path: paths.pmsReturn, ...page(() => import('@/pages/PmsReturnPage'), 'PMS plan') },
               { path: '*', element: <NotFoundPage />, handle: { title: 'Page not found' } satisfies RouteHandle },
             ],
           },

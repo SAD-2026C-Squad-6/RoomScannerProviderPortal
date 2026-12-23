@@ -1,6 +1,6 @@
 import { useId } from 'react'
 
-import { Avatar, Button, cardStyles, Spinner, StatusLine } from '@/ui'
+import { Avatar, Button, buttonStyles, cardStyles, Spinner, StatusLine } from '@/ui'
 import { cx } from '@/utils/cx'
 
 import { useLogoUpload } from '../../hooks'
@@ -49,7 +49,7 @@ export function LogoCard({ profile, onUploaded }: LogoCardProps) {
                 </Button>
               </>
             ) : (
-              <label htmlFor={inputId} className="inline-flex h-10 cursor-pointer items-center rounded-full border-[1.5px] border-ink bg-surface px-4 text-sm font-semibold hover:bg-hover">
+              <label htmlFor={inputId} className={cx(buttonStyles({ variant: 'secondary', size: 'md' }), 'cursor-pointer')}>
                 {profile.logoUrl ? 'Choose a new logo' : 'Choose a logo'}
               </label>
             )}

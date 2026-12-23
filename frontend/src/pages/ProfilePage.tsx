@@ -2,12 +2,13 @@ import { useState } from 'react'
 
 import { AsyncContent } from '@/headless'
 import { useAuthSession, useLogout } from '@/modules/auth'
-import { LogoCard, ProfileForm, useProfile, type Profile } from '@/modules/profile'
+import { LogoCard, PmsPlanCard, ProfileForm, useProfile, type Profile } from '@/modules/profile'
 import { Button, cardStyles, Notice, PageHeader, Skeleton, StatusLine } from '@/ui'
 import { cx } from '@/utils/cx'
 
 /**
- * Your business (design "Your business"): details, logo and signing out (PP-PROFILE-S01, M01).
+ * Your business (design "Your business"): details, logo, the PMS plan and signing out
+ * (PP-PROFILE-S01, M01; PP-PMS-S01).
  * After a save the form shows what Account stored (U01).
  */
 export default function ProfilePage() {
@@ -72,6 +73,7 @@ export default function ProfilePage() {
             </div>
             <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-6">
               <LogoCard profile={profile.data} onUploaded={showStored} />
+              <PmsPlanCard />
               <section aria-labelledby="signed-in" className={cx(cardStyles.base, cardStyles.variants.raised, cardStyles.padding.md, 'flex flex-col gap-3')}>
                 <h2 id="signed-in" className="m-0 font-display text-lg font-bold tracking-title">
                   Signed in as {user?.email ?? profile.data.email}

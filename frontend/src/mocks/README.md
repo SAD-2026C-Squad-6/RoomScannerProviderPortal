@@ -38,6 +38,11 @@ localStorage.removeItem('rs-mock-fail')                     // back to normal
 - Saving checks `version` (409 `VERSION_CONFLICT`); a blank name, phone, address or country gives 400 with field details.
 - A logo must be JPEG or PNG (415) and at most 5 MB (413). The stored URL is a browser object URL, so it lasts until reload.
 
+## PMS plan behaviour
+
+- The plan starts `NONE`. Checkout skips the payment page and returns to `/profile/pms/return?status=success`; the plan turns `ACTIVE` for a year after the settle time, as the signed webhook would.
+- Open `/profile/pms/return?status=cancelled` to see a cancelled checkout. Checkout on an active plan answers 409.
+
 ## Catalogue behaviour
 
 - New rooms start as `DRAFT` and turn `ACTIVE` after the settle time. A price of 0 stays a draft with a `statusReason`.

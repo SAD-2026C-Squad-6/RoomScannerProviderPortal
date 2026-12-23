@@ -20,14 +20,18 @@ export function minorDigits(currency: string): number {
   return formatter(currency).resolvedOptions().maximumFractionDigits ?? 2
 }
 
-/** "$155.56", "$40" (no ".00" on whole amounts), "₫450,000". */
-export function formatMoney({ amount, currency }: MoneyValue): string {
+/**
+ * "$155.56", "$40" (no ".00" on whole amounts), "₫450,000". With `display: 'code'`, "USD 200",
+ * for prices where the currency must be explicit.
+ */
+export function formatMoney({ amount, currency }: MoneyValue, { display = 'symbol' }: { display?: 'symbol' | 'code' } = {}): string {
   const digits = minorDigits(currency)
   const major = amount / 10 ** digits
   const whole = Number.isInteger(major)
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency,
+    currencyDisplay: display,
     minimumFractionDigits: whole ? 0 : digits,
     maximumFractionDigits: digits,
   }).format(major)

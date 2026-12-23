@@ -1,10 +1,10 @@
 import { http, HttpResponse } from 'msw'
 
 import { endpoints } from '@/config/endpoints'
-import type { PatchProfileRequest, PmsCheckoutResponse, ProviderCategory } from '@/shared/contract'
+import type { PatchProfileRequest, PmsCheckoutRequest, PmsCheckoutResponse, ProviderCategory } from '@/shared/contract'
 
 import { db } from '../db'
-import { apiError, latency, readJson, requireAuth, serviceDown } from '../respond'
+import { apiError, latency, mockTiming, readJson, requireAuth, serviceDown } from '../respond'
 
 const categories: ProviderCategory[] = ['Resort', 'Hotel', 'Motel/Hostel', 'Homestay']
 
@@ -58,13 +58,18 @@ export const accountHandlers = [
     const blocked = requireAuth(request) ?? serviceDown('account')
     if (blocked) return blocked
     if (db.pms.status === 'ACTIVE') return apiError(409, 'CONFLICT', 'The subscription is already active.')
+    const returnUrl = (await readJson<PmsCheckoutRequest>(request))?.returnUrl
+    if (!returnUrl) return apiError(400, 'INVALID_REQUEST', 'Send where to come back to.', [{ field: 'returnUrl', issue: 'Required.' }])
     setTimeout(() => {
       const start = new Date()
       const end = new Date(start)
       end.setFullYear(end.getFullYear() + 1)
       db.pms = { ...db.pms, status: 'ACTIVE', periodStart: start.toISOString(), periodEnd: end.toISOString() }
-    }, 3000)
-    const body: PmsCheckoutResponse = { checkoutUrl: '/profile/pms/return?status=success' }
+    }, mockTiming.settleMs)
+    const back = new URL(returnUrl, 'http://localhost')
+    back.searchParams.set('status', 'success')
+    // An app path, so the mock stays in the single-page app: Stripe would send a full URL.
+    const body: PmsCheckoutResponse = { checkoutUrl: `${back.pathname}${back.search}` }
     return HttpResponse.json(body)
   }),
 ]
