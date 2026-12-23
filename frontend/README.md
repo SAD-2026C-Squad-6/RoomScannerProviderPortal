@@ -10,6 +10,7 @@ Architecture, requirements and design decisions: [`context.md`](context.md).
 cp .env.example .env.local   # optional, defaults work with a local gateway on :8080
 npm install
 npm run dev            # http://localhost:5173, /api proxied to the gateway
+npm run dev:mock       # same, against the mock backend in src/mocks (no gateway needed)
 npm run typecheck
 npm run lint           # oxlint
 npm test               # Vitest (happy-dom + Testing Library)
@@ -120,6 +121,22 @@ Module hooks read and write server data through three small hooks; pages never s
 | `useApiMutation(action, { invalidates })` | One write action with `pending` and `error`. A second call while pending is ignored. `invalidates` refreshes other queries by key prefix (e.g. the Bookings badge) |
 
 `toUserError(error, { subject })` turns any failure into `{ kind, title, message, fields, retryable, reference }` in plain words. Sign-in being unavailable is kept apart from wrong details (PP-LOGIN-U06), and a stale version keeps the server's `current` data. `toSubmitFailure` is `useForm`'s `mapError`. The page-level views are `ErrorPage`, `AsyncContent` and `ConflictNotice` in `src/headless/Feedback`, and `PageMessage` in `src/ui`. Success is an inline `StatusLine` next to the button that caused it, as in the design; there are no toasts.
+
+## Mock backend and adapting to the real one
+
+`npm run dev:mock` runs the whole app against the mock backend in `src/mocks` (see its README for test accounts and simulated outages). Real builds leave the mock out.
+
+The frontend follows the published contract (`contract/`). Where no contract exists yet, it follows the proposal in `src/shared/contract`. When a backend service ships with different paths or field names, only the layer that talks to it changes:
+
+| Layer | Holds | Changes when the backend differs |
+|---|---|---|
+| `config/endpoints.ts` | Every path | Path names |
+| `shared/contract/*` | Request and response DTOs, as sent on the wire | Field names and shapes |
+| `modules/<name>/services/` | Calls plus a mapper from DTOs to the module's own model | Mapping and request building |
+| `src/mocks/handlers` | The mock server | Kept in step with the DTOs |
+| `shared/http/ApiError.ts` | Error envelope parsing (contract envelope and Problem Details) | A new error envelope |
+
+Hooks, headless components, UI and pages only see the module's own model (for example `Room`, not `ListingRoom`). Business behaviour, and the requirement it covers, therefore stays the same when the backend changes.
 
 ## Global state (`src/state`)
 
