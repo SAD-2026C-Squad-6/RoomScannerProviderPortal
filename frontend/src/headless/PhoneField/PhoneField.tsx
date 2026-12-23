@@ -41,7 +41,7 @@ export function PhoneField({
       <div className={phoneStyles.row}>
         <Field className={phoneStyles.code}>
           <Label className="sr-only">Country code</Label>
-          <Combobox value={country} onChange={onCountryChange} onClose={() => setQuery('')} immediate>
+          <Combobox value={country} onChange={onCountryChange} onClose={() => setQuery('')}>
             <ComboboxInput
               className={cx(controlStyles(size), phoneStyles.codeInput)}
               displayValue={(code: string | null) => dialOf(code)}
