@@ -7,7 +7,7 @@ import { http, HttpResponse, mockServer, signInForNextRender, setupMockApi } fro
 
 import { routes } from './routes'
 import { RouteErrorPage } from './errors/RouteErrorPage'
-import { safeReturnTo } from './returnTo'
+import { safeReturnTo } from '@/modules/auth'
 
 setupMockApi()
 
@@ -27,7 +27,7 @@ describe('app shell', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/login')
     expect(router.state.location.state).toEqual({ returnTo: '/rooms?branch=b-dalat' })
-    expect(screen.getByRole('link', { name: 'Create a host account' })).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Create a host account' })[0]).toHaveAttribute('href', '/register')
   })
 
   it('restores the session and shows the page with the active nav item', async () => {

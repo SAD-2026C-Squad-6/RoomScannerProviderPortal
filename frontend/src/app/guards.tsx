@@ -2,9 +2,7 @@ import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 
 import { paths } from '@/config/routes'
-import { useAuthSession } from '@/modules/auth'
-
-import { safeReturnTo, type ReturnToState } from './returnTo'
+import { safeReturnTo, useAuthSession, type ReturnToState } from '@/modules/auth'
 
 /** Signed-in pages: anyone else goes to sign-in and comes back here afterwards. */
 export function RequireAuth({ children }: { children: ReactNode }) {
