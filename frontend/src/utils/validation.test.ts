@@ -1,7 +1,9 @@
 import {
+  identifierKind,
   isValidEmail,
   passwordChecks,
   phoneDigits,
+  splitInternationalPhone,
   toE164,
   validateEmail,
   validatePassword,
@@ -84,4 +86,20 @@ describe('phones (PP-REG-M03)', () => {
 it('checks required text', () => {
   expect(validateRequired('  ', 'Enter your business name.')).toBe('Enter your business name.')
   expect(validateRequired('Sunrise', 'x')).toBeNull()
+})
+
+describe('sign-in identifiers', () => {
+  it('splits international phones by the longest dial code', () => {
+    const known = new Set(['+84', '+855', '+1', '+8'])
+    expect(splitInternationalPhone('+855 12 345 678', known)).toEqual({ dialCode: '+855', number: '12345678' })
+    expect(splitInternationalPhone('+84 (912) 345-678', known)).toEqual({ dialCode: '+84', number: '912345678' })
+    expect(splitInternationalPhone('0912 345 678', known)).toBeNull()
+    expect(splitInternationalPhone('+999 1', new Set(['+84']))).toBeNull()
+  })
+
+  it('tells emails from phones', () => {
+    expect(identifierKind('owner@sunrise.vn')).toBe('EMAIL')
+    expect(identifierKind('+84 912 345 678')).toBe('PHONE')
+    expect(identifierKind('0912345678')).toBe('PHONE')
+  })
 })

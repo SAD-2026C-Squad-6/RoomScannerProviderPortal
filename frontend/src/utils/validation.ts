@@ -70,3 +70,22 @@ export function toE164(dialCode: string, number: string): string {
 export function validateRequired(value: string, message: string): string | null {
   return value.trim() ? null : message
 }
+
+/**
+ * Splits "+84 912 345 678" into its dial code and digits, using the longest known dial code
+ * (so +855 is Cambodia, not +85…). Null when it doesn't start with a known code.
+ */
+export function splitInternationalPhone(value: string, knownDialCodes: ReadonlySet<string>): { dialCode: string; number: string } | null {
+  const compact = phoneDigits(value.trim())
+  if (!/^\+\d+$/.test(compact)) return null
+  for (let length = 4; length >= 2; length -= 1) {
+    const dialCode = compact.slice(0, length)
+    if (knownDialCodes.has(dialCode)) return { dialCode, number: compact.slice(length) }
+  }
+  return null
+}
+
+/** Sign-in accepts an email or a phone with its country code; this says which one was typed. */
+export function identifierKind(value: string): 'EMAIL' | 'PHONE' {
+  return /^[+\d(][\d\s().-]*$/.test(value.trim()) ? 'PHONE' : 'EMAIL'
+}
