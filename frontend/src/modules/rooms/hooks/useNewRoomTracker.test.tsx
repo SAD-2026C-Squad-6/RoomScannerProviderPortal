@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 
-import { mockTiming } from '@/mocks'
+import { db, mockTiming } from '@/mocks'
 import { authorizeMockApi, http, HttpResponse, mockServer, setupMockApi } from '@/test/mockApi'
 
 import { roomService } from '../services'
@@ -49,5 +49,37 @@ describe('useNewRoomTracker', () => {
     const { result } = renderHook(() => useNewRoomTracker({ intervalMs: 20 }))
     act(() => void result.current.track(room, [new File(['a'], 'lobby.jpg', { type: 'image/jpeg' })]))
     await waitFor(() => expect(result.current.progress).toMatchObject({ stage: 'on-sale', photosAdded: 0, photosFailed: ['lobby.jpg'] }))
+  })
+
+  it('says the room is still being set up when it can’t be read', async () => {
+    mockServer.use(http.get('/api/v1/catalogue/rooms/:roomId', () => HttpResponse.json({ code: 'INTERNAL', message: 'Boom' }, { status: 500 })))
+    const room = await newRoom()
+    const { result } = renderHook(() => useNewRoomTracker({ intervalMs: 20 }))
+    act(() => void result.current.track(room, []))
+    await waitFor(() => expect(result.current.progress).toMatchObject({ stage: 'still-setting-up', room: { id: room.id } }))
+  })
+
+  it('says the room is still being set up when it settles in neither state', async () => {
+    const room = await newRoom()
+    mockServer.use(
+      http.get('/api/v1/catalogue/rooms/:roomId', () => {
+        const stored = db.rooms.find((entry) => entry.roomId === room.id)!
+        return HttpResponse.json({ ...stored, status: 'ARCHIVE_PENDING' })
+      }),
+    )
+    const { result } = renderHook(() => useNewRoomTracker({ intervalMs: 20 }))
+    act(() => void result.current.track(room, []))
+    await waitFor(() => expect(result.current.progress).toMatchObject({ stage: 'still-setting-up', room: { status: 'archiving' } }))
+  })
+
+  it('stops following the room when cleared', async () => {
+    const room = await newRoom()
+    const { result } = renderHook(() => useNewRoomTracker({ intervalMs: 20 }))
+    act(() => void result.current.track(room, [new File(['a'], 'one.jpg', { type: 'image/jpeg' })]))
+    expect(result.current.progress?.stage).toBe('setting-up')
+    act(() => result.current.clear())
+    expect(result.current.progress).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(result.current.progress).toBeNull()
   })
 })

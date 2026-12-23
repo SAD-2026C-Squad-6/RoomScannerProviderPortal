@@ -35,8 +35,16 @@ export default defineConfig(({ mode }) => {
       css: false,
       coverage: {
         provider: 'v8',
-        include: ['src/**/hooks/**', 'src/**/services/**', 'src/shared/**', 'src/state/**', 'src/headless/**'],
-        exclude: ['**/*.test.*', '**/index.ts', '**/types.ts', '**/*.styles.ts'],
+        reporter: ['text', 'html'],
+        reportsDirectory: 'coverage',
+        include: ['src/modules/*/hooks/**', 'src/modules/*/services/**'],
+        exclude: ['**/*.test.*', '**/index.ts'],
+        // US-1824: hooks and services of auth, rooms and bookings stay at 70% or more.
+        thresholds: {
+          'src/modules/auth/{hooks,services}/**': { lines: 70, functions: 70, statements: 70, branches: 70 },
+          'src/modules/rooms/{hooks,services}/**': { lines: 70, functions: 70, statements: 70, branches: 70 },
+          'src/modules/bookings/{hooks,services}/**': { lines: 70, functions: 70, statements: 70, branches: 70 },
+        },
       },
     },
   }
