@@ -39,3 +39,19 @@ export class ActivationFailure extends Error {
     this.reason = reason
   }
 }
+
+/** Why coming back from Google didn't sign the host in (PP-REG-U01, LOGIN-U01). */
+export type GoogleFailureReason =
+  | 'expired' // the code or sign-up ticket ran out: start again
+  | 'cancelled' // the host backed out on Google's page
+  | 'invalid' // the return address is missing its code
+
+export class GoogleFailure extends Error {
+  readonly reason: GoogleFailureReason
+
+  constructor(reason: GoogleFailureReason, options: { cause?: unknown } = {}) {
+    super(`Google sign-in failed: ${reason}`, { cause: options.cause })
+    this.name = 'GoogleFailure'
+    this.reason = reason
+  }
+}

@@ -25,13 +25,18 @@ export const routes: RouteObject[] = [
           { path: paths.login, ...page(() => import('@/pages/LoginPage'), 'Sign in') },
           { path: paths.register, ...page(() => import('@/pages/RegisterPage'), 'Create a host account') },
           { path: paths.registerCheckEmail, ...page(() => import('@/pages/RegisterCheckEmailPage'), 'Check your email') },
+          { path: paths.completeProfile, ...page(() => import('@/pages/CompleteProfilePage'), 'Finish setting up') },
         ],
       },
       {
-        // Activation works whether or not someone is signed in on this device.
+        // Activation and the Google return work whether or not someone is signed in on this device.
         element: <AuthLayout guestOnly={false} />,
         errorElement: <RouteErrorPage />,
-        children: [{ path: paths.activate, ...page(() => import('@/pages/ActivatePage'), 'Confirm your email') }],
+        children: [
+          { path: paths.activate, ...page(() => import('@/pages/ActivatePage'), 'Confirm your email') },
+          // Signs in, then moves on by itself (GuestOnly would race it).
+          { path: paths.ssoCallback, ...page(() => import('@/pages/SsoCallbackPage'), 'Signing in with Google') },
+        ],
       },
       {
         element: <AppLayout />,
