@@ -52,6 +52,15 @@ describe('RoomDetailsPage', () => {
     expect(within(screen.getByRole('list', { name: 'Photos of Deluxe Double' })).getAllByRole('img')).toHaveLength(4)
   })
 
+  it('lists the room’s bookings, latest stay first, each linking to the booking', async () => {
+    renderPage('r-family')
+    const history = await screen.findByRole('list', { name: 'Bookings for this room' })
+    const entries = within(history).getAllByRole('listitem')
+    expect(entries.map((entry) => within(entry).getByRole('link').textContent)).toEqual(['Marco Rossi', 'Quang Vu', 'Hoa Pham'])
+    expect(within(history).getByRole('link', { name: 'Marco Rossi' })).toHaveAttribute('href', '/bookings/BK-10479')
+    expect(entries[2]).toHaveTextContent('Completed')
+  })
+
   it('shows the discounted price beside the full one', async () => {
     mockRoom('r-deluxe').sellable!.discount = { packageId: 'p-winter', name: 'Winter Saver', type: 'PERCENT', value: 10, currency: null, effectiveUntil: null }
     renderPage()

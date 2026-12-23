@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { roomStatusDisplay, roomTypeLabels } from '@/config/reference'
 import { paths } from '@/config/routes'
 import { AsyncContent } from '@/headless'
+import { RoomBookingHistory } from '@/modules/bookings'
 import {
   ArchiveRoomCard,
   EditRoomForm,
@@ -86,6 +87,7 @@ export default function RoomDetailsPage() {
                     <EditRoomForm room={room} reference={reference.data} onSaved={details.applySaved} onReload={details.reload} reloading={details.reloading} />
                   )}
                 </AsyncContent>
+                <RoomBookingHistory roomId={room.id} />
               </div>
               <div className="flex flex-col gap-6">
                 <RoomPriceCard room={room} />

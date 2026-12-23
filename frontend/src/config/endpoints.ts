@@ -72,6 +72,31 @@ export const endpoints = {
     completeProfile: '/api/v1/auth/sso/complete',
   },
 
+  /**
+   * Booking and Payment Service. NOT in a contract yet: these follow the proposal in
+   * frontend/context.md §10.2 and the Catalogue conventions (cursor pages, error envelope).
+   * When Booking publishes its contract, change these paths, shared/contract/booking.ts, the
+   * bookings service mappers and the mock handlers; hooks and screens stay as they are.
+   */
+  booking: {
+    /** GET ?status&archived&branchId&q&from&to&cursor&limit → BookingPage (API sorts: newest waiting first). */
+    bookings: '/api/v1/bookings',
+    /** GET ?branchId → BookingCounts (tab counts and the nav badge). */
+    counts: '/api/v1/bookings/counts',
+    /** GET → BookingDetail. */
+    booking: (bookingRef: string) => `/api/v1/bookings/${id(bookingRef)}`,
+    /** POST → 200 BookingDetail (CONFIRMED) or 202 while the held payment is released. */
+    approve: (bookingRef: string) => `/api/v1/bookings/${id(bookingRef)}/approve`,
+    /** POST { reason? } → BookingDetail (CANCELLED); declines a waiting request too. */
+    cancel: (bookingRef: string) => `/api/v1/bookings/${id(bookingRef)}/cancel`,
+    /** POST → BookingDetail with archivedAt. Changes neither status nor nights. Repeatable. */
+    archive: (bookingRef: string) => `/api/v1/bookings/${id(bookingRef)}/archive`,
+    /** POST → BookingDetail without archivedAt. Repeatable. */
+    unarchive: (bookingRef: string) => `/api/v1/bookings/${id(bookingRef)}/unarchive`,
+    /** GET ?cursor&limit → BookingPage: one room's bookings, latest stay first. */
+    roomBookings: (roomId: string) => `/api/v1/rooms/${id(roomId)}/bookings`,
+  },
+
   /** Account Service profile and PMS subscription. Proposed (context.md §10.2), not in a contract yet. */
   account: {
     /** GET → ProfileDto · PATCH PatchProfileRequest (with version) → ProfileDto. */
@@ -110,6 +135,8 @@ export const requestPolicies = {
   ratings: { timeoutMs: 20_000, retries: 0 },
   /** Archive is documented as repeatable ("returns the current state"), so it may be resent. */
   archiveRoom: { idempotent: true },
+  /** Archive and unarchive only set a flag, so resending them is safe. Approve and cancel are not resent. */
+  bookingFlag: { idempotent: true },
   /** Uploads up to 5 MB need longer than the default 15 s on slow links. */
   imageUpload: { timeoutMs: 60_000 },
 } as const
