@@ -84,3 +84,8 @@ describe('SearchableSelect', () => {
     expect(onChange).toHaveBeenCalledWith('KH')
   })
 })
+
+it('keeps its label when given a fixed id (for error focus)', () => {
+  render(<SearchableSelect label="Country" id="fixed" options={[]} value={null} onChange={() => {}} />)
+  expect(screen.getByRole('combobox', { name: 'Country' })).toHaveAttribute('id', 'fixed')
+})
