@@ -1,0 +1,18 @@
+/** The auth module's own model. Hooks and UI see these, never the wire DTOs. */
+export interface AuthUser {
+  id: string
+  email: string
+  companyName: string
+  role: 'PROVIDER' | 'RECEPTIONIST'
+  authMethod: 'LOCAL' | 'GOOGLE'
+  countryOfResidence: string
+  pmsEntitled: boolean
+}
+
+/** A signed-in session as the auth service hands it to hooks. */
+export interface AuthSession {
+  accessToken: string
+  /** Seconds. */
+  expiresIn: number
+  user: AuthUser
+}
