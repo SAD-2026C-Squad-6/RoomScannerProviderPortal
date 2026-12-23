@@ -15,9 +15,13 @@ export type RoomType = 'BUNK' | 'SINGLE_TWIN' | 'DOUBLE'
 /** The fixed amenity list (PP-ROOM-S06): no free-form tags. */
 export type Amenity = 'FREE_WIFI' | 'KITCHEN' | 'WASHING_MACHINE' | 'PETS_ALLOWED'
 
+/** Provider categories from the SRS (PP §2.3). */
+export type ProviderCategory = 'Resort' | 'Hotel' | 'Motel/Hostel' | 'Homestay'
+
 /** Fixed lists the catalogue forms choose from. */
 export interface CatalogueReference {
   cities: City[]
+  providerCategories: ProviderCategory[]
   roomTypes: RoomType[]
   amenities: { code: Amenity; label: string }[]
 }

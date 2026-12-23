@@ -52,6 +52,7 @@ export type {
   Money,
   NewBranch,
   NewRoom,
+  ProviderCategory,
   Room,
   RoomChanges,
   RoomDetails,
