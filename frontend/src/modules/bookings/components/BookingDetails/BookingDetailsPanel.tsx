@@ -112,17 +112,17 @@ export function BookingDetailsPanel({ booking, workflow, startDeclining = false,
             {nightsText(booking.nights)} × {formatMoney(booking.nightlyRate)}
             {booking.rooms > 1 && ` × ${booking.rooms} rooms`}
           </span>
-          <span className="tabular-nums">{formatMoney(booking.subtotal)}</span>
+          <span className="whitespace-nowrap tabular-nums">{formatMoney(booking.subtotal)}</span>
         </div>
         {booking.discount && (
           <div className="flex justify-between gap-4 text-sage-800">
             <span>{booking.discount.name}, Premium member</span>
-            <span className="tabular-nums">−{formatMoney(booking.discount.amount)}</span>
+            <span className="whitespace-nowrap tabular-nums">−{formatMoney(booking.discount.amount)}</span>
           </div>
         )}
         <div className="flex justify-between gap-4 border-t border-dashed border-line pt-2">
           <strong>Total</strong>
-          <strong className="font-display tabular-nums">{formatMoney(booking.total)}</strong>
+          <strong className="font-display whitespace-nowrap tabular-nums">{formatMoney(booking.total)}</strong>
         </div>
         <p className={cx('m-0 text-meta', booking.payment.state === 'refund-failed' ? 'text-danger' : 'text-ink-3')}>
           {paymentText[booking.payment.state]}
