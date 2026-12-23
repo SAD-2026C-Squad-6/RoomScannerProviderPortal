@@ -30,8 +30,12 @@ function toListing({ sellable: _sellable, packageId: _packageId, ...room }: Mock
   return room
 }
 
+/** Booking's discount snapshot follows the package on the room (mock: always up to date). */
 function toDetail(room: MockRoom): RoomDetail {
-  return { ...toListing(room), sellable: room.sellable }
+  if (!room.sellable) return { ...toListing(room), sellable: null }
+  const pkg = room.packageId ? db.discounts.find((entry) => entry.packageId === room.packageId && entry.status === 'ACTIVE') : undefined
+  const discount = pkg ? { packageId: pkg.packageId, name: pkg.name, type: pkg.type, value: pkg.value, currency: pkg.currency, effectiveUntil: null } : null
+  return { ...toListing(room), sellable: { ...room.sellable, discount } }
 }
 
 const findRoom = (roomId: string) => db.rooms.find((room) => room.roomId === roomId)

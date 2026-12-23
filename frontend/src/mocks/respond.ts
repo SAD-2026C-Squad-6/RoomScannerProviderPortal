@@ -31,7 +31,7 @@ const FAIL_KEY = 'rs-mock-fail'
 
 /**
  * Simulate an outage from the browser console: localStorage.setItem('rs-mock-fail', 'ratings,search')
- * Services: auth, account, catalogue, search, ratings, booking.
+ * Services: auth, account, catalogue, search, ratings, booking, discounts.
  */
 export function failing(service: string): boolean {
   try {

@@ -2,9 +2,10 @@
  * The mock backend's state: a fresh copy of the seed, changed by handlers and reset between
  * tests (resetMockDb) or by reloading the page.
  */
-import type { ArchivedRoom, BookingDetailDto, ListingBranch, PmsSubscriptionDto, ProfileDto } from '@/shared/contract'
+import type { ArchivedRoom, BookingDetailDto, DiscountPackageDto, ListingBranch, PmsSubscriptionDto, ProfileDto } from '@/shared/contract'
 
 import { seedBookings } from './data/bookings'
+import { discountPackages } from './data/discounts'
 import * as seed from './data/seed'
 
 export interface MockDb {
@@ -14,6 +15,7 @@ export interface MockDb {
   archivedRooms: ArchivedRoom[]
   pms: PmsSubscriptionDto
   bookings: BookingDetailDto[]
+  discounts: DiscountPackageDto[]
   /** Failed sign-ins per identifier, for the lockout rule (PP-LOGIN-M02). */
   failedLogins: Map<string, number[]>
   /** Accounts registered in this session, waiting for activation. */
@@ -28,6 +30,7 @@ function fresh(): MockDb {
     rooms: structuredClone(seed.rooms),
     archivedRooms: structuredClone(seed.archivedRooms),
     bookings: seedBookings(),
+    discounts: structuredClone(discountPackages),
     pms: { status: 'NONE', periodStart: null, periodEnd: null, price: { amount: 20000, currency: 'USD' } },
     failedLogins: new Map(),
     pendingActivation: new Set(),

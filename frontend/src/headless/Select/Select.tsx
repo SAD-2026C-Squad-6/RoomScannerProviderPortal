@@ -17,6 +17,7 @@ export function Select<V>({
   options,
   label,
   variant = 'field',
+  hideLabel = false,
   placeholder = 'Choose…',
   disabled,
   renderOption,
@@ -67,7 +68,7 @@ export function Select<V>({
 
   return (
     <Field disabled={disabled} className={cx(selectStyles.root, 'w-full', className)}>
-      <Label className={selectStyles.fieldLabel}>{label}</Label>
+      <Label className={hideLabel ? 'sr-only' : selectStyles.fieldLabel}>{label}</Label>
       <Listbox value={value} onChange={onChange} by={by}>
         <ListboxButton className={selectStyles.fieldButton}>
           {({ open }) => (

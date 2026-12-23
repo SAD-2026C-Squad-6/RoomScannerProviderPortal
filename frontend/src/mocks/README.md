@@ -2,7 +2,7 @@
 
 `npm run dev:mock` runs the app against this mock instead of the gateway, using [MSW](https://mswjs.io). A service worker answers every `/api` call in the browser, so the whole app works before the backend is ready. Tests use the same handlers through `mockServer` (`src/mocks/node.ts`).
 
-- **Shapes:** the Catalogue and Search handlers follow `contract/catalogue-search.openapi.json`. Account (auth, profile, PMS) and Booking follow the proposals in `src/shared/contract/account.ts` and `booking.ts`. Discount handlers are added with that module.
+- **Shapes:** the Catalogue and Search handlers follow `contract/catalogue-search.openapi.json`. Account (auth, profile, PMS), Booking and Discounts follow the proposals in `src/shared/contract/account.ts`, `booking.ts` and `discount.ts`.
 - **Data:** `data/seed.ts` holds Sunrise Homestay, three branches and the rooms from the design. Changes last until the page reloads. Tests call `resetMockDb()`.
 - **Latency:** realistic in the browser, none in tests. Booking's accept and archive steps take `mockTiming.settleMs` (2.5 s).
 
@@ -29,7 +29,7 @@ The session survives a reload (it stands in for the refresh cookie) and ends whe
 In the browser console, then reload the data:
 
 ```js
-localStorage.setItem('rs-mock-fail', 'ratings')            // or: auth, account, catalogue, search, booking
+localStorage.setItem('rs-mock-fail', 'ratings')            // or: auth, account, catalogue, search, booking, discounts
 localStorage.removeItem('rs-mock-fail')                     // back to normal
 ```
 
@@ -45,3 +45,10 @@ localStorage.removeItem('rs-mock-fail')                     // back to normal
 - Lists filter by `status`, `archived`, `branchId`, `roomId`, `q` (guest or booking number) and the `from`/`to` stay window. Waiting is sorted newest request first.
 - Approve works only while waiting; cancel works while waiting or before a confirmed stay starts. Anything else answers 409 `BOOKING_STATE_CHANGED` with the booking as `current`.
 - After a cancel the refund is `REFUND_PENDING`, then `REFUNDED` after the settle time. Archive works on completed or cancelled bookings only, and repeating it is safe.
+
+## Discount behaviour
+
+- Seed packages: Winter Saver −10% (Deluxe Double, Garden Bungalow), Long Stay −15% (Family Suite), Weekend Escape −7% (no rooms) and Early Bird −8% (cancelled).
+- A room's discount in the Catalogue room details follows the package on it at once (the real read model may lag).
+- Names must be unique among active packages (409 `NAME_TAKEN`). Edits check `version` (409 `VERSION_CONFLICT`). Cancelling takes the package off its rooms and is safe to repeat.
+- Putting a cancelled package on a room answers 409 `PACKAGE_CANCELLED`.
