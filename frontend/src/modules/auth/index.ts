@@ -1,5 +1,6 @@
 /** Auth module public API. Other modules, pages and the app shell import only from here. */
 export {
+  ActivationStatus,
   AuthHero,
   AuthSplit,
   authCardColumn,
@@ -8,6 +9,7 @@ export {
   LoginForm,
   RegisterForm,
   SessionGate,
+  type ActivationStatusProps,
   type CheckEmailProps,
   type LoginFormProps,
   type RegisterFormProps,

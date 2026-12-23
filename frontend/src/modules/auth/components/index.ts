@@ -1,3 +1,4 @@
+export { ActivationStatus, type ActivationStatusProps } from './ActivationStatus'
 export { AuthHero, AuthSplit, authCardColumn } from './AuthHero'
 export { authCardStyles } from './authCard.styles'
 export { CheckEmail, type CheckEmailProps } from './CheckEmail'

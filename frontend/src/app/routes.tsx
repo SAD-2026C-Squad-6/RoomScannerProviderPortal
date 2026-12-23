@@ -28,6 +28,12 @@ export const routes: RouteObject[] = [
         ],
       },
       {
+        // Activation works whether or not someone is signed in on this device.
+        element: <AuthLayout guestOnly={false} />,
+        errorElement: <RouteErrorPage />,
+        children: [{ path: paths.activate, ...page(() => import('@/pages/ActivatePage'), 'Confirm your email') }],
+      },
+      {
         element: <AppLayout />,
         children: [
           {

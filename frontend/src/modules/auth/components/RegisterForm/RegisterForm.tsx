@@ -105,7 +105,7 @@ export function RegisterForm({ onRegistered, before }: RegisterFormProps) {
         Create account
       </Button>
       <p className={authCardStyles.footer}>
-        Your business name is shown to guests. Email, phone and address stay private. Already have an account? <Link to={paths.login}>Sign in</Link>.
+        Your business name is shown to guests. Email, phone and address stay private.
       </p>
     </form>
   )

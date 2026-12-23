@@ -1,10 +1,10 @@
 /** Account Service auth calls. The only auth code that knows URLs and DTOs. */
 import { endpoints } from '@/config/endpoints'
-import { AuthErrorCode, type LoginRequest, type ProfileDto, type RegisterRequest, type RegisterResponse, type SessionResponse } from '@/shared/contract'
+import { AuthErrorCode, type ActivateRequest, type LoginRequest, type ProfileDto, type RegisterRequest, type RegisterResponse, type SessionResponse } from '@/shared/contract'
 import { toFormRejection, type RejectionRules } from '@/shared/errors'
 import { ApiErrorCode, http, isApiError } from '@/shared/http'
 
-import { LoginFailure, type LoginFailureReason } from '../errors'
+import { ActivationFailure, LoginFailure, type ActivationFailureReason, type LoginFailureReason } from '../errors'
 import type { AuthSession, LoginCredentials, Registration } from '../types'
 import { isSessionUserDto, toAuthSession, toAuthUser, userFromProfile } from './mappers'
 
@@ -25,6 +25,23 @@ const registrationRejections: RejectionRules = {
     [AuthErrorCode.EMAIL_TAKEN]: { field: 'email', message: 'An account with this email already exists.', reason: 'email-taken' },
   },
 }
+
+const activationFailureByCode: Record<string, ActivationFailureReason> = {
+  [AuthErrorCode.TOKEN_EXPIRED]: 'expired',
+  [AuthErrorCode.TOKEN_USED]: 'used',
+}
+
+function toActivationFailure(error: unknown): unknown {
+  if (!isApiError(error) || error.kind !== 'http') return error
+  const reason = activationFailureByCode[error.code] ?? (error.status === 400 || error.status === 404 ? 'invalid' : undefined)
+  return reason ? new ActivationFailure(reason, { cause: error }) : error
+}
+
+/**
+ * One request per token: the link is single-use, so a second mount (StrictMode, a re-render) must
+ * not send it again and be told it was "already used".
+ */
+const activations = new Map<string, Promise<void>>()
 
 function toLoginFailure(error: unknown): LoginFailure {
   if (!isApiError(error)) return new LoginFailure('other', { cause: error })
@@ -87,6 +104,25 @@ export const authService = {
     } catch (error) {
       throw toFormRejection(error, registrationRejections)
     }
+  },
+
+  /** Confirms the email from the link (PP-REG-S03). Rejects with an ActivationFailure for a bad link. */
+  activate(token: string): Promise<void> {
+    let pending = activations.get(token)
+    if (!pending) {
+      const body: ActivateRequest = { token }
+      pending = http.post(endpoints.auth.activate, body).then(
+        () => undefined,
+        (error: unknown) => {
+          const failure = toActivationFailure(error)
+          // Offline or down: let Try again send it again.
+          if (!(failure instanceof ActivationFailure)) activations.delete(token)
+          throw failure
+        },
+      )
+      activations.set(token, pending)
+    }
+    return pending
   },
 
   async resendActivation(email: string): Promise<void> {
