@@ -8,7 +8,6 @@
 /** UI layers: pages, module components, the shell, headless and (future) ui/ and app/ folders. */
 const uiSources = import.meta.glob<string>(
   [
-    '/src/App.tsx',
     '/src/pages/**/*.{ts,tsx}',
     '/src/modules/*/components/**/*.{ts,tsx}',
     '/src/headless/**/*.{ts,tsx}',
@@ -45,7 +44,7 @@ function violations(sources: Record<string, string>, pattern: RegExp): string[] 
 
 describe('architecture: no store access from UI files', () => {
   it('finds UI files to check', () => {
-    expect(Object.keys(uiSources)).toContain('/src/App.tsx')
+    expect(Object.keys(uiSources)).toContain('/src/app/routes.tsx')
   })
 
   it('UI files never import the global state layer', () => {

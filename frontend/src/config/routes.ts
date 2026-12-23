@@ -1,0 +1,30 @@
+/**
+ * Every route path in one place, so links never hard-code URLs. Path builders encode ids.
+ * Pages and filters keep their state in the query string (bookmarkable, survives reloads).
+ */
+const id = (value: string) => encodeURIComponent(value)
+
+export const paths = {
+  today: '/',
+  bookings: '/bookings',
+  booking: (bookingRef: string) => `/bookings/${id(bookingRef)}`,
+  rooms: '/rooms',
+  newRoom: '/rooms/new',
+  archivedRooms: '/rooms/archived',
+  room: (roomId: string) => `/rooms/${id(roomId)}`,
+  editRoom: (roomId: string) => `/rooms/${id(roomId)}/edit`,
+  discounts: '/discounts',
+  search: '/search',
+  ratings: '/ratings',
+  profile: '/profile',
+  pmsReturn: '/profile/pms/return',
+  login: '/login',
+  register: '/register',
+  registerCheckEmail: '/register/check-email',
+  activate: '/activate',
+  ssoCallback: '/auth/sso/callback',
+  completeProfile: '/auth/complete-profile',
+} as const
+
+/** Where to go after sign-in when the user didn't ask for a page. */
+export const homePath = paths.today

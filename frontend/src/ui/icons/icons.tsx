@@ -80,6 +80,14 @@ export const UserIcon = make(
   </>,
   'UserIcon',
 )
+export const MoreIcon = make(
+  <>
+    <circle cx="5" cy="12" r="1.2" />
+    <circle cx="12" cy="12" r="1.2" />
+    <circle cx="19" cy="12" r="1.2" />
+  </>,
+  'MoreIcon',
+)
 export const ImageIcon = make(
   <>
     <rect x="3.5" y="5" width="17" height="14" rx="2.5" />

@@ -1,8 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { RouterProvider } from 'react-router-dom'
 
-import App from '@/App'
+import { router } from '@/app'
 import { API_MOCK } from '@/config/env'
 import { AppStateProvider } from '@/state'
 import './index.css'
@@ -14,9 +14,7 @@ async function start() {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <AppStateProvider>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </AppStateProvider>
     </StrictMode>,
   )

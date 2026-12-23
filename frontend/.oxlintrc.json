@@ -38,7 +38,7 @@
       "files": [
         "src/modules/*/components/**",
         "src/pages/**",
-        "src/App.tsx"
+        "src/app/**"
       ],
       "rules": {
         "no-restricted-imports": [
