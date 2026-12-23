@@ -60,3 +60,8 @@ export function formatStay(checkIn: string, checkOut: string): string {
   const endText = dayFormat.format(end)
   return startMonth === endText.split(' ')[1] ? `${startDay} to ${endText}` : `${dayFormat.format(start)} to ${endText}`
 }
+
+/** "Wednesday 23 December", for page eyebrows. */
+export function formatLongDay(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).format(date)
+}

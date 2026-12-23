@@ -33,6 +33,8 @@ export interface BookingListProps {
   empty?: ReactNode
   /** Shown once every page is loaded. */
   endText?: ReactNode
+  /** False: show only the items given, without "Show more" or loading on scroll. */
+  paged?: boolean
 }
 
 /**
@@ -40,7 +42,7 @@ export interface BookingListProps {
  * error, more pages) with a booking row template and the page's actions. The Bookings page shows
  * full workflow rows with actions; a room's page shows compact, read-only history.
  */
-export function BookingList({ list, label, variant = 'workflow', renderActions, renderItem, hrefFor, selectedRef, empty, endText }: BookingListProps) {
+export function BookingList({ list, label, variant = 'workflow', renderActions, renderItem, hrefFor, selectedRef, empty, endText, paged = true }: BookingListProps) {
   const workflow = variant === 'workflow'
   const rows = (
     <HeadlessList
@@ -60,15 +62,19 @@ export function BookingList({ list, label, variant = 'workflow', renderActions, 
       empty={empty}
       error={list.error?.title}
       onRetry={list.refetch}
-      pagination={{
-        hasMore: list.hasMore,
-        loadingMore: list.loadingMore,
-        onLoadMore: list.loadMore,
-        error: list.loadMoreError?.title,
-        auto: true,
-        label: 'Show more bookings',
-        endText,
-      }}
+      pagination={
+        paged
+          ? {
+              hasMore: list.hasMore,
+              loadingMore: list.loadingMore,
+              onLoadMore: list.loadMore,
+              error: list.loadMoreError?.title,
+              auto: true,
+              label: 'Show more bookings',
+              endText,
+            }
+          : undefined
+      }
     />
   )
   if (!workflow) return rows
