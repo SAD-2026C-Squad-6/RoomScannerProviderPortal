@@ -332,7 +332,7 @@ configs:
       owns "$$CUSTOMER" customer.
 
       # p: provider topic that CP may read, c: customer topic that PP may read, i: provider topic for PP only
-      TOPICS="p:account.events,i:catalogue.room-events"
+      TOPICS="p:account.events,i:catalogue.room-events,i:profile-changed,i:catalogue.dead-letter"
       IFS=',' read -ra ENTRIES <<< "$$TOPICS"
       for entry in "$${ENTRIES[@]}"; do
         entry="$${entry//[[:space:]]/}"

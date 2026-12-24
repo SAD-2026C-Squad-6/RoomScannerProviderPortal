@@ -38,6 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(webEnvironment = WebEnvironment.NONE, properties = {
     "app.outbox.relay-enabled=true",
+    "spring.kafka.listener.auto-startup=false",
     "app.outbox.relay-delay-ms=3600000",
     "spring.kafka.properties.security.protocol=PLAINTEXT",
     "spring.kafka.producer.properties.max.block.ms=2000"

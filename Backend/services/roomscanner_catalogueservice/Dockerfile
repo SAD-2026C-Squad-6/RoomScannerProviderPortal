@@ -22,6 +22,10 @@ WORKDIR /app
 
 # Create a user for spring app
 RUN addgroup -S spring && adduser -S spring -G spring
+
+# The service's rolling log file (10 MB x 7); mount a volume here to keep it across container restarts
+RUN mkdir -p /var/log/catalogue && chown spring:spring /var/log/catalogue
+ENV CATALOGUE_LOG_FILE=/var/log/catalogue/catalogue.log
 USER spring:spring
 
 # Copy only the built JAR from the build stage

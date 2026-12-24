@@ -15,6 +15,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import shrinejar.roomscanner_catalogueservice.shared.logging.Correlation;
+
 /**
  * B4: publishes saved events to Kafka, in the order they were written and at least once. The lock and the
  * published marks share one transaction, so a crash before the commit sends those events again with the same
@@ -57,6 +59,12 @@ class OutboxRelay {
     }
 
     private boolean send(OutboxEvent event) {
+        try (Correlation.Scope scope = Correlation.open(event.eventId().toString())) {
+            return trySend(event);
+        }
+    }
+
+    private boolean trySend(OutboxEvent event) {
         try {
             kafkaTemplate.send(event.topic(), event.key(), event.payload()).get(SEND_WAIT_SECONDS, TimeUnit.SECONDS);
             return true;
