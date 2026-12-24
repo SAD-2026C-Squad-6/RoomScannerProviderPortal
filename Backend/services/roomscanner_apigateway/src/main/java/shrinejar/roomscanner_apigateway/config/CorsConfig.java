@@ -22,15 +22,15 @@ class CorsConfig {
         rules.setAllowedOrigins(properties.allowedOrigins());
         rules.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
         rules.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-        rules.setExposedHeaders(List.of("Retry-After"));    // the page may read this one
-        rules.setAllowCredentials(true);                    // lets the refresh cookie travel
-        rules.setMaxAge(Duration.ofHours(1));               // browser remembers the preflight
+        rules.setExposedHeaders(List.of("Retry-After")); 
+        rules.setAllowCredentials(true);
+        rules.setMaxAge(Duration.ofHours(1));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", rules);
 
         FilterRegistrationBean<CorsFilter> registration = new FilterRegistrationBean<>(new CorsFilter(source));
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);  // before rate limit and token check
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return registration;
     }
 }

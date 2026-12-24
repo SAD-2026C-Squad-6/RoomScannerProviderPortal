@@ -16,6 +16,28 @@ services:
     environment:
       EUREKA_URL: ${EUREKA_URL:-http://${EUREKA_USER}:${EUREKA_PASS}@service-discovery:8761/eureka/}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
+      RATE_LIMIT_CAPACITY: ${RATE_LIMIT_CAPACITY:-20}
+      RATE_LIMIT_REFILL_PER_MINUTE: ${RATE_LIMIT_REFILL_PER_MINUTE:-100}
+      SPRING_DATA_REDIS_HOST: gateway-redis
+      GATEWAY_REDIS_PASS: ${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}
+    depends_on:
+      gateway-redis:
+        condition: service_healthy
+    networks:
+      - app-net
+
+  # The gateway's Redis: for signed-out tokens later
+  gateway-redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}"]
+    environment:
+      # redis-cli reads the password from here, so the health check can log in
+      REDISCLI_AUTH: ${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     networks:
       - app-net
 
