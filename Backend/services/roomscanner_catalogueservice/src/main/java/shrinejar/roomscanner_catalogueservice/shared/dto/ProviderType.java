@@ -1,5 +1,8 @@
 package shrinejar.roomscanner_catalogueservice.shared.dto;
 
+import java.util.Arrays;
+import java.util.Optional;
+
 import com.fasterxml.jackson.annotation.JsonValue;
 
 /**
@@ -21,5 +24,10 @@ public enum ProviderType {
     @JsonValue
     public String label() {
         return label;
+    }
+
+    /** The type with exactly this label, as a client of the API sends it. */
+    public static Optional<ProviderType> fromLabel(String label) {
+        return Arrays.stream(values()).filter(type -> type.label.equals(label)).findAny();
     }
 }

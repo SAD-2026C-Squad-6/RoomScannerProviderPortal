@@ -83,6 +83,22 @@ class RatingServiceTest {
     }
 
     @Test
+    void otherModulesAskForTheOverallRatingOnly() {
+        cpAnswers(noReviews(PROVIDER));
+
+        assertThat(service.overall(PROVIDER)).isPresent();
+
+        assertThat(asked()).isEqualTo(JSON.readTree("{\"providerId\": \"" + PROVIDER + "\", \"scope\": [\"OVERALL\"]}"));
+    }
+
+    @Test
+    void aReplyWithoutTheOverallRatingIsNoAnswerForThem() {
+        cpAnswers("{\"providerId\": \"" + PROVIDER + "\", \"totalReviews\": 3}");
+
+        assertThat(service.overall(PROVIDER)).isEmpty();
+    }
+
+    @Test
     void aProviderWithoutReviewsGetsEmptyStatistics() {
         cpAnswers(noReviews(PROVIDER));
 
