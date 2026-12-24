@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import shrinejar.roomscanner_catalogueservice.city.CityExternalApi;
 import shrinejar.roomscanner_catalogueservice.customersearch.dto.ProviderPosition;
 import shrinejar.roomscanner_catalogueservice.customersearch.dto.ProviderSearch;
+import shrinejar.roomscanner_catalogueservice.customersearch.dto.RoomSearch;
 import shrinejar.roomscanner_catalogueservice.partner.PartnerError;
 import shrinejar.roomscanner_catalogueservice.partner.PartnerException;
 import shrinejar.roomscanner_catalogueservice.readmodel.dto.Stay;
@@ -42,19 +43,30 @@ class SearchRequestReader {
     ProviderSearch providerSearch(JsonNode data) {
         Fields fields = new Fields(data);
         String cityId = city(fields);
-        if (cityId == null) {
-            fields.require("cityId");
-        }
         ProviderSearch search = new ProviderSearch(
             query(fields, cityId, null), stay(fields, cityId), position(fields), pageSize(fields));
         fields.refuseIfWrong();
         return search;
     }
 
-    /** The city when it is one of ours, else null. */
+    /** The same fields plus the provider. Its rooms come in one reply, so a cursor or page size is not looked at. */
+    RoomSearch roomSearch(JsonNode data) {
+        Fields fields = new Fields(data);
+        UUID providerId = fields.id("providerId");
+        String cityId = city(fields);
+        RoomSearch search = new RoomSearch(query(fields, cityId, providerId), stay(fields, cityId));
+        fields.refuseIfWrong();
+        return search;
+    }
+
+    /** The city when it is one of ours, else null and a problem. */
     private String city(Fields fields) {
         String cityId = fields.text("cityId");
-        if (cityId != null && cityExternalApi.findCity(cityId).isEmpty()) {
+        if (cityId == null) {
+            fields.require("cityId");
+            return null;
+        }
+        if (cityExternalApi.findCity(cityId).isEmpty()) {
             fields.wrong("cityId", "Is not in the city list");
             return null;
         }
@@ -161,6 +173,20 @@ class SearchRequestReader {
                 return LocalDate.parse(text);
             } catch (DateTimeParseException ex) {
                 wrong(field, "Must be a date like 2027-01-15");
+                return null;
+            }
+        }
+
+        UUID id(String field) {
+            String text = text(field);
+            if (text == null) {
+                require(field);
+                return null;
+            }
+            try {
+                return UUID.fromString(text);
+            } catch (IllegalArgumentException ex) {
+                wrong(field, "Must be a UUID");
                 return null;
             }
         }
