@@ -13,4 +13,9 @@ public record RoomOffer(SellableSnapshot sellable, Integer availableQuantity) {
     public boolean known() {
         return sellable != null;
     }
+
+    /** False only when the room is known to be full on a night of the stay; "check availability" may still be free. */
+    public boolean bookable() {
+        return availableQuantity == null || availableQuantity > 0;
+    }
 }

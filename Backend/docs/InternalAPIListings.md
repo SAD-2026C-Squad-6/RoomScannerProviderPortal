@@ -896,7 +896,7 @@ The Catalogue listens with the consumer group `<Provider Portal Kafka username>.
 
 ### Request and reply with the Customer Portal
 
-The Java package `partner` sends our requests to CP and answers theirs over Kafka. The topics, message format and waits follow the external API contract. The operations we answer so far are listed at the end of this section; search will follow.
+The Java package `partner` sends our requests to CP and answers theirs over Kafka. The topics, message format and waits follow the external API contract. The operations we answer so far are listed at the end of this section.
 
 | Topic | Who writes | What's in it |
 |---|---|---|
@@ -948,6 +948,7 @@ A reply has the same fields, repeats the request's `correlationId` and adds `ok`
 
 | Operation | Request `data` | Reply `data` |
 |---|---|---|
+| `catalogue.search` | City, dates and filters, below | One page of `providers`, below |
 | `catalogue.cities.list` | None | `cities`: every city a branch can be in, each with `cityId`, `name`, `countryCode` (`AU` or `VN`) and `timeZone` |
 
 ```json
@@ -955,6 +956,46 @@ A reply has the same fields, repeats the request's `correlationId` and adds `ok`
 ```
 
 The city list only changes with a database migration agreed with CP. Cities are added and never removed, so CP can keep a copy.
+
+**`catalogue.search`: which providers have a free room**
+
+| Request field | Rule |
+|---|---|
+| `cityId` | Required, from the city list |
+| `checkIn`, `checkOut` | Required dates. `checkIn` is today or later in the city's time zone, `checkOut` is after it, at most 30 nights |
+| `keyword` | 1 to 100 characters. Matches the company name, room types and amenities |
+| `providerTypes`, `roomTypes`, `amenities` | Lists of the agreed codes |
+| `cursor` | The `nextCursor` of the page before |
+| `pageSize` | 1 to 50, 20 when left out |
+
+Anything else gets `INVALID_REQUEST` with every wrong field in `details`. A search that finds nothing gets `ok: true` and an empty list.
+
+```json
+{
+  "providers": [{
+    "providerId": "5f0c8a1e-0000-4000-8000-000000000001",
+    "name": "Lotus Homestay",
+    "type": "HOMESTAY",
+    "logoUrl": "https://img.example/lotus.png",
+    "roomTypes": ["BUNK", "SINGLE_TWIN"],
+    "amenities": ["FREE_WIFI", "KITCHEN"],
+    "lowestPricePerNight": { "amount": 3700, "currency": "USD" },
+    "highestPricePerNight": { "amount": 7000, "currency": "USD" },
+    "quantityAvailable": 5,
+    "roomSummaries": [
+      { "roomId": "5f0c8a1e-0000-4000-8000-000000000011", "roomType": "SINGLE_TWIN", "quantityAvailable": 1, "pricePerNight": { "amount": 7000, "currency": "USD" } },
+      { "roomId": "5f0c8a1e-0000-4000-8000-000000000012", "roomType": "BUNK", "quantityAvailable": 4, "pricePerNight": { "amount": 3700, "currency": "USD" } }
+    ]
+  }],
+  "nextCursor": null,
+  "hasMore": false
+}
+```
+
+- Only `ACTIVE` rooms with at least one free on every night count. Room types, amenities, prices and quantities describe the provider's matching rooms, not all its rooms.
+- Prices and quantities are `null` when the read model cannot tell them. CP shows "check availability".
+- Providers come best match first, then by name. `lowestPricePerNight`, `highestPricePerNight`, `quantityAvailable` and `hasMore` are additions CP may ignore.
+- CP's reviews are not in the reply: CP already has them.
 
 ### Prices and free rooms: Booking and payment's read model
 

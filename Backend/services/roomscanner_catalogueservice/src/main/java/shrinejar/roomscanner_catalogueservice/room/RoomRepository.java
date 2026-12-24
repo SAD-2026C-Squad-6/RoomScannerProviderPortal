@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.RowMapper;
@@ -19,6 +20,9 @@ import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
 import shrinejar.roomscanner_catalogueservice.room.model.PendingArchive;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
+import shrinejar.roomscanner_catalogueservice.shared.dto.Amenity;
+import shrinejar.roomscanner_catalogueservice.shared.dto.RoomContent;
+import shrinejar.roomscanner_catalogueservice.shared.dto.RoomType;
 import shrinejar.roomscanner_catalogueservice.shared.paging.PageRequest;
 
 @Repository
@@ -316,6 +320,35 @@ class RoomRepository {
     }
 
     // ---------- For other modules ----------
+
+    // Everything search results show about the rooms, in one query. Amenities in the order of the Amenity enum
+    Map<UUID, RoomContent> findActiveContent(Collection<UUID> roomIds) {
+        Map<UUID, RoomContent> rooms = new LinkedHashMap<>();
+        if (roomIds.isEmpty()) {
+            return rooms;
+        }
+        catalogueDBClient
+            .sql("""
+                SELECT rl.room_id, b.branch_id, b.name AS branch_name, b.address, c.city_id, c.name AS city_name,
+                       rl.name, rl.room_type, rl.capacity,
+                       ARRAY(SELECT ra.amenity_code FROM room_amenity ra WHERE ra.room_id = rl.room_id) AS amenities
+                FROM room_listing rl
+                JOIN room_identity ri ON ri.room_id = rl.room_id
+                JOIN branch b ON b.branch_id = ri.branch_id
+                JOIN city c ON c.city_id = b.city_id
+                WHERE rl.status = 'ACTIVE' AND rl.room_id IN (:roomIds)
+                """)
+            .param("roomIds", roomIds)
+            .query((rs, rowNum) -> {
+                RoomContent room = new RoomContent(rs.getObject("room_id", UUID.class), rs.getObject("branch_id", UUID.class),
+                    rs.getString("branch_name"), rs.getString("address"), rs.getString("city_id"), rs.getString("city_name"),
+                    rs.getString("name"), RoomType.valueOf(rs.getString("room_type")), rs.getInt("capacity"),
+                    Stream.of((String[]) rs.getArray("amenities").getArray()).map(Amenity::valueOf).sorted().toList());
+                return rooms.put(room.roomId(), room);
+            })
+            .list();
+        return rooms;
+    }
 
     Map<UUID, Integer> countActiveByBranch(UUID providerId) {
         Map<UUID, Integer> counts = new LinkedHashMap<>();

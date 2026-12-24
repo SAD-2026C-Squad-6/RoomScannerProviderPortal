@@ -1,10 +1,13 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Room information other modules may use (branch counts and city lock, image access checks). */
+import shrinejar.roomscanner_catalogueservice.shared.dto.RoomContent;
+
+/** Room information other modules may use (branch counts and city lock, image access checks, search results). */
 public interface RoomExternalApi {
 
     /**
@@ -26,6 +29,9 @@ public interface RoomExternalApi {
 
     /** Raises the version after a change to something that belongs to the room, and returns the new one. */
     int raiseVersion(UUID roomId);
+
+    /** What search results show of these rooms. A room that is not ACTIVE is absent. */
+    Map<UUID, RoomContent> activeRooms(Collection<UUID> roomIds);
 
     /** Number of ACTIVE rooms per branch of the provider; branches without any are absent. */
     Map<UUID, Integer> activeRoomCountsByBranch(UUID providerId);
