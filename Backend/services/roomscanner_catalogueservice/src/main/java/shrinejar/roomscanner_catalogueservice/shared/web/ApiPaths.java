@@ -4,6 +4,7 @@ package shrinejar.roomscanner_catalogueservice.shared.web;
 public final class ApiPaths {
 
     public static final String CATALOGUE = "/api/v1/catalogue";
+    public static final String RATINGS = "/api/v1/ratings";
 
     private ApiPaths() {}
 }
