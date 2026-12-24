@@ -20,6 +20,8 @@ services:
       RATE_LIMIT_REFILL_PER_MINUTE: ${RATE_LIMIT_REFILL_PER_MINUTE:-100}
       SPRING_DATA_REDIS_HOST: gateway-redis
       GATEWAY_REDIS_PASS: ${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}
+      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?Set AUTH_ENCRYPTION_KEY in .env}
+      AUTH_VERIFY_KEY: ${AUTH_VERIFY_KEY:?Set AUTH_VERIFY_KEY in .env}
     depends_on:
       gateway-redis:
         condition: service_healthy
