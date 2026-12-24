@@ -31,7 +31,8 @@ class ProviderProfileListener {
         this.jsonMapper = jsonMapper;
     }
 
-    @KafkaListener(id = "provider-profile", topics = Topics.PROFILE_CHANGED)
+    // idIsGroup: the id would become the consumer group, which kafka-setup does not allow
+    @KafkaListener(id = "provider-profile", idIsGroup = false, topics = Topics.PROFILE_CHANGED)
     void onProfileChanged(ConsumerRecord<String, String> record) {
         // Account's correlationId when it sends one, otherwise the providerId, so the lines can still be followed
         try (Correlation.Scope scope = Correlation.open(correlationId(record))) {
