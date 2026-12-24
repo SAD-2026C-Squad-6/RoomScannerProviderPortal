@@ -5,7 +5,7 @@ services:
   api-gateway:
     build: ../../roomscanner_apigateway
     ports:
-      - "8080:8080"
+      - "80:8080"
     develop:
       watch:
         - action: rebuild
@@ -15,6 +15,7 @@ services:
             - .vscode/
     environment:
       EUREKA_URL: ${EUREKA_URL:-http://${EUREKA_USER}:${EUREKA_PASS}@service-discovery:8761/eureka/}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
     networks:
       - app-net
 
