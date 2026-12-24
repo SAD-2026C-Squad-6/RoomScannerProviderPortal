@@ -37,7 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
  * plays Booking and payment's replies. Skipped when Docker is not running, so start Docker before pushing.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(properties = { "app.outbox.relay-enabled=false", "spring.profiles.active=dev" })
+@SpringBootTest(properties = { "app.outbox.relay-enabled=false", "spring.kafka.listener.auto-startup=false",
+    "spring.profiles.active=dev" })
 @AutoConfigureMockMvc
 class CatalogueApiTest {
 

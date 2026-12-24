@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +44,8 @@ import shrinejar.roomscanner_catalogueservice.shared.paging.PageRequest;
  */
 @Service
 class RoomService implements RoomInternalApi {
+
+    private static final Logger log = LoggerFactory.getLogger(RoomService.class);
 
     static final int NAME_MAX = 255;
     static final int CAPACITY_MAX = 20;
@@ -98,6 +102,7 @@ class RoomService implements RoomInternalApi {
 
         // Booking and payment creates the Sellable Room from this and answers room.sellable (B2)
         roomEventRecorder.recordCreated(roomId, providerId, location.get(), sellable);
+        log.info("Room {} created as DRAFT in branch {}; Booking and payment asked to sell it", roomId, branchId);
 
         return RoomResult.success(viewOf(roomId));
     }
@@ -178,6 +183,9 @@ class RoomService implements RoomInternalApi {
         } else if (newAmenities) {
             roomRepository.raiseVersion(roomId);
         }
+        if (contentSent || newAmenities) {
+            log.info("Room {} edited", roomId);
+        }
         return RoomResult.success(viewOf(roomId));
     }
 
@@ -204,6 +212,7 @@ class RoomService implements RoomInternalApi {
         UUID requestId = UUID.randomUUID();
         roomRepository.requestArchive(roomId, requestId);
         roomEventRecorder.recordArchiveRequested(roomId, providerId, requestId);
+        log.info("Room {} is ARCHIVE_PENDING; Booking and payment asked to close it (request {})", roomId, requestId);
         return RoomResult.success(viewOf(roomId));
     }
 

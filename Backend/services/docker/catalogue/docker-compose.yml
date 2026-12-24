@@ -1,5 +1,6 @@
 # Catalogue machine
 # Run from this folder: docker compose up -d --build
+# Start Kafka first: kafka-setup creates the topics and the login this service uses.
 x-postgres-healthcheck: &postgres-healthcheck
   test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
   interval: 5s
@@ -18,7 +19,7 @@ services:
       CATALOGUE_DB_POOL_MAX: ${CATALOGUE_DB_POOL_MAX:-10}
       CATALOGUE_DB_URL: jdbc:postgresql://catalogue-db:5432/${CATALOGUE_DB_NAME}
       # "dev" turns on /dev/booking-replies, which stands in for Booking's Kafka replies. Local use only.
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      SPRING_PROFILES_ACTIVE: ${CATALOGUE_SPRING_PROFILES:-}
       OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-true}
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}
       KAFKA_PROVIDER_PORTAL_USERNAME: ${KAFKA_PROVIDER_PORTAL_USERNAME:?Set KAFKA_PROVIDER_PORTAL_USERNAME in .env}
@@ -30,6 +31,14 @@ services:
     depends_on:
       catalogue-db:
         condition: service_healthy
+    develop:
+      watch:
+        - action: rebuild
+          path: ../../roomscanner_catalogueservice
+          ignore:
+            - target/
+            - .vscode/
+            - logs/
     networks:
       - app-net
 

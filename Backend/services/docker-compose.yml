@@ -1,9 +1,10 @@
 # Everything on one machine, for testing. Each group reads the .env in its own folder,
 # so do not put a .env next to this file: it would override all of them.
+# First start on a machine: bring Kafka up first (docker compose up -d kafka-setup), then the rest.
 # On separate machines, run only the compose file inside that group's folder.
 include:
   - docker/gateway/docker-compose.yml
   - docker/account/docker-compose.yml
-  #- docker/catalogue/docker-compose.yml
+  - docker/catalogue/docker-compose.yml
   - docker/kafka/docker-compose.yml
   # - docker/booking/docker-compose.yml
