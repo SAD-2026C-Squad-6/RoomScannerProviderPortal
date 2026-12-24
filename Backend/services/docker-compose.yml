@@ -6,11 +6,45 @@ x-postgres-healthcheck: &postgres-healthcheck
   start_period: 10s
 
 services:
+  # API Gateway: the way in for the frontend and the other portal
+  api-gateway:
+    build: ./roomscanner_apigateway
+    ports:
+      - "8080:8080"
+    develop:
+      watch:
+        - action: rebuild
+          path: ./roomscanner_apigateway
+          ignore:
+            - target/
+            - .vscode/
+    networks:
+      - app-net
+
+  # Service Discovery: the Eureka registry
+  service-discovery:
+    build: ./roomscanner_servicediscovery
+    ports:
+      - "8761:8761"
+    environment:
+      EUREKA_USER: ${EUREKA_USER:?Set EUREKA_USER in .env}
+      EUREKA_PASS: ${EUREKA_PASS:?Set EUREKA_PASS in .env}
+    develop:
+      watch:
+        - action: rebuild
+          path: ./roomscanner_servicediscovery
+          ignore:
+            - target/
+            - .vscode/
+    networks:
+      - app-net
+
   # Account Service
   account-service:
     build: ./roomscanner_accountservice
     ports:
-      - "8080:8080"
+      # The API Gateway has 8080
+      - "8082:8080"
     environment:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -29,6 +63,7 @@ services:
       GMAIL_USERNAME: ${GMAIL_USERNAME:-}
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
       ACTIVATION_PAGE_URL: ${ACTIVATION_PAGE_URL:-http://localhost/activate}
+      EUREKA_URL: ${EUREKA_URL:-http://api-gateway:8080/eureka/}
     depends_on:
       account-shard-0:
         condition: service_healthy
