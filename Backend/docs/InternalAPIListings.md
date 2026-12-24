@@ -831,6 +831,55 @@ To replay one, fix the cause and send its value again to the original topic.
 
 The Catalogue listens with the consumer group `<Provider Portal Kafka username>.catalogue`, so its container needs `KAFKA_PROVIDER_PORTAL_USERNAME` and `KAFKA_PROVIDER_PORTAL_PASSWORD`. `KAFKA_LISTENERS_ENABLED=false` turns listening off, for example to run the service without Kafka.
 
+### Request and reply with the Customer Portal
+
+The Java package `partner` sends our requests to CP and answers theirs over Kafka. The topics, message format and waits follow the external API contract. No operation uses it yet: the city list, search and ratings will.
+
+| Topic | Who writes | What's in it |
+|---|---|---|
+| `pp.requests` | CP | CP's requests to us |
+| `pp.responses` | PP | Our replies |
+| `cp.requests` | PP | Our requests to CP |
+| `cp.responses` | CP | CP's replies |
+
+`kafka-setup` creates these four, plus `booking.outcome` and `payout.status` for Booking and payment, with one partition each. CP creates `cp.events` itself.
+
+A request:
+
+```json
+{
+  "schemaVersion": "1.0",
+  "messageId": "0b6f0c0e-6a0e-4b57-9f0a-3f2f4f0f7c11",
+  "correlationId": "5d0c8f5e-54c1-4d0e-8a86-0f1b8e0a9d22",
+  "operation": "rating.stats.get",
+  "source": "sea:pp",
+  "target": "sea:cp",
+  "sentAt": "2026-12-24T03:00:00.000Z",
+  "data": { "providerId": "9daf4ec4-f022-5c60-857c-7075316d9512" }
+}
+```
+
+A reply has the same fields, repeats the request's `correlationId` and adds `ok` and `error`. When `ok` is `false`, `data` is `null` and `error` is:
+
+```json
+{ "code": "INVALID_REQUEST", "message": "The request is not valid", "details": [{ "field": "messageId", "issue": "Is required" }] }
+```
+
+**When we ask CP**
+
+- We wait 5 seconds, then send the same message again up to 3 times, waiting 1, 3 and 9 seconds. After 18 seconds CP counts as unavailable, and a reply that comes later is dropped.
+- A resend is identical, `sentAt` included, because CP keeps a hash of each message and treats the same `messageId` with a different body as a conflict.
+- The Kafka headers `correlationId` and `replyTopic` repeat what the reader needs without opening the message.
+
+**When CP asks us**
+
+- Every request for an operation the Catalogue handles gets one reply on `pp.responses`, with the `correlationId` as the key.
+- Requests for other operations are left alone, because Booking and payment's requests arrive on the same topic.
+- A fault on our side answers `INTERNAL`, and CP can ask again. This code isn't in the external contract yet.
+- A message that is broken or has no `operation` or `correlationId` can't be answered, so it is set aside as described above.
+
+**To add an operation:** write a bean that implements `PartnerRequestHandler` to answer CP, or call `PartnerClient.ask(...)` to ask CP.
+
 ### Local testing only
 
 Until Booking and payment replies over Kafka, these two stand in for it. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
