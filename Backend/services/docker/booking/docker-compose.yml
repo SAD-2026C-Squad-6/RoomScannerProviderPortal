@@ -1,0 +1,3 @@
+# Booking machine. The Booking Service is not built yet.
+# Add its services here, then include this file in ../../docker-compose.yml
+services: {}
