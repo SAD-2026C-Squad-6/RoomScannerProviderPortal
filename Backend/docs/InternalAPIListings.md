@@ -833,7 +833,7 @@ The Catalogue listens with the consumer group `<Provider Portal Kafka username>.
 
 ### Request and reply with the Customer Portal
 
-The Java package `partner` sends our requests to CP and answers theirs over Kafka. The topics, message format and waits follow the external API contract. No operation uses it yet: the city list, search and ratings will.
+The Java package `partner` sends our requests to CP and answers theirs over Kafka. The topics, message format and waits follow the external API contract. The operations we answer so far are listed at the end of this section; search and ratings will follow.
 
 | Topic | Who writes | What's in it |
 |---|---|---|
@@ -879,6 +879,18 @@ A reply has the same fields, repeats the request's `correlationId` and adds `ok`
 - A message that is broken or has no `operation` or `correlationId` can't be answered, so it is set aside as described above.
 
 **To add an operation:** write a bean that implements `PartnerRequestHandler` to answer CP, or call `PartnerClient.ask(...)` to ask CP.
+
+**Operations we answer**
+
+| Operation | Request `data` | Reply `data` |
+|---|---|---|
+| `catalogue.cities.list` | None | `cities`: every city a branch can be in, each with `cityId`, `name`, `countryCode` (`AU` or `VN`) and `timeZone` |
+
+```json
+{ "cities": [{ "cityId": "AU-SYD", "name": "Sydney", "countryCode": "AU", "timeZone": "Australia/Sydney" }] }
+```
+
+The city list only changes with a database migration agreed with CP. Cities are added and never removed, so CP can keep a copy.
 
 ### Local testing only
 
