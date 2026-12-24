@@ -1,0 +1,224 @@
+# Kafka
+# Run from this folder: docker compose up -d --build
+services:
+  # Kafka Node
+  kafka:
+    image: confluentinc/cp-kafka:8.3.3
+    container_name: kafka
+    hostname: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      # Controller settings
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: 1
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      ADMIN_USERNAME: ${KAFKA_ADMIN_USERNAME:?Set KAFKA_ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${KAFKA_ADMIN_PASSWORD:?Set KAFKA_ADMIN_PASSWORD in .env}
+
+      # Networking settings
+      KAFKA_LISTENERS: HOST://0.0.0.0:9092,DOCKER://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://${KAFKA_PUBLIC_HOST:-localhost}:9092,DOCKER://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:SASL_PLAINTEXT,DOCKER:SASL_PLAINTEXT,CONTROLLER:SASL_PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: DOCKER
+
+      # Authentication settings
+      KAFKA_SASL_ENABLED_MECHANISMS: PLAIN
+      KAFKA_LISTENER_NAME_HOST_SASL_ENABLED_MECHANISMS: SCRAM-SHA-512
+      KAFKA_LISTENER_NAME_DOCKER_SASL_ENABLED_MECHANISMS: PLAIN,SCRAM-SHA-512
+      KAFKA_SASL_MECHANISM_INTER_BROKER_PROTOCOL: PLAIN
+      KAFKA_SASL_MECHANISM_CONTROLLER_PROTOCOL: PLAIN
+      KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+      KAFKA_SUPER_USERS: User:${KAFKA_ADMIN_USERNAME:?Set KAFKA_ADMIN_USERNAME in .env}
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "false"
+
+      # Broker settings
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+
+      # Storage settings
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_HOURS: 168
+
+      # Topic settings
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server kafka:29092 --command-config /tmp/admin.properties --list > /dev/null"]
+      interval: 10s
+      timeout: 20s
+      retries: 10
+      start_period: 30s
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - app-net
+    entrypoint: ["bash", "/scripts/start-kafka.sh"]
+    configs:
+      - source: kafka-start
+        target: /scripts/start-kafka.sh
+
+  kafka-setup:
+    image: confluentinc/cp-kafka:8.3.3
+    entrypoint: ["bash", "/scripts/kafka-setup.sh"]
+    configs:
+      - source: kafka-setup
+        target: /scripts/kafka-setup.sh
+    environment:
+      ADMIN_USERNAME: ${KAFKA_ADMIN_USERNAME:?Set KAFKA_ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${KAFKA_ADMIN_PASSWORD:?Set KAFKA_ADMIN_PASSWORD in .env}
+      PROVIDER_PORTAL_USERNAME: ${KAFKA_PROVIDER_PORTAL_USERNAME:?Set KAFKA_PROVIDER_PORTAL_USERNAME in .env}
+      PROVIDER_PORTAL_PASSWORD: ${KAFKA_PROVIDER_PORTAL_PASSWORD:?Set KAFKA_PROVIDER_PORTAL_PASSWORD in .env}
+      CUSTOMER_PORTAL_USERNAME: ${KAFKA_CUSTOMER_PORTAL_USERNAME:?Set KAFKA_CUSTOMER_PORTAL_USERNAME in .env}
+      CUSTOMER_PORTAL_PASSWORD: ${KAFKA_CUSTOMER_PORTAL_PASSWORD:?Set KAFKA_CUSTOMER_PORTAL_PASSWORD in .env}
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    driver: bridge
+
+volumes:
+  kafka_data:
+
+configs:
+  kafka-start:
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      : "$${ADMIN_USERNAME:?ADMIN_USERNAME is not set}"
+      : "$${ADMIN_PASSWORD:?ADMIN_PASSWORD is not set}"
+
+      cat > /tmp/kafka_server_jaas.conf <<EOF
+      KafkaServer {
+        org.apache.kafka.common.security.plain.PlainLoginModule required
+          username="$${ADMIN_USERNAME}"
+          password="$${ADMIN_PASSWORD}"
+          user_$${ADMIN_USERNAME}="$${ADMIN_PASSWORD}";
+        org.apache.kafka.common.security.scram.ScramLoginModule required
+          username="$${ADMIN_USERNAME}"
+          password="$${ADMIN_PASSWORD}";
+      };
+      EOF
+
+      cat > /tmp/admin.properties <<EOF
+      security.protocol=SASL_PLAINTEXT
+      sasl.mechanism=PLAIN
+      sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="$${ADMIN_USERNAME}" password="$${ADMIN_PASSWORD}";
+      EOF
+
+      export KAFKA_OPTS="$${KAFKA_OPTS:-} -Djava.security.auth.login.config=/tmp/kafka_server_jaas.conf"
+      exec /etc/confluent/docker/run
+  kafka-setup:
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      BOOTSTRAP=kafka:29092
+      ADMIN_CFG=/tmp/admin.properties
+      DEFAULT_PARTITIONS=3
+
+      PROVIDER="$${PROVIDER_PORTAL_USERNAME:?PROVIDER_PORTAL_USERNAME is not set}"
+      CUSTOMER="$${CUSTOMER_PORTAL_USERNAME:?CUSTOMER_PORTAL_USERNAME is not set}"
+
+      cat > "$$ADMIN_CFG" <<EOF
+      security.protocol=SASL_PLAINTEXT
+      sasl.mechanism=PLAIN
+      sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="$${ADMIN_USERNAME}" password="$${ADMIN_PASSWORD}";
+      EOF
+
+      create_account() {
+        echo "==> Account $$1"
+        kafka-configs --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" \
+          --alter --entity-type users --entity-name "$$1" \
+          --add-config "SCRAM-SHA-512=[iterations=8192,password=$$2]"
+      }
+
+      acl() {
+        kafka-acls --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" --add "$$@" > /dev/null
+      }
+
+      owns() {
+        echo "    $$1: owns $${2}*  (groups $$1.*)"
+        acl --allow-principal "User:$$1" --producer --topic "$$2" --resource-pattern-type prefixed
+        acl --allow-principal "User:$$1" --consumer --topic "$$2" --group "$$1." --resource-pattern-type prefixed
+      }
+
+      can_read() {
+        echo "    $$1: can read $$2"
+        acl --allow-principal "User:$$1" --operation Read --operation Describe --topic "$$2"
+      }
+
+      can_write() {
+        echo "    $$1: can write $$2"
+        acl --allow-principal "User:$$1" --operation Write --operation Describe --topic "$$2"
+      }
+
+      create_topic() {
+        echo "==> Topic $$1 ($$2 partitions)"
+        kafka-topics --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" \
+          --create --if-not-exists --topic "$$1" --partitions "$$2" --replication-factor 1
+      }
+
+      create_account "$$PROVIDER" "$${PROVIDER_PORTAL_PASSWORD}"
+      create_account "$$CUSTOMER" "$${CUSTOMER_PORTAL_PASSWORD}"
+
+      echo "==> Ownership"
+      owns "$$PROVIDER" provider.
+      owns "$$CUSTOMER" customer.
+
+      # p: provider topic that CP may read, c: customer topic that PP may read, i: provider topic for PP only
+      TOPICS="p:account.events,i:catalogue.room-events,i:profile-changed,i:catalogue.dead-letter"
+      IFS=',' read -ra ENTRIES <<< "$$TOPICS"
+      for entry in "$${ENTRIES[@]}"; do
+        entry="$${entry//[[:space:]]/}"
+        [ -z "$$entry" ] && continue
+        IFS=':' read -r side name partitions <<< "$$entry"
+        partitions="$${partitions:-$$DEFAULT_PARTITIONS}"
+
+        case "$$side" in
+          p) owner_prefix=provider.; reader="$$CUSTOMER" ;;
+          c) owner_prefix=customer.; reader="$$PROVIDER" ;;
+          i) owner_prefix=provider.; reader="" ;;
+          *) echo "Bad TOPICS entry '$$entry': must start with p:, c: or i:" >&2; exit 1 ;;
+        esac
+        if [[ ! "$$name" =~ ^[A-Za-z0-9._-]+$$ ]]; then
+          echo "Bad TOPICS entry '$$entry': topic name may only use letters, digits, . _ -" >&2; exit 1
+        fi
+        if [[ ! "$$partitions" =~ ^[1-9][0-9]*$$ ]]; then
+          echo "Bad TOPICS entry '$$entry': partitions must be a whole number" >&2; exit 1
+        fi
+
+        topic="$$owner_prefix$$name"
+        create_topic "$$topic" "$$partitions"
+        [ -z "$$reader" ] || can_read "$$reader" "$$topic"
+      done
+
+      # The topics agreed with the Customer Portal, by their agreed names: topic, who writes, who reads.
+      # One partition each until the interview.
+      shared_topic() {
+        create_topic "$$1" 1
+        can_write "$$2" "$$1"
+        can_read "$$3" "$$1"
+      }
+      shared_topic pp.requests     "$$CUSTOMER" "$$PROVIDER"
+      shared_topic pp.responses    "$$PROVIDER" "$$CUSTOMER"
+      shared_topic cp.requests     "$$PROVIDER" "$$CUSTOMER"
+      shared_topic cp.responses    "$$CUSTOMER" "$$PROVIDER"
+      shared_topic booking.outcome "$$PROVIDER" "$$CUSTOMER"
+      shared_topic payout.status   "$$PROVIDER" "$$CUSTOMER"
+      # CP creates this one itself (PP-EVENT-U01)
+      acl --allow-principal "User:$$CUSTOMER" --operation Create --topic cp.events
+      can_write "$$PROVIDER" cp.events
+      can_read "$$CUSTOMER" cp.events
+      # CP's group may also be its bare username, not only "<username>.something"
+      acl --allow-principal "User:$$CUSTOMER" --operation Read --group "$$CUSTOMER"
+
+      echo "==> Done. Permissions now in place:"
+      kafka-acls --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" --list

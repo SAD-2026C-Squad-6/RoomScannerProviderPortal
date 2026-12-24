@@ -1,0 +1,60 @@
+# Catalogue machine
+# Run from this folder: docker compose up -d --build
+# Start Kafka first: kafka-setup creates the topics and the login this service uses.
+x-postgres-healthcheck: &postgres-healthcheck
+  test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+  interval: 5s
+  timeout: 5s
+  retries: 5
+  start_period: 10s
+
+services:
+  catalogue-service:
+    build: ../../roomscanner_catalogueservice
+    ports:
+      - "8081:8081"
+    environment:
+      CATALOGUE_DB_USER: ${CATALOGUE_DB_USER:?Set CATALOGUE_DB_USER in .env}
+      CATALOGUE_DB_PASS: ${CATALOGUE_DB_PASS:?Set CATALOGUE_DB_PASS in .env}
+      CATALOGUE_DB_POOL_MAX: ${CATALOGUE_DB_POOL_MAX:-10}
+      CATALOGUE_DB_URL: jdbc:postgresql://catalogue-db:5432/${CATALOGUE_DB_NAME}
+      # "dev" turns on /dev/booking-replies, which stands in for Booking's Kafka replies. Local use only.
+      SPRING_PROFILES_ACTIVE: ${CATALOGUE_SPRING_PROFILES:-}
+      OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-true}
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}
+      KAFKA_PROVIDER_PORTAL_USERNAME: ${KAFKA_PROVIDER_PORTAL_USERNAME:?Set KAFKA_PROVIDER_PORTAL_USERNAME in .env}
+      KAFKA_PROVIDER_PORTAL_PASSWORD: ${KAFKA_PROVIDER_PORTAL_PASSWORD:?Set KAFKA_PROVIDER_PORTAL_PASSWORD in .env}
+      EUREKA_URL: ${EUREKA_URL:-http://${EUREKA_USER}:${EUREKA_PASS}@service-discovery:8761/eureka/}
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      # The address the gateway uses to reach this service
+      EUREKA_INSTANCE_IPADDRESS: ${CATALOGUE_HOST:-catalogue-service}
+    depends_on:
+      catalogue-db:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: rebuild
+          path: ../../roomscanner_catalogueservice
+          ignore:
+            - target/
+            - .vscode/
+            - logs/
+    networks:
+      - app-net
+
+  # Catalogue DB (host port 5436 so it does not clash with the account databases on 5432-5435)
+  catalogue-db:
+    image: postgres:16-alpine
+    ports:
+      - "127.0.0.1:5436:5432"
+    environment:
+      POSTGRES_DB: ${CATALOGUE_DB_NAME}
+      POSTGRES_USER: ${CATALOGUE_DB_USER}
+      POSTGRES_PASSWORD: ${CATALOGUE_DB_PASS}
+    healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    driver: bridge
