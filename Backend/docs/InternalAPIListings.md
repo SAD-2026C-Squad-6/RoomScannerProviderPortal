@@ -916,3 +916,56 @@ Until Booking and payment replies over Kafka, these two stand in for it. They ex
 |---|---|---|---|
 | POST | `/dev/booking-replies/rooms/{roomId}/sellable` | `{ "accepted": true }`, or `{ "accepted": false, "reason": "..." }` | Booking accepting or refusing a draft |
 | POST | `/dev/booking-replies/rooms/{roomId}/closed` | None | Booking closing a room that is being archived |
+
+## Booking and Payment Service
+
+What providers sell: prices, discount packages and, later, bookings. The service doesn't start on its own yet, because its databases come in #132.
+
+- **Who is calling:** every endpoint needs the header `X-Provider-Id: <provider UUID>`; without it the reply is 401 `UNAUTHORIZED`.
+- **Errors:** `{ "code": "...", "message": "...", "details": [{ "field": "...", "issue": "..." }] }`
+
+### Discount packages
+
+A package takes a percentage off for Premium members and lasts until it is cancelled (PP-DISCOUNT-S01). A room is on one package at most. Bookings already made keep their price.
+
+| Method | Path | Body | What it does |
+|---|---|---|---|
+| GET | `/api/v1/discounts/packages` | None | Lists the provider's packages, cancelled ones included |
+| POST | `/api/v1/discounts/packages` | Package | Creates a package that is on no room yet. Answers 201 |
+| PUT | `/api/v1/discounts/packages/{packageId}` | Package | Replaces the package's name and percentage |
+| POST | `/api/v1/discounts/packages/{packageId}/cancel` | None | Cancels it; its rooms go back to full price |
+| GET | `/api/v1/discounts/rooms` | None | Lists the provider's rooms on sale with their price and package |
+| PUT | `/api/v1/discounts/rooms/{roomId}` | `{ "packageId": "..." }` or `{ "packageId": null }` | Gives the room one package, or none |
+
+A package, as sent to POST and PUT:
+
+```json
+{
+  "name": "Tet Holiday",
+  "percentOff": 12
+}
+```
+
+- **`name`** is at most 60 characters. Two running packages of one provider can't share a name.
+- **`percentOff`** is a whole number from 1 to 50.
+
+The reply adds `packageId`, `status` (`ACTIVE` or `CANCELLED`), `roomCount` and `cancelledAt`.
+
+A room, as listed:
+
+```json
+{
+  "roomId": "15cead6d-a51a-4359-bdce-afa553fec0d3",
+  "roomName": "Room 15cead6d",
+  "branchId": "e306d8d2-382e-4f81-b38e-9f89a058a6ea",
+  "nightlyRate": { "amount": 12000, "currency": "USD" },
+  "packageId": null
+}
+```
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | A field is missing or out of range; `details` says which |
+| 404 | `NOT_FOUND` | The package or room doesn't exist, belongs to another provider, or the room is off sale |
+| 409 | `PACKAGE_NAME_TAKEN` | Another running package of the provider has this name |
+| 409 | `PACKAGE_CANCELLED` | A cancelled package can't be edited or given to a room |
