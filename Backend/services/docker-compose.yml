@@ -318,6 +318,11 @@ configs:
         acl --allow-principal "User:$$1" --operation Read --operation Describe --topic "$$2"
       }
 
+      can_write() {
+        echo "    $$1: can write $$2"
+        acl --allow-principal "User:$$1" --operation Write --operation Describe --topic "$$2"
+      }
+
       create_topic() {
         echo "==> Topic $$1 ($$2 partitions)"
         kafka-topics --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" \
@@ -357,6 +362,26 @@ configs:
         create_topic "$$topic" "$$partitions"
         [ -z "$$reader" ] || can_read "$$reader" "$$topic"
       done
+
+      # The topics agreed with the Customer Portal, by their agreed names: topic, who writes, who reads.
+      # One partition each until the interview.
+      shared_topic() {
+        create_topic "$$1" 1
+        can_write "$$2" "$$1"
+        can_read "$$3" "$$1"
+      }
+      shared_topic pp.requests     "$$CUSTOMER" "$$PROVIDER"
+      shared_topic pp.responses    "$$PROVIDER" "$$CUSTOMER"
+      shared_topic cp.requests     "$$PROVIDER" "$$CUSTOMER"
+      shared_topic cp.responses    "$$CUSTOMER" "$$PROVIDER"
+      shared_topic booking.outcome "$$PROVIDER" "$$CUSTOMER"
+      shared_topic payout.status   "$$PROVIDER" "$$CUSTOMER"
+      # CP creates this one itself (PP-EVENT-U01)
+      acl --allow-principal "User:$$CUSTOMER" --operation Create --topic cp.events
+      can_write "$$PROVIDER" cp.events
+      can_read "$$CUSTOMER" cp.events
+      # CP's group may also be its bare username, not only "<username>.something"
+      acl --allow-principal "User:$$CUSTOMER" --operation Read --group "$$CUSTOMER"
 
       echo "==> Done. Permissions now in place:"
       kafka-acls --bootstrap-server "$$BOOTSTRAP" --command-config "$$ADMIN_CFG" --list
