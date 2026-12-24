@@ -8,4 +8,7 @@ package shrinejar.roomscanner_catalogueservice.outbox;
 public interface OutboxExternalApi {
 
     void record(String topic, String key, Object payload);
+
+    /** Records a complete message, e.g. one in CP's envelope. It goes out as it is, without an eventId of ours. */
+    void recordMessage(String topic, String key, String message);
 }

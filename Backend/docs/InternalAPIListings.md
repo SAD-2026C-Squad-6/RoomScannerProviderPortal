@@ -835,7 +835,7 @@ Images uploaded before this change (kept in the database until then) are removed
 | Code | Means | What to do |
 |---|---|---|
 | `ARCHIVE_STUCK` | A room is still waiting to be archived after 3 re-requests | Check Booking and payment reads `room.archive-requested` and answers `room.closed` |
-| `EVENT_RETRY_EXHAUSTED` | A favourited event still has no ratings after 3 retries | Check CP's rating replies |
+| `EVENT_RETRY_EXHAUSTED` | A favourited event still has no answer after 3 retries | Check CP's rating replies, and the log for errors of our own |
 | `DLQ_MESSAGE` | A received message kept failing and was set aside | Fix the cause, then replay the message |
 | `READ_MODEL_KEY_MISSING` | An active room has no price or availability in Booking and payment's read model | Ask Booking and payment to rebuild the keys |
 
@@ -987,7 +987,7 @@ A reply has the same fields, repeats the request's `correlationId` and adds `ok`
 - A fault on our side answers `INTERNAL`, and CP can ask again. This code isn't in the external contract yet.
 - A message that is broken or has no `operation` or `correlationId` can't be answered, so it is set aside as described above.
 
-**To add an operation:** write a bean that implements `PartnerRequestHandler` to answer CP, or call `PartnerClient.ask(...)` to ask CP.
+**To add an operation:** write a bean that implements `PartnerRequestHandler` to answer CP, or call `PartnerClient.ask(...)` to ask CP. For a message CP sends without waiting for a reply, implement `PartnerEventHandler`.
 
 **Operations we answer**
 
@@ -996,6 +996,7 @@ A reply has the same fields, repeats the request's `correlationId` and adds `ok`
 | `catalogue.search` | City, dates and filters, below | One page of `providers`, below |
 | `catalogue.provider.get` | The same plus `providerId`, below | The provider's free `rooms`, below |
 | `catalogue.cities.list` | None | `cities`: every city a branch can be in, each with `cityId`, `name`, `countryCode` (`AU` or `VN`) and `timeZone` |
+| `event.favorited` | The event and its city, below | None here: the answer is `event.notification` on `cp.events`, below |
 
 ```json
 { "cities": [{ "cityId": "AU-SYD", "name": "Sydney", "countryCode": "AU", "timeZone": "Australia/Sydney" }] }
@@ -1073,6 +1074,48 @@ The request takes the fields of `catalogue.search` plus `providerId`, which is r
 - An unknown provider, or one with no room on sale at all, gets `NOT_FOUND`. A provider with nothing free for the dates, or nothing that matches, gets an empty list.
 - `premiumDiscount` is `null` without a package. It is for display only: Booking and payment works out what a premium customer pays.
 - CP can only open the images when `IMAGE_STORAGE=cloudinary`. With `local`, the addresses point at the Catalogue itself.
+
+**`event.favorited`: two providers for an event**
+
+CP sends this when a customer favourites an event. Nothing goes to `pp.responses`: the only answer, for success and failure, is `event.notification` on CP's topic `cp.events`, with the request's `correlationId` and the `eventId` as Kafka key.
+
+```json
+{
+  "eventId": "e-1001",
+  "cityId": "VN-HCM",
+  "customerId": "k-1",
+  "event": { "name": "Tet Fair", "location": "District 1", "startsAt": "2027-02-06T01:00:00Z", "endsAt": "2027-02-08T15:00:00Z" }
+}
+```
+
+The answer's `data`:
+
+```json
+{
+  "eventId": "e-1001",
+  "cityId": "VN-HCM",
+  "event": { "name": "Tet Fair", "location": "District 1", "startsAt": "2027-02-06T01:00:00Z", "endsAt": "2027-02-08T15:00:00Z" },
+  "providers": [{
+    "providerId": "5f0c8a1e-0000-4000-8000-000000000001",
+    "name": "Lotus Homestay",
+    "logoUrl": "https://img.example/lotus.png",
+    "type": "HOMESTAY",
+    "overallRating": 4.8,
+    "pricePerNight": { "amount": 3700, "currency": "USD" },
+    "roomName": "Garden dorm",
+    "roomType": "BUNK"
+  }],
+  "searchPath": "/search?cityId=VN-HCM"
+}
+```
+
+- **Which two:** the best Overall rating among providers with an `ACTIVE` room in the city, then the most reviews, then the name. A provider nobody has rated can fill an empty place, with `overallRating: null`. Without any provider the list is empty.
+- **Price:** the provider's cheapest room in the city. `pricePerNight`, `roomName` and `roomType` are `null` when the read model has no price.
+- **Ratings:** CP's contract takes one provider per `rating.stats.get`, so a city with many providers means as many requests, one after another.
+- **No ratings from CP:** the event stays stored and is tried again every 5 minutes. After 3 retries the log gets `EVENT_RETRY_EXHAUSTED` once and it is tried hourly, so CP gets the notification late instead of never.
+- **The same message again:** CP gets the same notification again, with the same `messageId`. A copy of one still being worked on is ignored. Answers are kept 7 days.
+- **Failures:** a missing field, an unknown city, or a `messageId` used before with other data gets `ok: false` with `INVALID_REQUEST`.
+- `EVENT_ANSWERS_ENABLED=false` stops the answers. Events are still stored, and answered once it is on again.
 
 ### Prices and free rooms: Booking and payment's read model
 

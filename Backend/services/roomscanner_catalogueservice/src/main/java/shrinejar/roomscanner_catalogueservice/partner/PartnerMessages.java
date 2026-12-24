@@ -15,7 +15,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /** Writes and reads the contract's envelope, the outer JSON every CP message shares. */
 @Component
-class PartnerMessages {
+class PartnerMessages implements PartnerReplyWriter {
 
     static final String SCHEMA_VERSION = "1.0";
     static final String US = "sea:pp";
@@ -33,7 +33,8 @@ class PartnerMessages {
         return message.toString();
     }
 
-    String reply(String correlationId, String operation, Object data) {
+    @Override
+    public String reply(String correlationId, String operation, Object data) {
         ObjectNode message = envelope(UUID.randomUUID().toString(), correlationId, operation);
         message.set("data", jsonMapper.valueToTree(data));
         message.put("ok", true);
@@ -41,7 +42,8 @@ class PartnerMessages {
         return message.toString();
     }
 
-    String errorReply(String correlationId, String operation, PartnerError error) {
+    @Override
+    public String errorReply(String correlationId, String operation, PartnerError error) {
         ObjectNode message = envelope(UUID.randomUUID().toString(), correlationId, operation);
         message.putNull("data");
         message.put("ok", false);

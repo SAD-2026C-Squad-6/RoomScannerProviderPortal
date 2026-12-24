@@ -30,17 +30,20 @@ class PartnerRequestListener {
     private static final int SEND_WAIT_SECONDS = 15;   // longer than Kafka's own delivery timeout, so a send has always ended
 
     private final Map<String, PartnerRequestHandler> handlers;
+    private final Map<String, PartnerEventHandler> eventHandlers;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final PartnerMessages messages;
     private final PartnerProperties properties;
 
     PartnerRequestListener(
         List<PartnerRequestHandler> handlers,
+        List<PartnerEventHandler> eventHandlers,
         KafkaTemplate<String, String> kafkaTemplate,
         PartnerMessages messages,
         PartnerProperties properties) {
         // Two handlers for one operation stop the service from starting
         this.handlers = handlers.stream().collect(Collectors.toUnmodifiableMap(PartnerRequestHandler::operation, Function.identity()));
+        this.eventHandlers = eventHandlers.stream().collect(Collectors.toUnmodifiableMap(PartnerEventHandler::operation, Function.identity()));
         this.kafkaTemplate = kafkaTemplate;
         this.messages = messages;
         this.properties = properties;
@@ -58,7 +61,8 @@ class PartnerRequestListener {
             throw new InvalidMessageException("operation is required");
         }
         PartnerRequestHandler handler = handlers.get(operation);
-        if (handler == null) {
+        PartnerEventHandler eventHandler = eventHandlers.get(operation);
+        if (handler == null && eventHandler == null) {
             // CP sends every request to one topic, so Booking and payment's are here too, and that service answers them
             log.debug("Left {} for another service", operation);
             return;
@@ -68,20 +72,30 @@ class PartnerRequestListener {
             throw new InvalidMessageException("correlationId is required: without it CP cannot match a reply");
         }
         try (Correlation.Scope scope = Correlation.open(correlationId)) {
-            reply(correlationId, answer(handler, operation, correlationId, message));
+            if (eventHandler != null) {
+                take(eventHandler, correlationId, message);
+            } else {
+                reply(correlationId, answer(handler, operation, correlationId, message));
+            }
         }
+    }
+
+    private static void take(PartnerEventHandler handler, String correlationId, JsonNode message) {
+        PartnerRequest request;
+        try {
+            request = request(correlationId, message);
+        } catch (PartnerException ex) {
+            log.info("Refused {}: {}", handler.operation(), ex.getMessage());
+            handler.refuse(correlationId, message.path("data"), ex.error());
+            return;
+        }
+        handler.handle(request);
+        log.info("Took {}", handler.operation());
     }
 
     private String answer(PartnerRequestHandler handler, String operation, String correlationId, JsonNode message) {
         try {
-            String messageId = PartnerMessages.text(message, "messageId");
-            if (messageId == null) {
-                throw invalid("messageId", "Is required");
-            }
-            if (!PartnerMessages.SCHEMA_VERSION.equals(PartnerMessages.text(message, "schemaVersion"))) {
-                throw invalid("schemaVersion", "Must be " + PartnerMessages.SCHEMA_VERSION);
-            }
-            Object data = handler.handle(new PartnerRequest(messageId, correlationId, message.path("data")));
+            Object data = handler.handle(request(correlationId, message));
             String reply = messages.reply(correlationId, operation, data);
             log.info("Answered {}", operation);
             return reply;
@@ -94,6 +108,17 @@ class PartnerRequestListener {
             return messages.errorReply(correlationId, operation, new PartnerError(PartnerError.INTERNAL,
                 "The Provider Portal could not answer. Try again later.", List.of()));
         }
+    }
+
+    private static PartnerRequest request(String correlationId, JsonNode message) {
+        String messageId = PartnerMessages.text(message, "messageId");
+        if (messageId == null) {
+            throw invalid("messageId", "Is required");
+        }
+        if (!PartnerMessages.SCHEMA_VERSION.equals(PartnerMessages.text(message, "schemaVersion"))) {
+            throw invalid("schemaVersion", "Must be " + PartnerMessages.SCHEMA_VERSION);
+        }
+        return new PartnerRequest(messageId, correlationId, message.path("data"));
     }
 
     private static PartnerException invalid(String field, String issue) {

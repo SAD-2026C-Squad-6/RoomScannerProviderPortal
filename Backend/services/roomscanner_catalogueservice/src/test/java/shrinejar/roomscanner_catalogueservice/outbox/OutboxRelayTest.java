@@ -82,6 +82,21 @@ class OutboxRelayTest {
     }
 
     @Test
+    void aTopicThatCannotBeReachedDoesNotHoldBackTheOthers() {
+        OutboxEvent forCp = new OutboxEvent(UUID.randomUUID(), "cp.events", "event", "for CP");
+        OutboxEvent forCpToo = new OutboxEvent(UUID.randomUUID(), "cp.events", "event", "for CP too");
+        saved(forCp, first, forCpToo, second);
+        when(kafkaTemplate.send("cp.events", "event", "for CP")).thenThrow(new KafkaException("no such topic"));
+        kafkaAccepts(first);
+        kafkaAccepts(second);
+
+        relay.publishPending();
+
+        verify(kafkaTemplate, never()).send("cp.events", "event", "for CP too");
+        verify(outboxRepository).markPublished(List.of(first.eventId(), second.eventId()));
+    }
+
+    @Test
     void marksNothingWhenKafkaIsDown() {
         saved(first);
         when(kafkaTemplate.send("topic", "room", "first")).thenThrow(new KafkaException("no broker"));
