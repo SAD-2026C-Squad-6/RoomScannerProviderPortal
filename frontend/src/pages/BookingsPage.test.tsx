@@ -67,6 +67,32 @@ describe('BookingsPage', () => {
     expect(mockBooking('BK-10482').status).toBe('CONFIRMED')
   })
 
+  it('keeps keyboard focus on the answer when the row leaves the list', async () => {
+    renderPage()
+    ;(await screen.findByRole('button', { name: 'Approve Linh Tran' })).focus()
+    await userEvent.keyboard('{Enter}')
+    const note = await screen.findByText('Approved Linh Tran. They get a confirmation email.')
+    await waitFor(async () => expect(await guestNames()).not.toContain('Linh Tran'))
+    expect(note.parentElement).toHaveFocus()
+  })
+
+  it('says an approval is still being confirmed instead of claiming it went through', async () => {
+    mockServer.use(
+      http.post(route(endpoints.booking.approve, 'bookingRef'), () => HttpResponse.json({ ...mockBooking('BK-10482') }, { status: 200 }), { once: true }),
+    )
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve Linh Tran' }))
+    expect(await screen.findByText('Approval sent for Linh Tran. It’s still being confirmed; the booking updates once it is.')).toBeInTheDocument()
+  })
+
+  it('reports a failed answer on another row while a booking is open', async () => {
+    mockServer.use(http.post(route(endpoints.booking.approve, 'bookingRef'), () => HttpResponse.json({ code: 'INTERNAL', message: 'Boom.' }, { status: 500 }), { once: true }))
+    renderPage('/bookings/BK-10479')
+    await screen.findByRole('heading', { name: 'Marco Rossi' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve Linh Tran' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/.+/)
+  })
+
   it('shows a booking in full: price, Premium discount and the held payment', async () => {
     renderPage('/bookings/BK-10482')
     const panel = await screen.findByRole('complementary', { name: 'Linh Tran' })
@@ -90,7 +116,7 @@ describe('BookingsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Decline' }))
     await userEvent.type(screen.getByLabelText('Reason for the guest (optional)'), 'Both suites are closed for repairs.')
     await userEvent.click(screen.getByRole('button', { name: 'Decline request' }))
-    expect(await screen.findByText('Declined Marco Rossi’s request. They’ve been told by email and their payment is refunded.')).toBeInTheDocument()
+    expect(await screen.findByText('Declined Marco Rossi’s request. They’ve been told by email and their refund has started.')).toBeInTheDocument()
     const panel = await screen.findByRole('complementary', { name: 'Marco Rossi' })
     await waitFor(() => expect(panel).toHaveTextContent('You cancelled this booking. Reason sent: “Both suites are closed for repairs.”'))
     expect(mockBooking('BK-10479')).toMatchObject({ status: 'CANCELLED', cancelledBy: 'PROVIDER', cancelReason: 'Both suites are closed for repairs.' })
@@ -100,7 +126,7 @@ describe('BookingsPage', () => {
     renderPage('/bookings/BK-10466?view=upcoming')
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel booking' }))
     await userEvent.click(within(screen.getByRole('group', { name: 'Cancel Emma Wilson’s booking?' })).getByRole('button', { name: 'Cancel booking' }))
-    expect(await screen.findByText('Cancelled Emma Wilson’s booking. They’ve been told by email and their payment is refunded.')).toBeInTheDocument()
+    expect(await screen.findByText('Cancelled Emma Wilson’s booking. They’ve been told by email and their refund has started.')).toBeInTheDocument()
     expect(mockBooking('BK-10466').status).toBe('CANCELLED')
   })
 

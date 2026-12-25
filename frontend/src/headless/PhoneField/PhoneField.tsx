@@ -66,6 +66,8 @@ export function PhoneField({
               )}
             </ComboboxOptions>
           </Combobox>
+          {/* A missing code is explained on the code field too; shown once, under the number. */}
+          {error && !country && <Description hidden>{error}</Description>}
         </Field>
         <Field className="min-w-0 flex-1">
           <Label htmlFor={id} className="sr-only">
@@ -86,6 +88,7 @@ export function PhoneField({
           {/* Inside the number's Field so Headless UI links them to the number input. */}
           {error && <Description className={fieldStyles.error}>{error}</Description>}
           {hint && <Description className={fieldStyles.hint}>{hint}</Description>}
+
         </Field>
       </div>
     </Fieldset>

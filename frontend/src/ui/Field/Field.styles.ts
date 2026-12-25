@@ -4,7 +4,7 @@ import type { FieldSize } from './types'
 
 const control =
   'w-full min-w-0 border-[1.5px] border-ink bg-surface font-body text-[15px] font-normal text-ink ' +
-  'placeholder:text-ink-5 disabled:cursor-not-allowed disabled:bg-sunken disabled:text-ink-4 aria-invalid:border-danger'
+  'placeholder:text-ink-4 disabled:cursor-not-allowed disabled:bg-sunken disabled:text-ink-4 aria-invalid:border-danger'
 
 const controlSizes: Record<FieldSize, string> = {
   md: 'h-[46px] rounded-field px-3.5',

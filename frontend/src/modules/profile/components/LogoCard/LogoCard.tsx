@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useRef } from 'react'
 
 import { Avatar, Button, buttonStyles, cardStyles, Spinner, StatusLine } from '@/ui'
 import { cx } from '@/utils/cx'
@@ -14,7 +14,15 @@ export interface LogoCardProps {
 /** The business logo: pick, preview, then upload; Account resizes and compresses it (PP-PROFILE-M01). */
 export function LogoCard({ profile, onUploaded }: LogoCardProps) {
   const inputId = useId()
-  const logo = useLogoUpload({ onUploaded })
+  const input = useRef<HTMLInputElement>(null)
+  // Cancel and a finished upload remove the buttons that were pressed: focus goes back to picking.
+  const logo = useLogoUpload({
+    onUploaded: (stored) => {
+      onUploaded(stored)
+      requestAnimationFrame(() => input.current?.focus())
+    },
+  })
+  const pickLabel = profile.logoUrl ? 'Choose a new logo' : 'Choose a logo'
   const uploading = logo.state === 'uploading'
   const showing = logo.preview ?? profile.logoUrl
 
@@ -39,30 +47,44 @@ export function LogoCard({ profile, onUploaded }: LogoCardProps) {
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <p className="m-0 text-meta text-ink-3">JPEG or PNG, up to 5 MB. We resize it to fit 512 × 512 and compress it, so it loads fast for guests.</p>
           <div className="flex flex-wrap gap-2">
-            {logo.state === 'previewing' || uploading ? (
-              <>
-                <Button size="md" loading={uploading} loadingText="Uploading…" onClick={() => void logo.upload()}>
-                  Upload logo
-                </Button>
-                <Button size="md" variant="secondary" disabled={uploading} onClick={logo.cancel}>
-                  Cancel
-                </Button>
-              </>
-            ) : (
-              <label htmlFor={inputId} className={cx(buttonStyles({ variant: 'secondary', size: 'md' }), 'cursor-pointer')}>
-                {profile.logoUrl ? 'Choose a new logo' : 'Choose a logo'}
-              </label>
-            )}
+            {/* Before its label, so the label can show the input's keyboard focus (peer). */}
             <input
+              ref={input}
               id={inputId}
+              aria-label={pickLabel}
               type="file"
               accept="image/jpeg,image/png"
-              className="sr-only"
+              className="peer sr-only"
               onChange={(event) => {
                 logo.pick(event.target.files?.[0])
                 event.target.value = ''
               }}
             />
+            {logo.state === 'previewing' || uploading ? (
+              <>
+                <Button size="md" loading={uploading} loadingText="Uploading…" onClick={() => void logo.upload()}>
+                  Upload logo
+                </Button>
+                <Button
+                  size="md"
+                  variant="secondary"
+                  disabled={uploading}
+                  onClick={() => {
+                    logo.cancel()
+                    requestAnimationFrame(() => input.current?.focus())
+                  }}
+                >
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <label
+                htmlFor={inputId}
+                className={cx(buttonStyles({ variant: 'secondary', size: 'md' }), 'cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sage-600')}
+              >
+                {pickLabel}
+              </label>
+            )}
           </div>
         </div>
       </div>

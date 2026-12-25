@@ -12,7 +12,8 @@ export type BookingAction = 'approve' | 'cancel' | 'archive' | 'unarchive'
 
 /** What just happened, for the page's status line (and Undo after an archive). */
 export interface BookingOutcome {
-  kind: 'approved' | 'declined' | 'cancelled' | 'archived' | 'restored'
+  /** approval-pending: Booking accepted the approval but hadn't confirmed it when we stopped asking. */
+  kind: 'approved' | 'approval-pending' | 'declined' | 'cancelled' | 'archived' | 'restored'
   booking: BookingDetails
 }
 
@@ -70,7 +71,10 @@ export function useBookingWorkflow() {
     pending,
     outcome,
     problem,
-    approve: useCallback((ref: string) => run(ref, 'approve', () => bookingService.approve(ref), () => 'approved'), [run]),
+    approve: useCallback(
+      (ref: string) => run(ref, 'approve', () => bookingService.approve(ref), (booking) => (booking.status === 'waiting' ? 'approval-pending' : 'approved')),
+      [run],
+    ),
     /** Declines a waiting request, or cancels a confirmed stay before it starts. */
     cancel: useCallback(
       (booking: { ref: string; status: BookingDetails['status'] }, reason?: string) =>

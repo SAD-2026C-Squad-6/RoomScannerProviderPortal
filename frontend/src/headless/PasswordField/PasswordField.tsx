@@ -1,7 +1,6 @@
 import { useId, useState } from 'react'
 
 import { TextField, type TextFieldProps } from '@/ui'
-import { cx } from '@/utils/cx'
 
 import { passwordStyles } from './PasswordField.styles'
 
@@ -51,8 +50,8 @@ export function PasswordField({ rules, visible, onVisibleChange, hideToggle, id,
       {rules && (
         <ul id={rulesId} className={passwordStyles.rules} aria-label="Password rules">
           {rules.map((rule) => (
-            <li key={rule.id} className={cx(passwordStyles.rule, rule.met && passwordStyles.ruleMet)}>
-              <span aria-hidden="true" className={cx(passwordStyles.dot, rule.met && passwordStyles.dotMet)} />
+            <li key={rule.id} className={rule.met ? passwordStyles.ruleMet : passwordStyles.ruleTodo}>
+              <span aria-hidden="true" className={rule.met ? passwordStyles.dotMet : passwordStyles.dotTodo} />
               {rule.label}
               <span className="sr-only">{rule.met ? ', done' : ', not yet'}</span>
             </li>

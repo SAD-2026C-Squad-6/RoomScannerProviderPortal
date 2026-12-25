@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+
 import { Button, Spinner } from '@/ui'
 import { cx } from '@/utils/cx'
 
@@ -11,20 +13,40 @@ export interface ArchivePromptProps {
   className?: string
 }
 
-/** The confirm, progress and failure lines under an Archive button (design "Rooms": Archive {room}?). */
+/**
+ * The confirm, progress and failure lines under an Archive button (design "Rooms": Archive {room}?).
+ * Takes focus when it opens or fails, and Escape keeps the room, like InlineConfirm.
+ */
 export function ArchivePrompt({ roomName, state, onArchive, onKeep, className }: ArchivePromptProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const line = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    // Each step replaces the button that was pressed, so focus follows to what replaced it.
+    if (state === 'archiving') line.current?.focus()
+    else if (state !== 'idle') box.current?.focus()
+  }, [state])
+
   if (state === 'idle') return null
-  const box = 'flex flex-wrap items-center justify-between gap-3 rounded-panel px-4 py-3.5 text-sm'
+  const boxStyles = 'flex flex-wrap items-center justify-between gap-3 rounded-panel px-4 py-3.5 text-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
   if (state === 'archiving')
     return (
-      <p role="status" className={cx(box, 'm-0 bg-sunken', className)}>
+      <p ref={line} tabIndex={-1} role="status" className={cx(boxStyles, 'm-0 bg-sunken', className)}>
         <span className="inline-flex items-center gap-2">
           <Spinner size={16} /> Archiving {roomName}…
         </span>
       </p>
     )
   return (
-    <div role={state === 'failed' ? 'alert' : 'group'} aria-label={state === 'failed' ? undefined : `Archive ${roomName}?`} className={cx(box, 'bg-danger-50', className)}>
+    <div
+      ref={box}
+      tabIndex={-1}
+      role={state === 'failed' ? 'alert' : 'group'}
+      aria-label={state === 'failed' ? undefined : `Archive ${roomName}?`}
+      className={cx(boxStyles, 'bg-danger-50', className)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onKeep()
+      }}
+    >
       <span>
         {state === 'failed' ? (
           <>

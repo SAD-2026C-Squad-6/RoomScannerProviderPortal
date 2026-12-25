@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { AsyncContent } from '@/headless'
 import { useAuthSession, useLogout } from '@/modules/auth'
@@ -18,6 +18,11 @@ export default function ProfilePage() {
   const [saves, setSaves] = useState(0)
   const [reloads, setReloads] = useState(0)
   const [conflict, setConflict] = useState(false)
+  const savedNote = useRef<HTMLDivElement>(null)
+  // A save starts the form again from what Account stored; focus goes to the line that says so.
+  useEffect(() => {
+    if (saves > 0) savedNote.current?.focus()
+  }, [saves])
   // After Reload, the form starts again only once the latest profile has arrived.
   const [awaitingReload, setAwaitingReload] = useState(false)
   const reloading = awaitingReload && profile.fetching
@@ -55,7 +60,11 @@ export default function ProfilePage() {
                   This profile changed elsewhere. Reload to see the latest.
                 </Notice>
               )}
-              {saves > 0 && !conflict && !reloads && <StatusLine>Saved. This is what your account holds now.</StatusLine>}
+              {saves > 0 && !conflict && !reloads && (
+                <div ref={savedNote} tabIndex={-1} className="outline-none">
+                  <StatusLine>Saved. This is what your account holds now.</StatusLine>
+                </div>
+              )}
               {reloading ? (
                 <Skeleton className="h-96 rounded-card" />
               ) : (

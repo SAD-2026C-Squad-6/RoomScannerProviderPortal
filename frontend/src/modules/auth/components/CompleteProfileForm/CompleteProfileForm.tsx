@@ -22,7 +22,7 @@ export function CompleteProfileForm({ onCancel }: CompleteProfileFormProps) {
   if (!email)
     return (
       <PageMessage
-        titleAs="h1"
+        titleAs="h2"
         eyebrow="Google sign-up"
         title="This sign-up step has ended"
         actions={

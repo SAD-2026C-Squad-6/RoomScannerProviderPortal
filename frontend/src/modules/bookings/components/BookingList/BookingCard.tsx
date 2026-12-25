@@ -22,8 +22,12 @@ export interface BookingCardProps {
   selected?: boolean
 }
 
-/** Grid shared by the workflow rows and their column headings. */
-export const workflowColumns = 'grid grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_88px_minmax(190px,auto)] items-center gap-3'
+/**
+ * Grid shared by the workflow rows and their column headings. Phones get a two-column card:
+ * guest and total, then the stay and the actions.
+ */
+export const workflowColumns =
+  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 md:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_88px_minmax(190px,auto)] md:gap-y-3'
 
 /** The default booking template: guest, booking number and room, stay, total and status. */
 export function BookingCard({ booking, variant = 'workflow', actions, href, selected = false }: BookingCardProps) {
@@ -59,16 +63,16 @@ export function BookingCard({ booking, variant = 'workflow', actions, href, sele
           {booking.ref}, {roomText(booking)}, {booking.branchName}
         </span>
       </span>
-      <span className="flex flex-col items-start">
+      <span className="order-3 flex flex-col items-start md:order-none">
         <span>{formatStay(booking.checkIn, booking.checkOut)}</span>
         <span className="text-meta text-ink-3">{nightsText(booking.nights)}</span>
         {arrival && <span className="mt-0.5 self-start rounded-full bg-warning-50 px-2 text-xs font-semibold whitespace-nowrap">{arrival}</span>}
       </span>
-      <span className={cx('text-right font-display font-bold tabular-nums', cancelled && 'text-ink-3 line-through')}>
+      <span className={cx('order-2 text-right font-display font-bold whitespace-nowrap tabular-nums md:order-none', cancelled && 'text-ink-3 line-through')}>
         {formatMoney(booking.total)}
         {cancelled && <span className="sr-only"> (not charged)</span>}
       </span>
-      <span className="flex flex-wrap items-center gap-2">{actions ?? <Badge tone={status.tone}>{status.label}</Badge>}</span>
+      <span className="order-4 flex flex-wrap items-center justify-end gap-2 md:order-none md:justify-start">{actions ?? <Badge tone={status.tone}>{status.label}</Badge>}</span>
     </div>
   )
 }

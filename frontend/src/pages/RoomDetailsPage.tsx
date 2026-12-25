@@ -33,6 +33,7 @@ export default function RoomDetailsPage() {
     return (
       <PageMessage
         titleAs="h1"
+        focusTitle
         eyebrow="Archived"
         tone="success"
         title={`${archived.name} is archived`}

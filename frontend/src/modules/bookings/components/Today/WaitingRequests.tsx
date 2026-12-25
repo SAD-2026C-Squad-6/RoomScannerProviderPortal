@@ -24,9 +24,8 @@ export interface WaitingRequestsProps {
 function RequestRow({ booking, workflow }: { booking: Booking; workflow: BookingWorkflow }) {
   const busy = workflow.pending[booking.ref]
   const arrival = arrivalText(booking.checkIn, todayIso())
-  const problem = workflow.problem?.ref === booking.ref ? workflow.problem.message : null
   return (
-    <div className="flex flex-col gap-2 px-5 py-3.5">
+    <div className="px-5 py-3.5">
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
           <Link to={paths.booking(booking.ref)} className="text-[15px] font-semibold text-ink no-underline hover:underline">
@@ -42,11 +41,6 @@ function RequestRow({ booking, workflow }: { booking: Booking; workflow: Booking
           Approve
         </Button>
       </div>
-      {problem && (
-        <p role="alert" className="m-0 text-sm text-danger">
-          {problem}
-        </p>
-      )}
     </div>
   )
 }
