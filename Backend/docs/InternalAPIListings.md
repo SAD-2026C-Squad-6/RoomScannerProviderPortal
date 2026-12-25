@@ -639,7 +639,7 @@ Branches, rooms, amenities and room images. Price, quantity, availability and di
 
 ### Endpoints
 
-Every path starts with `/api/v1/catalogue`.
+Every path starts with `/api/v1/catalogue`, except [ratings](#ratings).
 
 | Method | Path | What it does | Success |
 |---|---|---|---|
@@ -661,7 +661,21 @@ Every path starts with `/api/v1/catalogue`.
 | DELETE | `/rooms/{roomId}/images/{imageId}` | Delete an image | 200 |
 | GET | `/images/{imageId}` | The image file itself | 200 |
 
-Search and ratings are in the contract but not built yet.
+Search is in the contract but not built yet.
+
+### Ratings
+
+`GET /api/v1/ratings` returns the signed-in provider's own ratings and comments. CP owns them: every call asks CP, nothing is stored, and the numbers are shown exactly as CP sends them.
+
+| Query parameter | Meaning |
+|---|---|
+| `scope` | The parts wanted, separated by commas: `OVERALL`, `SERVICE`, `FRIENDLINESS`, `ROOM`. Leave it out for all of them. A part that isn't asked for is `null`, and the comments come with `OVERALL` |
+| `commentsCursor` | The `commentsCursor` of the previous reply, for the next comments |
+
+- **A provider without reviews** gets 200 with a `count` of 0 and an `average` of `null`. Show it as "no ratings yet", not as 0 stars.
+- **CP doesn't answer, or can't:** 503 `RATINGS_UNAVAILABLE`. Show "Ratings are unavailable right now." with a button to try again.
+- **An old or broken `commentsCursor`:** 400 `INVALID_REQUEST`, with `commentsCursor` in `details`. Start again without it.
+- **It can take up to 18 seconds** when CP is silent, because the service asks 4 times first. The API Gateway's timeout for this path must be longer than that, for example 20 seconds.
 
 ### Where it differs from the contract
 
@@ -718,6 +732,7 @@ Lists come in pages: `{ "items": [...], "nextCursor": "..." }`. Send `nextCursor
 | 413 | `PAYLOAD_TOO_LARGE` | The image is over 5 MB |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | The file isn't a JPEG or PNG |
 | 422 | `INVALID_REQUEST` | A field is missing, out of range, or not one this request takes |
+| 503 | `RATINGS_UNAVAILABLE` | CP didn't give the ratings. Try again later |
 | 500, 503 | `SERVICE_UNAVAILABLE` | Our fault, or the database is down (503, try again) |
 
 ### Editing and `version`
@@ -833,7 +848,7 @@ The Catalogue listens with the consumer group `<Provider Portal Kafka username>.
 
 ### Request and reply with the Customer Portal
 
-The Java package `partner` sends our requests to CP and answers theirs over Kafka. The topics, message format and waits follow the external API contract. The operations we answer so far are listed at the end of this section; search and ratings will follow.
+The Java package `partner` sends our requests to CP and answers theirs over Kafka. The topics, message format and waits follow the external API contract. The operations we answer so far are listed at the end of this section; search will follow.
 
 | Topic | Who writes | What's in it |
 |---|---|---|
@@ -869,6 +884,7 @@ A reply has the same fields, repeats the request's `correlationId` and adds `ok`
 
 - We wait 5 seconds, then send the same message again up to 3 times, waiting 1, 3 and 9 seconds. After 18 seconds CP counts as unavailable, and a reply that comes later is dropped.
 - A resend is identical, `sentAt` included, because CP keeps a hash of each message and treats the same `messageId` with a different body as a conflict.
+- So far we ask one thing: `rating.stats.get`, with the `providerId` as the key, for [ratings](#ratings).
 - The Kafka headers `correlationId` and `replyTopic` repeat what the reader needs without opening the message.
 
 **When CP asks us**
