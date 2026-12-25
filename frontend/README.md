@@ -31,6 +31,7 @@ docker run -p 3000:80 pp-frontend
 
 ```
 src/
+  app/              router, layouts, route guards, app shell (top nav, phone bottom bar), error pages
   pages/            route-level pages
   modules/<name>/   auth, profile, rooms, discounts, bookings, ratings, pms
     components/     UI only
@@ -52,7 +53,7 @@ Configured as `no-restricted-imports` / `no-restricted-globals` overrides in [`.
 
 | Layer | May not import / use |
 |---|---|
-| UI (`components/`, `pages/`, `App.tsx`) | services, `shared/http`, `shared/operations`, `state`, `@headlessui/react`, `fetch` |
+| UI (`components/`, `pages/`, `app/`) | services, `shared/http`, `shared/operations`, `state`, `@headlessui/react`, `fetch` |
 | Hooks | components, pages, `shared/http`, `@headlessui/react`, `fetch` |
 | Services | components, hooks, pages, `state`, `headless`, React, `fetch` (use `shared/http`) |
 | `ui/` | modules, pages, `app`, `headless`, `shared`, `state`, `@headlessui/react`, the router |
@@ -121,6 +122,13 @@ Module hooks read and write server data through three small hooks; pages never s
 | `useApiMutation(action, { invalidates })` | One write action with `pending` and `error`. A second call while pending is ignored. `invalidates` refreshes other queries by key prefix (e.g. the Bookings badge) |
 
 `toUserError(error, { subject })` turns any failure into `{ kind, title, message, fields, retryable, reference }` in plain words. Sign-in being unavailable is kept apart from wrong details (PP-LOGIN-U06), and a stale version keeps the server's `current` data. `toSubmitFailure` is `useForm`'s `mapError`. The page-level views are `ErrorPage`, `AsyncContent` and `ConflictNotice` in `src/headless/Feedback`, and `PageMessage` in `src/ui`. Success is an inline `StatusLine` next to the button that caused it, as in the design; there are no toasts.
+
+## Routes and shell (`src/app`)
+
+- Paths live in `config/routes.ts` (`paths.room(id)`), and the navigation in `config/navigation.ts`. Pages load on demand.
+- `SessionGate` (auth module) holds the app until the start-up sign-in check is done. `RequireAuth` sends visitors to `/login` and brings them back afterwards; `GuestOnly` keeps signed-in users off the sign-in pages.
+- On tablets and desktops the design's top pill navigation is used. On phones a bottom bar holds Today, Bookings, Rooms and Search, and the rest sits under More.
+- A crashed page shows `RouteErrorPage` in place of that page only; unknown paths show `NotFoundPage`. An offline banner appears when the device loses its connection.
 
 ## Mock backend and adapting to the real one
 
