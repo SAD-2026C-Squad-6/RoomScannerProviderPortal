@@ -24,12 +24,28 @@ export interface LoginCredentials {
   password: string
 }
 
-/** A new host account (PP-REG-S01). Phone as +<dial code><digits>; country as an ISO code. */
-export interface Registration {
+/** A new host account (PP-REG-S01). */
+export interface Registration extends BusinessDetails {
   email: string
-  phone: string
-  countryOfResidence: string
-  companyName: string
-  address: string
   password: string
 }
+
+/** Business details asked at sign-up and, for Google accounts, after the first Google sign-in. */
+export interface BusinessDetails {
+  companyName: string
+  /** ISO code (PP-REG-S04). */
+  countryOfResidence: string
+  /** +<dial code><digits>. */
+  phone: string
+  address: string
+}
+
+/** A Google account with no host account yet: finish sign-up before the ticket runs out (PP-REG-U02). */
+export interface GoogleSignup {
+  ticket: string
+  email: string
+  /** Epoch milliseconds. */
+  expiresAt: number
+}
+
+export type GoogleSignInResult = { kind: 'signed-in'; session: AuthSession } | { kind: 'signup-required'; signup: GoogleSignup }
