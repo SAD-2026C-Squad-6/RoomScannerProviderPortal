@@ -81,6 +81,22 @@
       }
     },
     {
+      "files": ["src/ui/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["@/modules", "@/modules/**", "@/pages/**", "@/app", "@/app/**", "@/headless", "@/headless/**"], "message": "src/ui holds styled presentation only: it must not depend on modules, pages, the app shell or the headless layer." },
+              { "group": ["@/shared", "@/shared/**", "@/state", "@/state/**", "**/services", "**/services/**", "axios"], "message": "src/ui renders props only: no services, HTTP, shared hooks or global state." },
+              { "group": ["@headlessui/**"], "message": "Only src/headless may import @headlessui/react." },
+              { "group": ["react-router", "react-router-dom"], "message": "src/ui is router-agnostic: style a router Link with buttonStyles() in the caller instead." }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/shared/**"],
       "rules": {
         "no-restricted-imports": [

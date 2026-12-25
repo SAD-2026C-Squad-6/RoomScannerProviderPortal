@@ -35,6 +35,7 @@ src/
     components/     UI only
     hooks/          state + behaviour; the only callers of services
     services/       the only code that knows URLs
+  ui/               styled presentation components (Button, Field, Card, Badge, Notice…); no behaviour
   headless/         the only place that imports @headlessui/react
   shared/http/      HTTP library (GET/POST/PUT/PATCH/DELETE)
   shared/operations/ poller for 202 + operationId responses
@@ -53,6 +54,7 @@ Configured as `no-restricted-imports` / `no-restricted-globals` overrides in [`.
 | UI (`components/`, `pages/`, `App.tsx`) | services, `shared/http`, `shared/operations`, `state`, `@headlessui/react`, `fetch` |
 | Hooks | components, pages, `shared/http`, `@headlessui/react`, `fetch` |
 | Services | components, hooks, pages, `state`, `headless`, React, `fetch` (use `shared/http`) |
+| `ui/` | modules, pages, `app`, `headless`, `shared`, `state`, `@headlessui/react`, the router |
 | `headless/` | modules, pages, services, HTTP, `state` (callbacks through props only) |
 | `shared/` | modules, pages, `headless` |
 | `state/` | modules, pages, `headless`, `shared` |
@@ -65,6 +67,18 @@ If a rule blocks you, the dependency is probably pointing the wrong way. Fix the
 Rules: UI -> hook -> service (UI never calls a service directly); no `fetch` in UI files; strict TypeScript; every page responsive from 375 px to 1440 px.
 
 Import with the `@/` alias (`@/shared/http`), which maps to `src/`.
+
+## Styled components (`src/ui`)
+
+Every page reuses the same styled components instead of repeating classes (FE-M01). Each is a package with its markup (`X.tsx`), classes (`X.styles.ts`), types and tests in separate files (FE-M02). Design tokens (colours, radii, the hard card shadow, type sizes) are defined once in `src/index.css` with Tailwind's `@theme`.
+
+```tsx
+import { Button, buttonStyles, Card, Notice, PageHeader, TextField } from '@/ui'
+
+<PageHeader title="Rooms" actions={<Button variant="secondary">Add branch</Button>} />
+<TextField label="Room name" error={errors.name} value={name} onChange={onName} />
+<Link to="/rooms" className={buttonStyles({ variant: 'secondary' })}>All rooms</Link>
+```
 
 ## Global state (`src/state`)
 
