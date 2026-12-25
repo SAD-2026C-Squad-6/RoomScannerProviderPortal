@@ -19,3 +19,10 @@ export const roomLimits = {
 
 /** New rooms are priced in USD, as the design's "Price a night (USD)". */
 export const listingCurrency = 'USD'
+
+/** Discount packages (design "Discounts": a whole percent from 1 to 50). */
+export const discountLimits = {
+  nameMaxLength: 60,
+  minPercent: 1,
+  maxPercent: 50,
+} as const

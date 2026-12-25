@@ -97,6 +97,23 @@ export const endpoints = {
     roomBookings: (roomId: string) => `/api/v1/rooms/${id(roomId)}/bookings`,
   },
 
+  /**
+   * Discount packages and room policies, owned by Booking and Payment. NOT in a contract yet:
+   * proposal in frontend/context.md §10.2. Same seams as `booking` above.
+   */
+  discounts: {
+    /** GET ?status&cursor&limit → DiscountPackagePage · POST CreateDiscountPackageRequest → 201 DiscountPackage. */
+    packages: '/api/v1/discounts',
+    /** PATCH PatchDiscountPackageRequest (with version) → DiscountPackage. Applies to new quotes only. */
+    package: (packageId: string) => `/api/v1/discounts/${id(packageId)}`,
+    /** POST → DiscountPackage (CANCELLED); its rooms go back to full price. Repeatable. */
+    cancel: (packageId: string) => `/api/v1/discounts/${id(packageId)}/cancel`,
+    /** GET ?cursor&limit → RoomPolicyPage: every room with its price and package. */
+    roomPolicies: '/api/v1/discounts/rooms',
+    /** PUT { packageId | null } → RoomPolicy. One package per room; replaces the current one. */
+    roomPolicy: (roomId: string) => `/api/v1/rooms/${id(roomId)}/discount`,
+  },
+
   /** Account Service profile and PMS subscription. Proposed (context.md §10.2), not in a contract yet. */
   account: {
     /** GET → ProfileDto · PATCH PatchProfileRequest (with version) → ProfileDto. */

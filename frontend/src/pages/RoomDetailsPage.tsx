@@ -5,6 +5,7 @@ import { roomStatusDisplay, roomTypeLabels } from '@/config/reference'
 import { paths } from '@/config/routes'
 import { AsyncContent } from '@/headless'
 import { RoomBookingHistory } from '@/modules/bookings'
+import { RoomPackageCard } from '@/modules/discounts'
 import {
   ArchiveRoomCard,
   EditRoomForm,
@@ -91,6 +92,9 @@ export default function RoomDetailsPage() {
               </div>
               <div className="flex flex-col gap-6">
                 <RoomPriceCard room={room} />
+                {room.status === 'on-sale' && room.sellable && (
+                  <RoomPackageCard roomId={room.id} roomName={room.name} packageId={room.sellable.discount?.packageId ?? null} price={room.sellable.pricePerNight} />
+                )}
                 {room.status !== 'archiving' && <ArchiveRoomCard room={room} onArchived={setArchived} />}
               </div>
             </div>

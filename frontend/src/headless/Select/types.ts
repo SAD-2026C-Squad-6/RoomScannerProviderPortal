@@ -24,6 +24,8 @@ export interface SelectProps<V> {
    * field: a form control with its label above.
    */
   variant?: 'pill' | 'field'
+  /** Field variant: keep the label for screen readers only (a picker in a table row). */
+  hideLabel?: boolean
   /** Shown when no option matches the value. */
   placeholder?: string
   disabled?: boolean

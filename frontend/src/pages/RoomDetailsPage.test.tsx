@@ -41,6 +41,7 @@ afterEach(() => mockServer.events.removeAllListeners())
 
 describe('RoomDetailsPage', () => {
   it('shows the room, its photos and what guests pay (PP-ROOM-S03)', async () => {
+    mockRoom('r-deluxe').packageId = null
     renderPage()
     expect(await screen.findByRole('heading', { level: 1, name: 'Deluxe Double' })).toBeInTheDocument()
     expect(await screen.findByText('Sunrise Da Lat, double bed, sleeps 3 guests')).toBeInTheDocument()
@@ -61,8 +62,17 @@ describe('RoomDetailsPage', () => {
     expect(entries[2]).toHaveTextContent('Completed')
   })
 
+  it('changes the room’s Premium discount package from its page (PP-DISCOUNT-S01)', async () => {
+    renderPage()
+    const card = await screen.findByRole('region', { name: 'Discount for Premium members' })
+    await userEvent.click(await within(card).findByRole('button', { name: /Discount package/ }))
+    await userEvent.click(screen.getByRole('option', { name: /Long Stay −15%/ }))
+    expect(await within(card).findByText('Deluxe Double is on Long Stay −15% for Premium members.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('region', { name: 'What guests pay a night' })).toHaveTextContent('$132.23'))
+    expect(mockRoom('r-deluxe').packageId).toBe('p-longstay')
+  })
+
   it('shows the discounted price beside the full one', async () => {
-    mockRoom('r-deluxe').sellable!.discount = { packageId: 'p-winter', name: 'Winter Saver', type: 'PERCENT', value: 10, currency: null, effectiveUntil: null }
     renderPage()
     const price = await screen.findByRole('region', { name: 'What guests pay a night' })
     expect(price).toHaveTextContent('$140')
