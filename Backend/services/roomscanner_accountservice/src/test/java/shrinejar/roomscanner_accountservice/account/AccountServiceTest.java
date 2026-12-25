@@ -11,12 +11,14 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,6 +37,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import shrinejar.roomscanner_accountservice.account.lib.CloudinaryClient;
 import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryModel;
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
 import shrinejar.roomscanner_accountservice.shared.FieldErrorsException;
@@ -58,7 +61,7 @@ class AccountServiceTest {
     private final AccountRepository shards = mock(AccountRepository.class);
     private final AccountRouteCache routes = mock(AccountRouteCache.class);
     private final PasswordEncoder encoder = new BCryptPasswordEncoder(4);   // lowest cost, to keep tests fast
-    private final AccountService service = new AccountService(directory, shards, routes, encoder);
+    private final AccountService service = new AccountService(directory, shards, routes, mock(CloudinaryClient.class), encoder, Map.of());
 
     @BeforeEach
     void directoryAcceptsTheClaim() {
@@ -385,6 +388,39 @@ class AccountServiceTest {
 
         assertThat(service.findLoginAccountById(ACCOUNT_ID)).isEmpty();
         verify(shards).findById((short) 2, ACCOUNT_ID);
+    }
+
+    // The cached route still says shard 1, but the account has moved to shard 2
+    private void accountHasMovedToShard2() {
+        when(routes.findByEmail("mai@gmail.com")).thenReturn(Optional.of(ROUTE));
+        when(routes.findByPhone("+61", "412345678")).thenReturn(Optional.of(ROUTE));
+        when(routes.findById(ACCOUNT_ID)).thenReturn(Optional.of(ROUTE));
+        when(directory.findByEmail("mai@gmail.com")).thenReturn(Optional.of(MAI_ROW));
+        when(directory.findByPhone("+61", "412345678")).thenReturn(Optional.of(MAI_ROW));
+        when(directory.findById(ACCOUNT_ID)).thenReturn(Optional.of(MAI_ROW));
+        when(shards.findById((short) 2, ACCOUNT_ID)).thenReturn(Optional.of(storedAccount("hash-1", AuthProvider.LOCAL, true)));
+        when(shards.updateEmailVerified((short) 2, ACCOUNT_ID)).thenReturn(true);
+    }
+
+    @Test
+    void anOldCachedRouteIsCorrectedForEveryLookup() {
+        accountHasMovedToShard2();
+
+        assertThat(service.findLoginAccountByEmail("mai@gmail.com")).isPresent();
+        assertThat(service.findLoginAccountByPhone("+61", "412345678")).isPresent();
+        assertThat(service.findLoginAccountById(ACCOUNT_ID)).isPresent();
+        assertThat(service.activateAccount(ACCOUNT_ID)).isTrue();
+
+        // Each time the new route replaces the old one in the cache
+        verify(routes, times(4)).save(MAI_ROW);
+    }
+
+    @Test
+    void anOldPhoneNumberInTheCacheDoesNotFindTheMovedAccount() {
+        accountHasMovedToShard2();
+        when(routes.findByPhone("+84", "912345678")).thenReturn(Optional.of(ROUTE));
+
+        assertThat(service.findLoginAccountByPhone("+84", "912345678")).isEmpty();
     }
 
     private static NewAccountRequest request(String password) {

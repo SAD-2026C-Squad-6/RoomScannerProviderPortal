@@ -10,4 +10,6 @@ interface AccountInternalApi {
     ProfileResponse getProfile(UUID accountId);
 
     ProfileResponse updateProfile(UUID accountId, UpdateProfileRequest request);
+
+    ProfileResponse updateLogo(UUID accountId, byte[] image);
 }

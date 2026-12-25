@@ -99,6 +99,35 @@ class AccountRepository {
         return updatedRows == 1;
     }
 
+    // Returns false when the version is no longer the one that was read
+    boolean updateLogo(short shardId, UUID accountId, long version, String logoStorageKey) {
+        int updatedRows = clientFor(shardId)
+            .sql("UPDATE accounts SET logo_storage_key = :logoStorageKey, version = version + 1 WHERE id = :id AND version = :version")
+            .param("logoStorageKey", logoStorageKey)
+            .param("id", accountId)
+            .param("version", version)
+            .update();
+        return updatedRows == 1;
+    }
+
+    // Returns false when the version is no longer the one that was read
+    boolean delete(short shardId, UUID accountId, long version) {
+        int deletedRows = clientFor(shardId)
+            .sql("DELETE FROM accounts WHERE id = :id AND version = :version")
+            .param("id", accountId)
+            .param("version", version)
+            .update();
+        return deletedRows == 1;
+    }
+
+    // Removes what an unfinished move left behind. Only for a shard the directory does not point to
+    void deleteLeftover(short shardId, UUID accountId) {
+        clientFor(shardId)
+            .sql("DELETE FROM accounts WHERE id = :id")
+            .param("id", accountId)
+            .update();
+    }
+
     private static AccountModel mapAccount(ResultSet rs, int rowNumber) throws SQLException {
         String providerType = rs.getString("provider_type");
         return new AccountModel(

@@ -108,4 +108,16 @@ class AccountRouteCacheTest {
 
         verify(redis).delete("route:phone:+84:912345678");
     }
+
+    @Test
+    void deletingAnAccountRemovesAllItsRoutes() {
+        UUID accountId = UUID.randomUUID();
+
+        cache.delete(new AccountDirectoryEntryModel(accountId, "mai@gmail.com", "+61", "412345678", (short) 2, "google-sub-1"));
+
+        verify(redis).delete("route:email:mai@gmail.com");
+        verify(redis).delete("route:phone:+61:412345678");
+        verify(redis).delete("route:id:" + accountId);
+        verify(redis).delete("route:google:google-sub-1");
+    }
 }

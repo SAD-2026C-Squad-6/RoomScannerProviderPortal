@@ -1,6 +1,7 @@
 package shrinejar.roomscanner_apigateway.route;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
@@ -121,11 +122,32 @@ class AccountRoutesTest {
     }
 
     @Test
+    void aFiveMegabyteLogoReachesAccountUnchanged() throws Exception {
+        when(accessTokenReader.readBearerToken("Bearer good"))
+                .thenReturn(Optional.of(new AccessToken("token-1", "account-1", Instant.now().plusSeconds(600))));
+        String body = "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\n"
+                + "x".repeat(5 * 1024 * 1024) + "\r\n--b--\r\n";
+
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + PROFILE + "/logo"))
+                .header("Content-Type", "multipart/form-data; boundary=b")
+                .header("Authorization", "Bearer good")
+                .PUT(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse<String> reply = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, reply.statusCode());
+        assertEquals(1, received.size());
+        assertTrue(received.get(0).equals("PUT " + PROFILE + "/logo " + body + " null"), "the body was changed");
+        assertEquals("account-1", receivedProviderId);
+    }
+
+    @Test
     void profileNeedsASignedInProvider() throws Exception {
         when(accessTokenReader.readBearerToken("Bearer good")).thenReturn(Optional.empty());
 
         assertEquals(401, send("GET", PROFILE).statusCode());
         assertEquals(401, send("PATCH", PROFILE).statusCode());
+        assertEquals(401, send("PUT", PROFILE + "/logo").statusCode());
         assertEquals(List.of(), received);
     }
 

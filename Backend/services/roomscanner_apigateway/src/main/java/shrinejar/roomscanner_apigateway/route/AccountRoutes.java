@@ -60,6 +60,7 @@ class AccountRoutes {
         return route("profile")
                 .GET(ACCOUNT + "/me", http())
                 .PATCH(ACCOUNT + "/me", http())
+                .PUT(ACCOUNT + "/me/logo", http())
                 .filter(tokenCheckFilter)
                 .filter(lb(SERVICE))
                 .build();

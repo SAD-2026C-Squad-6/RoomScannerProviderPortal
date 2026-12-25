@@ -11,6 +11,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -41,6 +43,16 @@ class DatabaseConfigs {
         shards.forEach((number, dataSource) -> clients.put(number, JdbcClient.create(dataSource)));
 
         return clients;
+    }
+
+    @Bean
+    Map<Short, PlatformTransactionManager> accountDBTransactionManagers(@Qualifier("accountDBDataSources") Map<Short, DataSource> shards) {
+        Map<Short, PlatformTransactionManager> managers = new LinkedHashMap<>();
+
+        // Create a transaction manager for each of the connection pools
+        shards.forEach((number, dataSource) -> managers.put(number, new DataSourceTransactionManager(dataSource)));
+
+        return managers;
     }
 
     // ---------- Account directory ----------
