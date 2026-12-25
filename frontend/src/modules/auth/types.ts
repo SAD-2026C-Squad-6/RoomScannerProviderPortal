@@ -16,3 +16,10 @@ export interface AuthSession {
   expiresIn: number
   user: AuthUser
 }
+
+export interface LoginCredentials {
+  identifierType: 'EMAIL' | 'PHONE'
+  /** Email, or the phone as +<dial code><digits> (the registered representation). */
+  identifier: string
+  password: string
+}
