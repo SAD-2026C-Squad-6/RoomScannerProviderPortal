@@ -844,7 +844,7 @@ A message that can never work (broken JSON, a missing or wrong field) is set asi
 
 To replay one, fix the cause and send its value again to the original topic.
 
-The Catalogue listens with the consumer group `<Provider Portal Kafka username>.catalogue`, so its container needs `KAFKA_PROVIDER_PORTAL_USERNAME` and `KAFKA_PROVIDER_PORTAL_PASSWORD`. `KAFKA_LISTENERS_ENABLED=false` turns listening off, for example to run the service without Kafka.
+The Catalogue listens with the consumer group `<Provider Portal Kafka username>.catalogue`, so its container needs `KAFKA_PROVIDER_PORTAL_USERNAME` and `KAFKA_PROVIDER_PORTAL_PASSWORD`. `KAFKA_LISTENERS_ENABLED=false` turns listening off, for example to run the service without Kafka. If Kafka refuses its login or a permission, the Catalogue tries again every 5 seconds, so it can start before `kafka-setup` has finished.
 
 ### Request and reply with the Customer Portal
 
