@@ -53,6 +53,15 @@ export const endpoints = {
   ratings: '/api/v1/ratings',
 
   /**
+   * Booking and Payment Service. NOT in the contract yet: these follow the proposal in
+   * frontend/context.md §10.2 until the Booking contract is published.
+   */
+  booking: {
+    /** GET ?from&to (ISO dates, `to` exclusive) → RoomAvailability: remaining quantity per night. */
+    roomAvailability: (roomId: string) => `/api/v1/rooms/${id(roomId)}/availability`,
+  },
+
+  /**
    * Account Service auth. NOT in the contract yet: these follow the proposal in
    * frontend/context.md §10 until the Account contract is published. The HTTP library uses `refresh` for the 401 → refresh cycle.
    */

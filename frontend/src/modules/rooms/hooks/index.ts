@@ -1,0 +1,16 @@
+export { useRooms } from './useRooms'
+export type { RoomsState } from './useRooms'
+export { useRoomDetails } from './useRoomDetails'
+export type { RoomDetailsState } from './useRoomDetails'
+export { useBranches, useAmenityOptions } from './useCatalogueReference'
+export type { BranchesState, AmenityOptionsState } from './useCatalogueReference'
+export { useRoomAmenities } from './useRoomAmenities'
+export type { RoomAmenitiesState } from './useRoomAmenities'
+export { useRoomImages } from './useRoomImages'
+export type { RoomImagesState, GalleryImage } from './useRoomImages'
+export { useRoomAvailability, availabilityLevel } from './useRoomAvailability'
+export type { RoomAvailabilityState, AvailabilityLevel } from './useRoomAvailability'
+export { canEditRoom } from './roomErrors'
+
+// View-model types for UI: components may not import the services layer, even for types.
+export type { AmenityOption, Branch, Money, NightAvailability, Room, RoomImage, RoomSellable, RoomStatus } from '../services'
