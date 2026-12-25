@@ -35,7 +35,7 @@ export function SearchableSelect<V>({
       <Label htmlFor={id} className={fieldStyles.label}>
         {label}
       </Label>
-      <Combobox value={value} onChange={onChange} onClose={() => setQuery('')} immediate>
+      <Combobox value={value} onChange={onChange} onClose={() => setQuery('')}>
         <div className={searchableSelectStyles.wrap}>
           <ComboboxInput
             id={id}

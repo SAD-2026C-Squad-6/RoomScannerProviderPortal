@@ -4,7 +4,7 @@
  */
 import { http, HttpResponse } from 'msw'
 
-import { mockSessionStorageKey, resetMockDb } from '@/mocks'
+import { issueToken, mockSessionStorageKey, resetMockDb } from '@/mocks'
 import { mockServer } from '@/mocks/node'
 import { sessionBridge } from '@/state'
 
@@ -29,4 +29,9 @@ export function signInForNextRender(email = 'owner@sunrisehomestay.vn') {
     mockSessionStorageKey,
     JSON.stringify({ id: 'p1', email, companyName: 'Sunrise Homestay', role: 'PROVIDER', authMethod: 'LOCAL', countryOfResidence: 'VN', pmsEntitled: false }),
   )
+}
+
+/** For component tests without the app shell: API calls carry a valid mock access token. */
+export function authorizeMockApi() {
+  sessionBridge.setAccessToken(issueToken(3600), 3600)
 }
