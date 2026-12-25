@@ -1,0 +1,54 @@
+package shrinejar.roomscanner_apigateway.config;
+
+import static org.springframework.cloud.gateway.server.mvc.filter.LoadBalancerFilterFunctions.lb;
+import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
+import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
+import static shrinejar.roomscanner_apigateway.filter.LoginCircuitBreaker.buildLoginBreaker;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.ServerResponse;
+
+import shrinejar.roomscanner_apigateway.filter.SignOutFilter;
+
+/** The routes to the Account Service. Only the paths listed here can be reached through the gateway. */
+@Configuration
+class AccountRouteConfig {
+
+    private static final String SERVICE = "account-service";
+    private static final String AUTH = "/api/v1/auth";
+
+    // Sign-up, activation and token refresh: forwarded as they are
+    @Bean
+    RouterFunction<ServerResponse> accountRoute() {
+        return route("account")
+                .POST(AUTH + "/form-register", http())
+                .POST(AUTH + "/activate", http())
+                .POST(AUTH + "/resend-activation", http())
+                .POST(AUTH + "/sso-register", http())
+                .POST(AUTH + "/refresh", http())
+                .filter(lb(SERVICE))
+                .build();
+    }
+
+    // The breaker is listed before lb, so it also covers "no Account instance is registered"
+    @Bean
+    RouterFunction<ServerResponse> signInRoute() {
+        return route("sign-in")
+                .POST(AUTH + "/form-sign-in", http())
+                .POST(AUTH + "/sso-sign-in", http())
+                .filter(buildLoginBreaker())
+                .filter(lb(SERVICE))
+                .build();
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> signOutRoute(SignOutFilter signOutFilter) {
+        return route("sign-out")
+                .POST(AUTH + "/sign-out", http())
+                .filter(signOutFilter)
+                .filter(lb(SERVICE))
+                .build();
+    }
+}

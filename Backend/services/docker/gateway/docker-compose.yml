@@ -5,7 +5,7 @@ services:
   api-gateway:
     build: ../../roomscanner_apigateway
     ports:
-      - "8080:8080"
+      - "80:8080"
     develop:
       watch:
         - action: rebuild
@@ -15,6 +15,34 @@ services:
             - .vscode/
     environment:
       EUREKA_URL: ${EUREKA_URL:-http://${EUREKA_USER}:${EUREKA_PASS}@service-discovery:8761/eureka/}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
+      RATE_LIMIT_CAPACITY: ${RATE_LIMIT_CAPACITY:-20}
+      RATE_LIMIT_REFILL_PER_MINUTE: ${RATE_LIMIT_REFILL_PER_MINUTE:-100}
+      SPRING_DATA_REDIS_HOST: gateway-redis
+      GATEWAY_REDIS_PASS: ${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}
+      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?Set AUTH_ENCRYPTION_KEY in .env}
+      AUTH_VERIFY_KEY: ${AUTH_VERIFY_KEY:?Set AUTH_VERIFY_KEY in .env}
+    depends_on:
+      gateway-redis:
+        condition: service_healthy
+    networks:
+      - app-net
+
+  # The gateway's Redis: the deny list of signed-out tokens
+  gateway-redis:
+    image: redis:7-alpine
+    # appendonly writes each change to disk, so a restart does not bring signed-out tokens back
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}"]
+    volumes:
+      - gateway-redis-data:/data
+    environment:
+      # redis-cli reads the password from here, so the health check can log in
+      REDISCLI_AUTH: ${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     networks:
       - app-net
 
@@ -39,3 +67,6 @@ services:
 networks:
   app-net:
     driver: bridge
+
+volumes:
+  gateway-redis-data:

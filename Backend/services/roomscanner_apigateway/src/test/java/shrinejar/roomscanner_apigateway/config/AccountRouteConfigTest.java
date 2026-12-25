@@ -1,0 +1,144 @@
+package shrinejar.roomscanner_apigateway.config;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import com.sun.net.httpserver.HttpServer;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import shrinejar.roomscanner_apigateway.filter.token.AccessToken;
+import shrinejar.roomscanner_apigateway.filter.token.AccessTokenReader;
+import shrinejar.roomscanner_apigateway.filter.token.RevokedTokenRepository;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"eureka.client.enabled=false", "app.rate-limit.capacity=1000"})
+class AccountRouteConfigTest {
+
+    private static final String AUTH = "/api/v1/auth";
+
+    static final List<String> received = new ArrayList<>();
+    static volatile int signInStatus = 200;
+    static final HttpServer account = startStandIn();
+
+    @LocalServerPort
+    int port;
+    @Autowired
+    CircuitBreakerRegistry breakers;
+    @MockitoBean
+    AccessTokenReader accessTokenReader;
+    @MockitoBean
+    RevokedTokenRepository revokedTokenRepository;
+
+    // Stands in for the registry: account-service is the stand-in above
+    @DynamicPropertySource
+    static void findAccount(DynamicPropertyRegistry registry) {
+        registry.add("spring.cloud.discovery.client.simple.instances.account-service[0].uri",
+                () -> "http://127.0.0.1:" + account.getAddress().getPort());
+    }
+
+    @BeforeEach
+    void resetState() {
+        received.clear();
+        signInStatus = 200;
+        breakers.circuitBreaker("login").reset();
+    }
+
+    @Test
+    void forwardsEveryAuthPathWithItsBodyAndCookies() throws Exception {
+        for (String name : List.of("form-register", "activate", "resend-activation", "sso-register", "refresh",
+                "form-sign-in", "sso-sign-in", "sign-out")) {
+            received.clear();
+            HttpResponse<String> reply = send("POST", AUTH + "/" + name);
+
+            assertEquals(200, reply.statusCode(), name);
+            assertEquals(List.of("POST " + AUTH + "/" + name + " {\"a\":1} refresh-token=abc"), received);
+            assertEquals("refresh-token=new", reply.headers().firstValue("set-cookie").orElse(""), name);
+        }
+    }
+
+    @Test
+    void forwardsNothingElse() throws Exception {
+        assertEquals(404, send("GET", AUTH + "/form-sign-in").statusCode());
+        assertEquals(404, send("POST", AUTH + "/anything-else").statusCode());
+        assertEquals(404, send("POST", AUTH + "/refresh/more").statusCode());
+        assertEquals(List.of(), received);
+    }
+
+    @Test
+    void signOutListsTheTokenOnItsWay() throws Exception {
+        when(accessTokenReader.readBearerToken("Bearer good"))
+                .thenReturn(Optional.of(new AccessToken("token-1", "account-1", Instant.now().plusSeconds(600))));
+
+        assertEquals(200, send("POST", AUTH + "/sign-out").statusCode());
+
+        verify(revokedTokenRepository).saveRevokedToken(eq("token-1"), eq("account-1"), any(Duration.class));
+        assertEquals(1, received.size());
+    }
+
+    @Test
+    void bothSignInPathsShareOneBreaker() throws Exception {
+        signInStatus = 503;
+        for (int i = 0; i < 5; i++) {
+            assertEquals(503, send("POST", AUTH + "/sso-sign-in").statusCode());
+        }
+
+        assertEquals(CircuitBreaker.State.OPEN, breakers.circuitBreaker("login").getState());
+        assertEquals(503, send("POST", AUTH + "/form-sign-in").statusCode());
+        assertEquals(5, received.size());   // the last request never reached Account
+    }
+
+    private HttpResponse<String> send(String method, String path) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .method(method, HttpRequest.BodyPublishers.ofString("{\"a\":1}"))
+                .header("Content-Type", "application/json")
+                .header("Cookie", "refresh-token=abc")
+                .header("Authorization", "Bearer good")
+                .build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpServer startStandIn() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/", exchange -> {
+                String path = exchange.getRequestURI().getPath();
+                received.add(exchange.getRequestMethod() + " " + path + " "
+                        + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8) + " "
+                        + exchange.getRequestHeaders().getFirst("Cookie"));
+                exchange.getResponseHeaders().add("Set-Cookie", "refresh-token=new");
+                exchange.sendResponseHeaders(path.endsWith("-sign-in") ? signInStatus : 200, -1);
+                exchange.close();
+            });
+            server.start();
+            return server;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

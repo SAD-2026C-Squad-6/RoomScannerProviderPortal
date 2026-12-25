@@ -22,7 +22,7 @@ services:
       EUREKA_INSTANCE_IPADDRESS: ${ACCOUNT_HOST:-account-service}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost/auth/google/callback}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-${FRONTEND_URL:-http://localhost}/auth/google/callback}
       AUTH_SIGNING_KEY: ${AUTH_SIGNING_KEY:?Set AUTH_SIGNING_KEY in .env}
       AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?Set AUTH_ENCRYPTION_KEY in .env}
       ACCOUNT_DB_USER: ${ACCOUNT_DB_USER:?Set ACCOUNT_DB_USER in .env}
@@ -36,7 +36,7 @@ services:
       ACCOUNT_REDIS_PASS: ${ACCOUNT_REDIS_PASS:?Set ACCOUNT_REDIS_PASS in .env}
       GMAIL_USERNAME: ${GMAIL_USERNAME:-}
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
-      ACTIVATION_PAGE_URL: ${ACTIVATION_PAGE_URL:-http://localhost/activate}
+      ACTIVATION_PAGE_URL: ${ACTIVATION_PAGE_URL:-${FRONTEND_URL:-http://localhost}/activate}
     depends_on:
       account-shard-0:
         condition: service_healthy
