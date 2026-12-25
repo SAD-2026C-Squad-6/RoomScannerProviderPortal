@@ -13,6 +13,10 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    // Always a literal, so builds without mock mode drop src/mocks entirely (see src/main.tsx).
+    define: {
+      'import.meta.env.VITE_API_MOCK': JSON.stringify(env.VITE_API_MOCK === 'true' ? 'true' : 'false'),
+    },
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('./src', import.meta.url)),

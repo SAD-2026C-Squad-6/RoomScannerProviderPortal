@@ -10,6 +10,7 @@ Architecture, requirements and design decisions: [`context.md`](context.md).
 cp .env.example .env.local   # optional, defaults work with a local gateway on :8080
 npm install
 npm run dev            # http://localhost:5173, /api proxied to the gateway
+npm run dev:mock       # same, against the mock backend in src/mocks (no gateway needed)
 npm run typecheck
 npm run lint           # oxlint
 npm test               # Vitest (happy-dom + Testing Library)
@@ -30,16 +31,18 @@ docker run -p 3000:80 pp-frontend
 
 ```
 src/
+  app/              router, layouts, route guards, app shell (top nav, phone bottom bar), error pages
   pages/            route-level pages
   modules/<name>/   auth, profile, rooms, discounts, bookings, ratings, pms
     components/     UI only
     hooks/          state + behaviour; the only callers of services
     services/       the only code that knows URLs
+  ui/               styled presentation components (Button, Field, Card, Badge, Notice…); no behaviour
   headless/         the only place that imports @headlessui/react
   shared/http/      HTTP library (GET/POST/PUT/PATCH/DELETE)
   shared/operations/ poller for 202 + operationId responses
   state/            global state, accessed through hooks only
-  config/           env and endpoint config
+  config/           env, endpoints, countries and limits
   utils/            validators and helpers
   test/             Vitest setup
 ```
@@ -50,9 +53,10 @@ Configured as `no-restricted-imports` / `no-restricted-globals` overrides in [`.
 
 | Layer | May not import / use |
 |---|---|
-| UI (`components/`, `pages/`, `App.tsx`) | services, `shared/http`, `shared/operations`, `state`, `@headlessui/react`, `fetch` |
+| UI (`components/`, `pages/`, `app/`) | services, `shared/http`, `shared/operations`, `state`, `@headlessui/react`, `fetch` |
 | Hooks | components, pages, `shared/http`, `@headlessui/react`, `fetch` |
 | Services | components, hooks, pages, `state`, `headless`, React, `fetch` (use `shared/http`) |
+| `ui/` | modules, pages, `app`, `headless`, `shared`, `state`, `@headlessui/react`, the router |
 | `headless/` | modules, pages, services, HTTP, `state` (callbacks through props only) |
 | `shared/` | modules, pages, `headless` |
 | `state/` | modules, pages, `headless`, `shared` |
@@ -65,6 +69,82 @@ If a rule blocks you, the dependency is probably pointing the wrong way. Fix the
 Rules: UI -> hook -> service (UI never calls a service directly); no `fetch` in UI files; strict TypeScript; every page responsive from 375 px to 1440 px.
 
 Import with the `@/` alias (`@/shared/http`), which maps to `src/`.
+
+## Styled components (`src/ui`)
+
+Every page reuses the same styled components instead of repeating classes (FE-M01). Each is a package with its markup (`X.tsx`), classes (`X.styles.ts`), types and tests in separate files (FE-M02). Design tokens (colours, radii, the hard card shadow, type sizes) are defined once in `src/index.css` with Tailwind's `@theme`.
+
+```tsx
+import { Button, buttonStyles, Card, Notice, PageHeader, TextField } from '@/ui'
+
+<PageHeader title="Rooms" actions={<Button variant="secondary">Add branch</Button>} />
+<TextField label="Room name" error={errors.name} value={name} onChange={onName} />
+<Link to="/rooms" className={buttonStyles({ variant: 'secondary' })}>All rooms</Link>
+```
+
+## Headless components (`src/headless`)
+
+Common behaviour shared by every page (FE-U01, FE-U02). Each package has a behaviour hook, a default presentation built from `src/ui`, and render props or slots for page-specific markup. Data comes in through props and intent goes out through callbacks; nothing here calls a service or reads global state.
+
+| Package | Behaviour |
+|---|---|
+| `Dialog` (`Dialog`, `Drawer`, `useDialog`) | Focus trap, Escape, focus return; bottom sheet on phones, side panel for details |
+| `Confirm` (`useConfirm`, `InlineConfirm`, `ConfirmDialog`) | Ask, pending, error and cancel for destructive actions; dismissing never runs the action |
+| `Select`, `SearchableSelect` | Pill filter or form select; type-to-filter for long lists, ignoring accents |
+| `Tabs` (`useTabs`) | Segmented or underline tabs, controlled by key (e.g. from the URL) |
+| `List` (`HeadlessList`, `useLoadMoreSentinel`) | Loading, error, empty and stale states; row templates and row actions from the page; paging with lazy loading |
+| `Form` (`useForm`, `FormErrorSummary`) | Values, client checks shown after a field is left, server field errors, pending submit, focus on the first wrong field |
+| `ChipGroup` (`ChipMultiSelect`, `ChipSingleSelect`) | Toggle chips (amenities) and radio chips (type of place) |
+| `PasswordField`, `PhoneField` | Show/hide with the PP-REG-M01 checklist; dial code picked by country name plus digits (PP-REG-M03) |
+| `ImageUploader` | Type, size and count checks before upload; remove, reorder, cover; ordering folds into a menu on phones |
+
+```tsx
+const form = useForm({ initialValues, validators: { email: validateEmail }, onSubmit: register, mapError })
+
+<form noValidate onSubmit={form.handleSubmit}>
+  <FormErrorSummary count={form.errorCount} goal="create your account" message={form.formError} />
+  <TextField label="Email" error={form.errors.email} {...form.input('email')} />
+</form>
+
+<HeadlessList items={rooms} getKey={(room) => room.id} status={status} label="Rooms"
+  renderItem={(room, { actions }) => <RoomCard room={room} actions={actions} />}
+  renderActions={(room) => <Button onClick={() => archive.ask(room)}>Archive</Button>} />
+```
+
+## Server data and feedback (`src/shared/hooks`, `src/shared/errors`)
+
+Module hooks read and write server data through three small hooks; pages never see raw errors.
+
+| Hook | Use |
+|---|---|
+| `useApiQuery(key, fetcher, { subject })` | One resource (room details, profile). A new key cancels the old request and never shows the previous key's data. A failed refresh keeps the old data |
+| `useCursorList(key, fetchPage)` | Every cursor-paged list. Its result plugs straight into `HeadlessList` (`items`, `status`, `error`, `hasMore`, `loadMore`) |
+| `useApiMutation(action, { invalidates })` | One write action with `pending` and `error`. A second call while pending is ignored. `invalidates` refreshes other queries by key prefix (e.g. the Bookings badge) |
+
+`toUserError(error, { subject })` turns any failure into `{ kind, title, message, fields, retryable, reference }` in plain words. Sign-in being unavailable is kept apart from wrong details (PP-LOGIN-U06), and a stale version keeps the server's `current` data. `toSubmitFailure` is `useForm`'s `mapError`. The page-level views are `ErrorPage`, `AsyncContent` and `ConflictNotice` in `src/headless/Feedback`, and `PageMessage` in `src/ui`. Success is an inline `StatusLine` next to the button that caused it, as in the design; there are no toasts.
+
+## Routes and shell (`src/app`)
+
+- Paths live in `config/routes.ts` (`paths.room(id)`), and the navigation in `config/navigation.ts`. Pages load on demand.
+- `SessionGate` (auth module) holds the app until the start-up sign-in check is done. `RequireAuth` sends visitors to `/login` and brings them back afterwards; `GuestOnly` keeps signed-in users off the sign-in pages.
+- On tablets and desktops the design's top pill navigation is used. On phones a bottom bar holds Today, Bookings, Rooms and Search, and the rest sits under More.
+- A crashed page shows `RouteErrorPage` in place of that page only; unknown paths show `NotFoundPage`. An offline banner appears when the device loses its connection.
+
+## Mock backend and adapting to the real one
+
+`npm run dev:mock` runs the whole app against the mock backend in `src/mocks` (see its README for test accounts and simulated outages). Real builds leave the mock out.
+
+The frontend follows the published contract (`contract/`). Where no contract exists yet, it follows the proposal in `src/shared/contract`. When a backend service ships with different paths or field names, only the layer that talks to it changes:
+
+| Layer | Holds | Changes when the backend differs |
+|---|---|---|
+| `config/endpoints.ts` | Every path | Path names |
+| `shared/contract/*` | Request and response DTOs, as sent on the wire | Field names and shapes |
+| `modules/<name>/services/` | Calls plus a mapper from DTOs to the module's own model | Mapping and request building |
+| `src/mocks/handlers` | The mock server | Kept in step with the DTOs |
+| `shared/http/ApiError.ts` | Error envelope parsing (contract envelope and Problem Details) | A new error envelope |
+
+Hooks, headless components, UI and pages only see the module's own model (for example `Room`, not `ListingRoom`). Business behaviour, and the requirement it covers, therefore stays the same when the backend changes.
 
 ## Global state (`src/state`)
 

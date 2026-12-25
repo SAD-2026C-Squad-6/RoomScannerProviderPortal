@@ -1,0 +1,46 @@
+/** The search module's own model. Hooks and UI see these, never the wire DTOs. */
+import type { Amenity, Money, ProviderCategory, RoomType } from '@/modules/rooms'
+
+/** What a search asks for (PP-SEARCH-S01, M01). Empty fields don't filter. */
+export interface SearchFilters {
+  cityId?: string
+  /** Full-text keyword: provider name, category, room type, amenities. */
+  term?: string
+  category?: ProviderCategory
+  roomType?: RoomType
+  /** Any of these (OR). */
+  amenities: Amenity[]
+  /** YYYY-MM-DD. */
+  checkIn?: string
+  checkOut?: string
+  guests?: number
+}
+
+/** One room type a provider offers: units free and price, or "ask" when stock isn't known. */
+export interface SearchRoomSummary {
+  roomId: string
+  type: RoomType
+  /** Null when availability has to be checked. */
+  available: number | null
+  pricePerNight: Money | null
+}
+
+/** Overall rating from the Customer Portal, or unavailable when it didn't answer in time. */
+export type SearchRating = { average: number | null; count: number } | 'unavailable'
+
+/** One provider as guests see it in search: no private data (PP-SEARCH-S02). */
+export interface SearchResult {
+  providerId: string
+  name: string
+  logoUrl: string | null
+  category: ProviderCategory
+  amenities: Amenity[]
+  roomTypes: RoomType[]
+  rooms: SearchRoomSummary[]
+  rating: SearchRating
+}
+
+export interface SearchResultPage {
+  items: SearchResult[]
+  nextCursor: string | null
+}

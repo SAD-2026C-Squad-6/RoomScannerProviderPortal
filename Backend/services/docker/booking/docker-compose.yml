@@ -1,3 +1,65 @@
-# Booking machine. The Booking Service is not built yet.
-# Add its services here, then include this file in ../../docker-compose.yml
-services: {}
+# Booking machine
+# Run from this folder: docker compose up -d --build
+# Start Kafka first: kafka-setup creates the topics and the login this service uses.
+x-postgres-healthcheck: &postgres-healthcheck
+  test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+  interval: 5s
+  timeout: 5s
+  retries: 5
+  start_period: 10s
+
+services:
+  booking-service:
+    build: ../../roomscanner_bookingservice
+    ports:
+      # This machine only: the service trusts X-Provider-Id, which the gateway will set
+      - "127.0.0.1:8083:8083"
+    environment:
+      # Shards (report 4.4): buckets 0-31 of hash(providerId) mod 64 on booking-db, 32-63 on booking-shard-1
+      BOOKING_DB_URL: jdbc:postgresql://booking-db:5432/${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
+      BOOKING_SHARD1_DB_URL: jdbc:postgresql://booking-shard-1:5432/${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
+      BOOKING_DB_USER: ${BOOKING_DB_USER:?Set BOOKING_DB_USER in .env}
+      BOOKING_DB_PASS: ${BOOKING_DB_PASS:?Set BOOKING_DB_PASS in .env}
+      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}
+      KAFKA_USER: ${KAFKA_PROVIDER_PORTAL_USERNAME:?Set KAFKA_PROVIDER_PORTAL_USERNAME in .env}
+      KAFKA_PASS: ${KAFKA_PROVIDER_PORTAL_PASSWORD:?Set KAFKA_PROVIDER_PORTAL_PASSWORD in .env}
+    depends_on:
+      booking-db:
+        condition: service_healthy
+      booking-shard-1:
+        condition: service_healthy
+    develop:
+      watch:
+        - action: rebuild
+          path: ../../roomscanner_bookingservice
+          ignore:
+            - target/
+            - .vscode/
+    networks:
+      - app-net
+
+  # Booking shard 0 (buckets 0-31)
+  booking-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
+      POSTGRES_USER: ${BOOKING_DB_USER:?Set BOOKING_DB_USER in .env}
+      POSTGRES_PASSWORD: ${BOOKING_DB_PASS:?Set BOOKING_DB_PASS in .env}
+    healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
+  # Booking shard 1 (buckets 32-63)
+  booking-shard-1:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
+      POSTGRES_USER: ${BOOKING_DB_USER:?Set BOOKING_DB_USER in .env}
+      POSTGRES_PASSWORD: ${BOOKING_DB_PASS:?Set BOOKING_DB_PASS in .env}
+    healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    driver: bridge

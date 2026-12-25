@@ -1,132 +1,418 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
+  "plugins": [
+    "react",
+    "typescript",
+    "oxc"
+  ],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true
+      }
+    ],
     "no-restricted-globals": [
       "error",
-      { "name": "fetch", "message": "Network calls live in src/shared/http. Call a service through a hook instead." },
-      { "name": "XMLHttpRequest", "message": "Network calls live in src/shared/http. Call a service through a hook instead." }
+      {
+        "name": "fetch",
+        "message": "Network calls live in src/shared/http. Call a service through a hook instead."
+      },
+      {
+        "name": "XMLHttpRequest",
+        "message": "Network calls live in src/shared/http. Call a service through a hook instead."
+      }
     ]
   },
   "overrides": [
     {
-      "files": ["src/shared/http/**"],
-      "rules": { "no-restricted-globals": "off" }
+      "files": [
+        "src/shared/http/**"
+      ],
+      "rules": {
+        "no-restricted-globals": "off"
+      }
     },
     {
-      "files": ["src/modules/*/components/**", "src/pages/**", "src/App.tsx"],
+      "files": [
+        "src/modules/*/components/**",
+        "src/pages/**",
+        "src/app/**"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
-              { "group": ["@/modules/*/*/**"], "message": "Use another module only through its public index (@/modules/<name>)." },
-              { "group": ["**/services", "**/services/**"], "message": "UI must not call services. Go through a hook (UI -> hook -> service)." },
-              { "group": ["@/shared/http", "@/shared/http/**", "@/shared/operations", "@/shared/operations/**", "axios"], "message": "UI must not use the HTTP layer. Go through a hook (UI -> hook -> service)." },
-              { "group": ["@/state", "@/state/**"], "message": "Global state is read and updated only through hooks (FE-L05)." },
-              { "group": ["@headlessui/**"], "message": "Only src/headless may import @headlessui/react." }
+              {
+                "group": [
+                  "@/modules/*/*/**"
+                ],
+                "message": "Use another module only through its public index (@/modules/<name>)."
+              },
+              {
+                "group": [
+                  "**/services",
+                  "**/services/**"
+                ],
+                "message": "UI must not call services. Go through a hook (UI -> hook -> service)."
+              },
+              {
+                "group": [
+                  "@/shared/http",
+                  "@/shared/http/**",
+                  "@/shared/operations",
+                  "@/shared/operations/**",
+                  "axios"
+                ],
+                "message": "UI must not use the HTTP layer. Go through a hook (UI -> hook -> service)."
+              },
+              {
+                "group": [
+                  "@/state",
+                  "@/state/**"
+                ],
+                "message": "Global state is read and updated only through hooks (FE-L05)."
+              },
+              {
+                "group": [
+                  "@headlessui/**"
+                ],
+                "message": "Only src/headless may import @headlessui/react."
+              }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/modules/*/hooks/**"],
+      "files": [
+        "src/modules/*/hooks/**"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
-              { "group": ["@/modules/*/*/**"], "message": "Use another module only through its public index (@/modules/<name>)." },
-              { "group": ["**/components", "**/components/**", "@/pages/**"], "message": "Hooks must not import UI (components or pages)." },
-              { "group": ["@/shared/http", "@/shared/http/**", "axios"], "message": "Hooks reach the backend through the module's service, not the HTTP library." },
-              { "group": ["@headlessui/**"], "message": "Only src/headless may import @headlessui/react." }
+              {
+                "group": [
+                  "@/modules/*/*/**"
+                ],
+                "message": "Use another module only through its public index (@/modules/<name>)."
+              },
+              {
+                "group": [
+                  "**/components",
+                  "**/components/**",
+                  "@/pages/**"
+                ],
+                "message": "Hooks must not import UI (components or pages)."
+              },
+              {
+                "group": [
+                  "@/shared/http",
+                  "@/shared/http/**",
+                  "axios"
+                ],
+                "message": "Hooks reach the backend through the module's service, not the HTTP library."
+              },
+              {
+                "group": [
+                  "@headlessui/**"
+                ],
+                "message": "Only src/headless may import @headlessui/react."
+              }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/modules/*/services/**"],
+      "files": [
+        "src/modules/*/services/**"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
-              { "group": ["@/modules/*/*/**"], "message": "Use another module only through its public index (@/modules/<name>)." },
-              { "group": ["**/components", "**/components/**", "**/hooks", "**/hooks/**", "@/pages/**"], "message": "Services must not import hooks or UI." },
-              { "group": ["@/state", "@/state/**"], "message": "Services are stateless. Pass what they need as arguments; state is handled in hooks." },
-              { "group": ["@/headless", "@/headless/**", "@headlessui/**"], "message": "Services must not depend on UI libraries." },
-              { "group": ["react", "react-dom", "react-router-dom"], "message": "Services are plain TypeScript with no React." }
+              {
+                "group": [
+                  "@/modules/*/*/**"
+                ],
+                "message": "Use another module only through its public index (@/modules/<name>)."
+              },
+              {
+                "group": [
+                  "**/components",
+                  "**/components/**",
+                  "**/hooks",
+                  "**/hooks/**",
+                  "@/pages/**"
+                ],
+                "message": "Services must not import hooks or UI."
+              },
+              {
+                "group": [
+                  "@/state",
+                  "@/state/**"
+                ],
+                "message": "Services are stateless. Pass what they need as arguments; state is handled in hooks."
+              },
+              {
+                "group": [
+                  "@/headless",
+                  "@/headless/**",
+                  "@headlessui/**"
+                ],
+                "message": "Services must not depend on UI libraries."
+              },
+              {
+                "group": [
+                  "react",
+                  "react-dom",
+                  "react-router-dom"
+                ],
+                "message": "Services are plain TypeScript with no React."
+              }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/headless/**"],
+      "files": [
+        "src/headless/**"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
-              { "group": ["@/modules", "@/modules/**", "@/pages/**"], "message": "Headless components know nothing about modules or pages; they call back through props." },
-              { "group": ["**/services", "**/services/**", "@/shared/http", "@/shared/http/**", "@/shared/operations", "@/shared/operations/**", "axios"], "message": "Headless components do not call services or the HTTP layer." },
-              { "group": ["@/state", "@/state/**"], "message": "Headless components do not read global state; pass data through props." }
+              {
+                "group": [
+                  "@/modules",
+                  "@/modules/**",
+                  "@/pages/**"
+                ],
+                "message": "Headless components know nothing about modules or pages; they call back through props."
+              },
+              {
+                "group": [
+                  "**/services",
+                  "**/services/**",
+                  "@/shared/http",
+                  "@/shared/http/**",
+                  "@/shared/operations",
+                  "@/shared/operations/**",
+                  "axios"
+                ],
+                "message": "Headless components do not call services or the HTTP layer."
+              },
+              {
+                "group": [
+                  "@/state",
+                  "@/state/**"
+                ],
+                "message": "Headless components do not read global state; pass data through props."
+              }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/shared/**"],
+      "files": [
+        "src/ui/**"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
-              { "group": ["@/modules", "@/modules/**", "@/pages/**", "@/headless", "@/headless/**"], "message": "Shared code must not depend on feature modules, pages or the headless layer." },
-              { "group": ["@headlessui/**"], "message": "Only src/headless may import @headlessui/react." }
+              {
+                "group": [
+                  "@/modules",
+                  "@/modules/**",
+                  "@/pages/**",
+                  "@/app",
+                  "@/app/**",
+                  "@/headless",
+                  "@/headless/**"
+                ],
+                "message": "src/ui holds styled presentation only: it must not depend on modules, pages, the app shell or the headless layer."
+              },
+              {
+                "group": [
+                  "@/shared",
+                  "@/shared/**",
+                  "@/state",
+                  "@/state/**",
+                  "**/services",
+                  "**/services/**",
+                  "axios"
+                ],
+                "message": "src/ui renders props only: no services, HTTP, shared hooks or global state."
+              },
+              {
+                "group": [
+                  "@headlessui/**"
+                ],
+                "message": "Only src/headless may import @headlessui/react."
+              },
+              {
+                "group": [
+                  "react-router",
+                  "react-router-dom"
+                ],
+                "message": "src/ui is router-agnostic: style a router Link with buttonStyles() in the caller instead."
+              }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/state/**"],
+      "files": [
+        "src/shared/**"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
-              { "group": ["@/modules", "@/modules/**", "@/pages/**", "@/headless", "@/headless/**", "@/shared", "@/shared/**"], "message": "State must not depend on modules, pages, the headless layer or shared services." },
-              { "group": ["@headlessui/**"], "message": "Only src/headless may import @headlessui/react." }
+              {
+                "group": [
+                  "@/modules",
+                  "@/modules/**",
+                  "@/pages/**",
+                  "@/headless",
+                  "@/headless/**"
+                ],
+                "message": "Shared code must not depend on feature modules, pages or the headless layer."
+              },
+              {
+                "group": [
+                  "@headlessui/**"
+                ],
+                "message": "Only src/headless may import @headlessui/react."
+              }
             ]
           }
         ]
       }
     },
     {
-      "files": ["src/config/**", "src/utils/**"],
+      "files": [
+        "src/state/**"
+      ],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
-              { "group": ["@/modules", "@/modules/**", "@/pages/**", "@/headless", "@/headless/**", "@/shared", "@/shared/**", "@/state", "@/state/**"], "message": "config and utils are leaf layers: they must not import any other layer." },
-              { "group": ["react", "react-dom", "react-router-dom", "@headlessui/**"], "message": "config and utils are plain TypeScript with no React." }
+              {
+                "group": [
+                  "@/modules",
+                  "@/modules/**",
+                  "@/pages/**",
+                  "@/headless",
+                  "@/headless/**",
+                  "@/shared",
+                  "@/shared/**"
+                ],
+                "message": "State must not depend on modules, pages, the headless layer or shared services."
+              },
+              {
+                "group": [
+                  "@headlessui/**"
+                ],
+                "message": "Only src/headless may import @headlessui/react."
+              }
             ]
           }
         ]
       }
     },
     {
-      "files": ["**/*.test.ts", "**/*.test.tsx", "src/test/**"],
+      "files": [
+        "src/config/**",
+        "src/utils/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/modules",
+                  "@/modules/**",
+                  "@/pages/**",
+                  "@/headless",
+                  "@/headless/**",
+                  "@/shared",
+                  "@/shared/**",
+                  "@/state",
+                  "@/state/**"
+                ],
+                "message": "config and utils are leaf layers: they must not import any other layer."
+              },
+              {
+                "group": [
+                  "react",
+                  "react-dom",
+                  "react-router-dom",
+                  "@headlessui/**"
+                ],
+                "message": "config and utils are plain TypeScript with no React."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "src/test/**"
+      ],
       "rules": {
         "no-restricted-imports": "off",
         "no-restricted-globals": "off"
+      }
+    },
+    {
+      "files": [
+        "src/mocks/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/modules",
+                  "@/modules/**",
+                  "@/pages/**",
+                  "@/headless",
+                  "@/headless/**",
+                  "@/ui",
+                  "@/ui/**",
+                  "@/state",
+                  "@/state/**",
+                  "@/shared/hooks",
+                  "@/shared/hooks/**",
+                  "@headlessui/**"
+                ],
+                "message": "The mock backend stands in for the server: it may use config, shared/contract and utils, never app code."
+              }
+            ]
+          }
+        ]
       }
     }
   ]

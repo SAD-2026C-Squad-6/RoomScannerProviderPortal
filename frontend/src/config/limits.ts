@@ -1,0 +1,28 @@
+/** Room images (PP-ROOM-S05; Catalogue: JPEG or PNG, 5 MB each, 10 per room). */
+export const imageLimits = {
+  accept: ['image/jpeg', 'image/png'] as readonly string[],
+  maxBytes: 5 * 1024 * 1024,
+  maxCount: 10,
+} as const
+
+/** Room form bounds (design "Add room"; Catalogue accepts 1–20 guests, Booking at least 1 unit). */
+export const roomLimits = {
+  nameMaxLength: 80,
+  minGuests: 1,
+  maxGuests: 20,
+  minUnits: 1,
+  maxUnits: 50,
+  /** Major units of listingCurrency. */
+  minPrice: 1,
+  maxPrice: 10_000,
+} as const
+
+/** New rooms are priced in USD, as the design's "Price a night (USD)". */
+export const listingCurrency = 'USD'
+
+/** Discount packages (design "Discounts": a whole percent from 1 to 50). */
+export const discountLimits = {
+  nameMaxLength: 60,
+  minPercent: 1,
+  maxPercent: 50,
+} as const

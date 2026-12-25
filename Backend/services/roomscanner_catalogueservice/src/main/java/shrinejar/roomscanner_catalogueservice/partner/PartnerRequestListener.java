@@ -46,7 +46,8 @@ class PartnerRequestListener {
         this.properties = properties;
     }
 
-    @KafkaListener(id = "partner-requests", topics = "${app.partner.requests-in}")
+    // idIsGroup: the id would become the consumer group, which kafka-setup does not allow
+    @KafkaListener(id = "partner-requests", idIsGroup = false, topics = "${app.partner.requests-in}")
     void onRequest(ConsumerRecord<String, String> record) {
         JsonNode message = messages.parse(record.value());
         if (message == null) {

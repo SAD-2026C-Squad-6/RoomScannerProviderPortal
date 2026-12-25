@@ -1,11 +1,85 @@
 @import 'tailwindcss';
 
+/*
+ * Design tokens of the Provider Portal design (docs/RoomScannerProviderPortalDesign.html).
+ * Every colour, radius, shadow and type size used by src/ui, src/headless and the modules comes
+ * from here, so no component hard-codes the palette.
+ */
+@theme {
+  /* Ink: text and outlines. */
+  --color-ink: #121212;
+  --color-ink-2: #3a3d3b;
+  --color-ink-3: #4a4e4b;
+  --color-ink-4: #5e625f;
+  --color-ink-5: #8a8e8b;
+
+  /* Surfaces. */
+  --color-paper: #f1f1ef;
+  --color-surface: #ffffff;
+  --color-sunken: #eeefec;
+  --color-hover: #e4e5e2;
+  --color-line: #b8bbb7;
+  --color-line-soft: #d3d5d1;
+  --color-hatch: #c9ccc8;
+
+  /* Sage: brand accent, success, "waiting for you". */
+  --color-sage-50: #dcede6;
+  --color-sage-300: #78b6a3;
+  --color-sage-600: #2e7461;
+  --color-sage-800: #1f5a4a;
+
+  /* Feedback. */
+  --color-danger: #a12b2f;
+  --color-danger-50: #fbe7e7;
+  --color-warning-50: #fcf0d4;
+
+  --font-display: 'Bricolage Grotesque', sans-serif;
+  --font-body: 'DM Sans', system-ui, sans-serif;
+
+  --radius-card: 22px;
+  --radius-tile: 18px;
+  --radius-panel: 14px;
+  --radius-field: 12px;
+  --radius-chip: 10px;
+  --radius-cell: 8px;
+
+  --shadow-card: 0 4px 0 var(--color-ink);
+  --shadow-card-sage: 0 4px 0 var(--color-sage-600);
+
+  --text-meta: 0.8125rem;
+  --text-body: 0.9375rem;
+  --text-hero: clamp(44px, 6.4vw, 84px);
+  --text-hero--line-height: 0.95;
+  --text-display: clamp(40px, 5vw, 64px);
+  --text-display--line-height: 0.95;
+  --tracking-display: -0.045em;
+  --tracking-title: -0.03em;
+
+  --container-page: 1240px;
+  --spacing-gutter: clamp(16px, 4vw, 48px);
+}
+
+/* Hatched fill for closed nights and unavailable cells. */
+@utility bg-hatch {
+  background: repeating-linear-gradient(135deg, var(--color-hatch) 0 4px, var(--color-sunken) 4px 9px);
+}
+
 @layer base {
-  html {
-    font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  body {
+    @apply bg-paper font-body text-ink antialiased;
   }
 
-  body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+  a {
+    @apply text-ink hover:text-sage-600;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-3 outline-sage-600;
+  }
+
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    @apply outline-offset-2;
   }
 }

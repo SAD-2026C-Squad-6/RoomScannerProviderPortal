@@ -7,4 +7,4 @@ include:
   - docker/account/docker-compose.yml
   - docker/catalogue/docker-compose.yml
   - docker/kafka/docker-compose.yml
-  # - docker/booking/docker-compose.yml
+  - docker/booking/docker-compose.yml

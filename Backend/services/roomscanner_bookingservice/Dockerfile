@@ -27,5 +27,5 @@ USER spring:spring
 # Copy only the built JAR from the build stage
 COPY --from=build /roomscanner_bookingservice/target/*.jar app.jar
 
-EXPOSE 8080
+EXPOSE 8083
 ENTRYPOINT ["java", "-jar", "app.jar"]

@@ -8,7 +8,6 @@
 /** UI layers: pages, module components, the shell, headless and (future) ui/ and app/ folders. */
 const uiSources = import.meta.glob<string>(
   [
-    '/src/App.tsx',
     '/src/pages/**/*.{ts,tsx}',
     '/src/modules/*/components/**/*.{ts,tsx}',
     '/src/headless/**/*.{ts,tsx}',
@@ -45,7 +44,7 @@ function violations(sources: Record<string, string>, pattern: RegExp): string[] 
 
 describe('architecture: no store access from UI files', () => {
   it('finds UI files to check', () => {
-    expect(Object.keys(uiSources)).toContain('/src/App.tsx')
+    expect(Object.keys(uiSources)).toContain('/src/app/routes.tsx')
   })
 
   it('UI files never import the global state layer', () => {
@@ -78,5 +77,26 @@ describe('architecture: no direct fetch outside the shared HTTP client', () => {
     expect(DIRECT_NETWORK.test(`refetch()`)).toBe(false)
     expect(DIRECT_NETWORK.test(`http.get(url) // re-fetch until ACTIVE`)).toBe(false)
     expect(DIRECT_NETWORK.test(stripComments(`http.get(url) // fetch() is banned here`))).toBe(false)
+  })
+})
+
+const appSources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/mocks/**', '!/src/main.tsx', '!/src/**/*.test.{ts,tsx}', '!/src/test/**'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+
+/** Imports of the mock backend, by alias or relative path. */
+const MOCKS_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*['"](?:@\/mocks|(?:\.{1,2}\/)+mocks)(?:\/[^'"]*)?['"]/
+
+describe('architecture: the mock backend stays out of the app', () => {
+  it('only main.tsx and tests import src/mocks', () => {
+    expect(violations(appSources, MOCKS_IMPORT)).toEqual([])
+  })
+
+  it('detects the import forms it guards against', () => {
+    expect(MOCKS_IMPORT.test(`await import('@/mocks/browser')`)).toBe(true)
+    expect(MOCKS_IMPORT.test(`import { db } from '../../mocks'`)).toBe(true)
+    expect(MOCKS_IMPORT.test(`import { x } from '@/modules/mockups'`)).toBe(false)
   })
 })
