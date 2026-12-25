@@ -7,8 +7,8 @@ import shrinejar.roomscanner_catalogueservice.shared.event.RoomClosedMessage;
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomSellableMessage;
 
 /**
- * Applies Booking and payment's replies to the room lifecycle. Called by the Kafka consumers once Kafka is
- * set up (and, until then, by the dev-only simulator). Both are safe to repeat: a duplicate or stale message
+ * Applies Booking and payment's replies to the room lifecycle. Called by BookingReplyListener for the replies on
+ * Kafka, and by the dev-only simulator in local testing. Both are safe to repeat: a duplicate or stale message
  * changes nothing and returns false.
  */
 public interface RoomLifecycleApi {
