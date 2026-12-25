@@ -1,5 +1,6 @@
 import { useId, useMemo } from 'react'
 
+import { branchCountryNames } from '@/config/reference'
 import { FormErrorSummary, SearchableSelect, type SearchableOption } from '@/headless'
 import { Button, cardStyles, TextField } from '@/ui'
 import { cx } from '@/utils/cx'
@@ -16,14 +17,12 @@ export interface AddBranchFormProps {
   onClose?: () => void
 }
 
-const countryName = { VN: 'Vietnam', AU: 'Australia' } as const
-
 /** Add a branch: a name, a city in the sub-region and a street address (PP-ROOM-S01). */
 export function AddBranchForm({ branches, cities, onAdded, onClose }: AddBranchFormProps) {
   const form = useAddBranch({ branches, onAdded })
   const titleId = useId()
   const cityOptions = useMemo<SearchableOption<string>[]>(
-    () => cities.map((city) => ({ value: city.id, label: city.name, description: countryName[city.country], keywords: countryName[city.country] })),
+    () => cities.map((city) => ({ value: city.id, label: city.name, description: branchCountryNames[city.country], keywords: branchCountryNames[city.country] })),
     [cities],
   )
 

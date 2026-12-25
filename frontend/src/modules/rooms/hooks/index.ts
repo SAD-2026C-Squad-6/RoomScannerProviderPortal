@@ -1,4 +1,7 @@
 export { roomsKeys } from './keys'
 export { useAddBranch, type AddBranchValues } from './useAddBranch'
+export { useAddRoom, type AddRoomValues } from './useAddRoom'
 export { useBranches } from './useBranches'
 export { useCatalogueReference } from './useCatalogueReference'
+export { useNewRoomTracker, type NewRoomProgress } from './useNewRoomTracker'
+export { useRooms } from './useRooms'
