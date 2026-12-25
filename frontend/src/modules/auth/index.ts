@@ -4,6 +4,7 @@ export {
   AuthHero,
   AuthSplit,
   authCardColumn,
+  BusinessDetailsFields,
   authCardStyles,
   CheckEmail,
   CompleteProfileForm,
@@ -13,6 +14,7 @@ export {
   RegisterForm,
   SessionGate,
   type ActivationStatusProps,
+  type BusinessDetailsFieldsProps,
   type CheckEmailProps,
   type CompleteProfileFormProps,
   type GoogleCallbackProps,
@@ -20,6 +22,17 @@ export {
   type LoginFormProps,
   type RegisterFormProps,
 } from './components'
-export { useAuthSession, useLogin, useLogout, useRestoreSession, type LoginProblem } from './hooks'
-export type { AuthSession, AuthUser } from './types'
+export {
+  businessDetailsValidators,
+  countryPatch,
+  toBusinessDetails,
+  useAuthSession,
+  useLogin,
+  useLogout,
+  useRestoreSession,
+  useUpdateSessionUser,
+  type BusinessDetailsValues,
+  type LoginProblem,
+} from './hooks'
+export type { AuthSession, AuthUser, BusinessDetails } from './types'
 export { safeReturnTo, type ReturnToState } from './returnTo'
