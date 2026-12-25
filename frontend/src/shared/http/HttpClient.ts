@@ -314,7 +314,12 @@ export class HttpClient {
       }
 
       if (!response.ok) {
-        throw apiErrorFromResponse(response.status, data, parseRetryAfter(response.headers.get('retry-after')))
+        throw apiErrorFromResponse(
+          response.status,
+          data,
+          parseRetryAfter(response.headers.get('retry-after')),
+          response.headers.get('x-correlation-id') ?? response.headers.get('x-request-id') ?? undefined,
+        )
       }
 
       return { data: data as T, status: response.status, headers: response.headers }
