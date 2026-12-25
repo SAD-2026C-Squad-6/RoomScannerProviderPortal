@@ -3,8 +3,10 @@ package shrinejar.roomscanner_accountservice.account;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -23,6 +25,10 @@ class AccountRepository {
 
     AccountRepository(@Qualifier("accountDBClients") Map<Short, JdbcClient> shardClients) {
         this.shardClients = shardClients;
+    }
+
+    Set<Short> getShardIds() {
+        return shardClients.keySet();
     }
 
     void insert(short shardId, AccountModel account) {
@@ -124,6 +130,32 @@ class AccountRepository {
     void deleteLeftover(short shardId, UUID accountId) {
         clientFor(shardId)
             .sql("DELETE FROM accounts WHERE id = :id")
+            .param("id", accountId)
+            .update();
+    }
+
+    // Accounts whose latest version the Catalogue has not received.
+    // Those without a provider type are left out, because the Catalogue requires one
+    List<AccountModel> findUnpublished(short shardId, int limit) {
+        return clientFor(shardId)
+            .sql("""
+                SELECT id, email, phone_dial_code, phone_number, country, company_name,
+                       address, password_hash, auth_provider, role, email_verified,
+                       provider_type, logo_storage_key, version
+                FROM accounts
+                WHERE provider_type IS NOT NULL AND version > published_version
+                LIMIT :limit
+                """)
+            .param("limit", limit)
+            .query(AccountRepository::mapAccount)
+            .list();
+    }
+
+    // An edit made while sending has a higher version, so it stays unpublished
+    void markPublished(short shardId, UUID accountId, long version) {
+        clientFor(shardId)
+            .sql("UPDATE accounts SET published_version = :version WHERE id = :id AND published_version < :version")
+            .param("version", version)
             .param("id", accountId)
             .update();
     }
