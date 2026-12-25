@@ -2,7 +2,7 @@
 
 `npm run dev:mock` runs the app against this mock instead of the gateway, using [MSW](https://mswjs.io). A service worker answers every `/api` call in the browser, so the whole app works before the backend is ready. Tests use the same handlers through `mockServer` (`src/mocks/node.ts`).
 
-- **Shapes:** the Catalogue and Search handlers follow `contract/catalogue-search.openapi.json`. Account (auth, profile, PMS) follows the proposal in `src/shared/contract/account.ts`. Booking and discount handlers are added with those modules.
+- **Shapes:** the Catalogue and Search handlers follow `contract/catalogue-search.openapi.json`. Account (auth, profile, PMS) and Booking follow the proposals in `src/shared/contract/account.ts` and `booking.ts`. Discount handlers are added with that module.
 - **Data:** `data/seed.ts` holds Sunrise Homestay, three branches and the rooms from the design. Changes last until the page reloads. Tests call `resetMockDb()`.
 - **Latency:** realistic in the browser, none in tests. Booking's accept and archive steps take `mockTiming.settleMs` (2.5 s).
 
@@ -29,7 +29,7 @@ The session survives a reload (it stands in for the refresh cookie) and ends whe
 In the browser console, then reload the data:
 
 ```js
-localStorage.setItem('rs-mock-fail', 'ratings')            // or: auth, account, catalogue, search
+localStorage.setItem('rs-mock-fail', 'ratings')            // or: auth, account, catalogue, search, booking
 localStorage.removeItem('rs-mock-fail')                     // back to normal
 ```
 
@@ -38,3 +38,10 @@ localStorage.removeItem('rs-mock-fail')                     // back to normal
 - New rooms start as `DRAFT` and turn `ACTIVE` after the settle time. A price of 0 stays a draft with a `statusReason`.
 - Archive answers 202 `ARCHIVE_PENDING`, then the room moves to the archived list. Repeating the call answers 200 with the archived room.
 - Edits check `version` (409 `VERSION_CONFLICT`). Photos check type (415), size (413) and the 10-photo limit (409).
+
+## Booking behaviour
+
+- Seed bookings use dates relative to today: four waiting (two arrive today or tomorrow), three confirmed, two completed, two cancelled and two archived.
+- Lists filter by `status`, `archived`, `branchId`, `roomId`, `q` (guest or booking number) and the `from`/`to` stay window. Waiting is sorted newest request first.
+- Approve works only while waiting; cancel works while waiting or before a confirmed stay starts. Anything else answers 409 `BOOKING_STATE_CHANGED` with the booking as `current`.
+- After a cancel the refund is `REFUND_PENDING`, then `REFUNDED` after the settle time. Archive works on completed or cancelled bookings only, and repeating it is safe.

@@ -31,7 +31,7 @@ const FAIL_KEY = 'rs-mock-fail'
 
 /**
  * Simulate an outage from the browser console: localStorage.setItem('rs-mock-fail', 'ratings,search')
- * Services: auth, account, catalogue, search, ratings.
+ * Services: auth, account, catalogue, search, ratings, booking.
  */
 export function failing(service: string): boolean {
   try {
@@ -76,3 +76,8 @@ export const nowIso = () => new Date().toISOString()
 
 /** How long Booking takes to accept a new room or close an archived one. Tests shorten it. */
 export const mockTiming = { settleMs: 2500 }
+
+/** An MSW route for an endpoint builder: route(endpoints.booking.approve, 'bookingRef') → '…/:bookingRef/approve'. */
+export function route(build: (value: string) => string, param: string): string {
+  return build('__param__').replace('__param__', `:${param}`)
+}

@@ -26,6 +26,9 @@ export const ApiErrorCode = {
   UNSUPPORTED_FILE: 'UNSUPPORTED_FILE',
   INTERNAL: 'INTERNAL',
   PARTNER_UNAVAILABLE: 'PARTNER_UNAVAILABLE',
+  // Booking and Payment (proposed, context §10.2). Services treat any 409 on a booking the same way.
+  /** The booking moved on (the guest cancelled, someone else answered) before this request. */
+  BOOKING_STATE_CHANGED: 'BOOKING_STATE_CHANGED',
   // Gateway (context §6: rate limit, login circuit breaker).
   RATE_LIMITED: 'RATE_LIMITED',
   /** Login circuit breaker open (PP-LOGIN-U06): not the same as wrong credentials. */

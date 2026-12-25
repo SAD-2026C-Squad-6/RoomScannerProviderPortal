@@ -46,6 +46,7 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, ...page(() => import('@/pages/TodayPage'), 'Today') },
               { path: paths.bookings, ...page(() => import('@/pages/BookingsPage'), 'Bookings') },
+              { path: routePatterns.booking, ...page(() => import('@/pages/BookingsPage'), 'Booking') },
               { path: paths.rooms, ...page(() => import('@/pages/RoomsPage'), 'Rooms') },
               { path: paths.archivedRooms, ...page(() => import('@/pages/ArchivedRoomsPage'), 'Archived rooms') },
               { path: routePatterns.room, ...page(() => import('@/pages/RoomDetailsPage'), 'Room details') },
