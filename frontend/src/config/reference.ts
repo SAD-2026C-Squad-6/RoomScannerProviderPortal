@@ -27,6 +27,13 @@ export const roomStatusDisplay = {
   archiving: { label: 'Being archived', tone: 'neutral' },
 } as const
 
+/** PMS plan badge on Your business (PP-PMS-S01). */
+export const pmsPlanStatusDisplay = {
+  none: { label: 'Not subscribed', tone: 'outline' },
+  active: { label: 'Active', tone: 'success' },
+  expired: { label: 'Expired', tone: 'warning' },
+} as const
+
 /** Booking badges (design "Bookings"). Cancelled ones say who cancelled. */
 export const bookingStatusDisplay = {
   waiting: { label: 'Waiting', tone: 'warning' },

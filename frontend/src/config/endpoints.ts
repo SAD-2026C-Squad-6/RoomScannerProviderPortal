@@ -122,7 +122,7 @@ export const endpoints = {
     logo: '/api/v1/account/me/logo',
     /** GET → PmsSubscriptionDto. */
     pmsSubscription: '/api/v1/account/me/pms-subscription',
-    /** POST → { checkoutUrl } (Stripe Checkout). */
+    /** POST PmsCheckoutRequest → { checkoutUrl } (Stripe Checkout). 409 when already active. */
     pmsCheckout: '/api/v1/account/me/pms-subscription/checkout',
   },
 } as const

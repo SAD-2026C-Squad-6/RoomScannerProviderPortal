@@ -116,6 +116,14 @@ export interface PmsSubscriptionDto {
   price: { amount: number; currency: string }
 }
 
+/**
+ * Where Stripe sends the host back. Account appends `status=success` or `status=cancelled`
+ * (proposal: the backend can't know the portal's origin in every environment).
+ */
+export interface PmsCheckoutRequest {
+  returnUrl: string
+}
+
 export interface PmsCheckoutResponse {
   checkoutUrl: string
 }

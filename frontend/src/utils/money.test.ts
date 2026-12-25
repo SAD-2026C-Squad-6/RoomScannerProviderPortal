@@ -13,6 +13,10 @@ describe('money', () => {
     expect(formatMoney({ amount: 450000, currency: 'VND' })).toBe('₫450,000')
   })
 
+  it('can name the currency instead of using its symbol', () => {
+    expect(formatMoney({ amount: 20000, currency: 'USD' }, { display: 'code' })).toBe('USD\u00a0200')
+  })
+
   it('parses typed prices into minor units', () => {
     expect(parseMoney('45', 'USD')).toBe(4500)
     expect(parseMoney(' 155.5 ', 'USD')).toBe(15550)

@@ -18,3 +18,11 @@ export class LogoRejection extends Error {
     this.reason = reason
   }
 }
+
+/** The PMS plan is already active, so there is nothing to pay for. */
+export class PmsAlreadyActive extends Error {
+  constructor(options: { cause?: unknown } = {}) {
+    super('The PMS plan is already active.', options)
+    this.name = 'PmsAlreadyActive'
+  }
+}
