@@ -1,10 +1,11 @@
 /** Account Service auth calls. The only auth code that knows URLs and DTOs. */
 import { endpoints } from '@/config/endpoints'
-import { AuthErrorCode, type LoginRequest, type ProfileDto, type SessionResponse } from '@/shared/contract'
+import { AuthErrorCode, type ActivateRequest, type LoginRequest, type ProfileDto, type RegisterRequest, type RegisterResponse, type SessionResponse } from '@/shared/contract'
+import { toFormRejection, type RejectionRules } from '@/shared/errors'
 import { ApiErrorCode, http, isApiError } from '@/shared/http'
 
-import { LoginFailure, type LoginFailureReason } from '../errors'
-import type { AuthSession, LoginCredentials } from '../types'
+import { ActivationFailure, LoginFailure, type ActivationFailureReason, type LoginFailureReason } from '../errors'
+import type { AuthSession, LoginCredentials, Registration } from '../types'
 import { isSessionUserDto, toAuthSession, toAuthUser, userFromProfile } from './mappers'
 
 /** Backend codes → the module's failure reasons. Extend here when the Account contract lands. */
@@ -16,6 +17,31 @@ const failureByCode: Record<string, LoginFailureReason> = {
   [AuthErrorCode.AUTH_UNAVAILABLE]: 'unavailable',
   [ApiErrorCode.RATE_LIMITED]: 'rate-limited',
 }
+
+/** Wire field names → RegisterForm field names, and refusals the form shows in place. */
+const registrationRejections: RejectionRules = {
+  fieldNames: { residenceCountry: 'country', phone: 'phoneNumber' },
+  codes: {
+    [AuthErrorCode.EMAIL_TAKEN]: { field: 'email', message: 'An account with this email already exists.', reason: 'email-taken' },
+  },
+}
+
+const activationFailureByCode: Record<string, ActivationFailureReason> = {
+  [AuthErrorCode.TOKEN_EXPIRED]: 'expired',
+  [AuthErrorCode.TOKEN_USED]: 'used',
+}
+
+function toActivationFailure(error: unknown): unknown {
+  if (!isApiError(error) || error.kind !== 'http') return error
+  const reason = activationFailureByCode[error.code] ?? (error.status === 400 || error.status === 404 ? 'invalid' : undefined)
+  return reason ? new ActivationFailure(reason, { cause: error }) : error
+}
+
+/**
+ * One request per token: the link is single-use, so a second mount (StrictMode, a re-render) must
+ * not send it again and be told it was "already used".
+ */
+const activations = new Map<string, Promise<void>>()
 
 function toLoginFailure(error: unknown): LoginFailure {
   if (!isApiError(error)) return new LoginFailure('other', { cause: error })
@@ -56,6 +82,47 @@ export const authService = {
     } catch (error) {
       throw toLoginFailure(error)
     }
+  },
+
+  /**
+   * Creates a pending account; the Account Service emails an activation link (PP-REG-S03).
+   * Resolves the email the link went to. Rejects with a FormRejection for field problems and a
+   * taken email (PP-REG-S02); other failures pass through.
+   */
+  async register(registration: Registration): Promise<string> {
+    const body: RegisterRequest = {
+      email: registration.email,
+      phone: registration.phone,
+      residenceCountry: registration.countryOfResidence,
+      companyName: registration.companyName,
+      address: registration.address,
+      password: registration.password,
+    }
+    try {
+      const reply = await http.post<RegisterResponse>(endpoints.auth.register, body)
+      return reply?.email ?? registration.email
+    } catch (error) {
+      throw toFormRejection(error, registrationRejections)
+    }
+  },
+
+  /** Confirms the email from the link (PP-REG-S03). Rejects with an ActivationFailure for a bad link. */
+  activate(token: string): Promise<void> {
+    let pending = activations.get(token)
+    if (!pending) {
+      const body: ActivateRequest = { token }
+      pending = http.post(endpoints.auth.activate, body).then(
+        () => undefined,
+        (error: unknown) => {
+          const failure = toActivationFailure(error)
+          // Offline or down: let Try again send it again.
+          if (!(failure instanceof ActivationFailure)) activations.delete(token)
+          throw failure
+        },
+      )
+      activations.set(token, pending)
+    }
+    return pending
   },
 
   async resendActivation(email: string): Promise<void> {

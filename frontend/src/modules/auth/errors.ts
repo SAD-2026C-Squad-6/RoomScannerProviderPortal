@@ -23,3 +23,19 @@ export class LoginFailure extends Error {
     this.retryAfterSeconds = options.retryAfterSeconds
   }
 }
+
+/** Why an activation link didn't work (PP-REG-S03). Other failures (offline, down) pass through. */
+export type ActivationFailureReason =
+  | 'expired' // send a new link
+  | 'used' // most likely already confirmed: sign in
+  | 'invalid' // incomplete or unknown link
+
+export class ActivationFailure extends Error {
+  readonly reason: ActivationFailureReason
+
+  constructor(reason: ActivationFailureReason, options: { cause?: unknown } = {}) {
+    super(`Activation failed: ${reason}`, { cause: options.cause })
+    this.name = 'ActivationFailure'
+    this.reason = reason
+  }
+}

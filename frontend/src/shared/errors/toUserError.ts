@@ -1,5 +1,7 @@
 import { ApiErrorCode, isApiError, type ApiError } from '@/shared/http/ApiError'
 
+import { FormRejection } from './FormRejection'
+
 export type UserErrorKind =
   | 'validation'
   | 'not-found'
@@ -123,6 +125,7 @@ export function toUserError(error: unknown, context: UserErrorContext = {}): Use
 
 /** For useForm's mapError: field messages under fields, and one line for the rest. */
 export function toSubmitFailure(error: unknown, context: UserErrorContext = {}): { fields: Record<string, string>; message?: string } {
+  if (error instanceof FormRejection) return { fields: error.fields, message: error.formMessage }
   const user = toUserError(error, context)
   const hasFields = Object.keys(user.fields).length > 0
   if (user.kind === 'validation' && hasFields) return { fields: user.fields }

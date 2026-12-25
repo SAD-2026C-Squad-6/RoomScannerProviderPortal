@@ -23,3 +23,13 @@ export interface LoginCredentials {
   identifier: string
   password: string
 }
+
+/** A new host account (PP-REG-S01). Phone as +<dial code><digits>; country as an ISO code. */
+export interface Registration {
+  email: string
+  phone: string
+  countryOfResidence: string
+  companyName: string
+  address: string
+  password: string
+}

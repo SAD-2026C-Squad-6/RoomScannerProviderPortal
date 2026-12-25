@@ -1,11 +1,11 @@
 import { Button, Notice } from '@/ui'
 
-import type { LoginProblem } from '../../hooks'
+import type { LoginProblem, ResendState } from '../../hooks'
 
 interface Props {
   problem: LoginProblem
   lockSeconds: number
-  resend: 'idle' | 'sending' | 'sent' | 'failed'
+  resend: ResendState
   onResend: () => void
 }
 

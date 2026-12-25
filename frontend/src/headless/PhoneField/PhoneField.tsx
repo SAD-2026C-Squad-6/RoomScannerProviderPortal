@@ -68,7 +68,9 @@ export function PhoneField({
           </Combobox>
         </Field>
         <Field className="min-w-0 flex-1">
-          <Label className="sr-only">Phone number</Label>
+          <Label htmlFor={id} className="sr-only">
+            Phone number
+          </Label>
           <Input
             id={id}
             type="tel"

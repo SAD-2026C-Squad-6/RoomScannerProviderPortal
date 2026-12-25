@@ -67,3 +67,8 @@ describe('PhoneField', () => {
     expect(number).toHaveValue('912345678')
   })
 })
+
+it('keeps the number label when given a fixed id (for error focus)', () => {
+  render(<PhoneField label="Phone" id="fixed" options={[]} country={null} onCountryChange={() => {}} number="" onNumberChange={() => {}} />)
+  expect(screen.getByRole('textbox', { name: 'Phone number' })).toHaveAttribute('id', 'fixed')
+})

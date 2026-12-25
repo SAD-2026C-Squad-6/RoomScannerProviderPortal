@@ -31,7 +31,10 @@ export function SearchableSelect<V>({
 
   return (
     <Field disabled={disabled} className={cx(fieldStyles.root, className)}>
-      <Label className={fieldStyles.label}>{label}</Label>
+      {/* A fixed id replaces Headless UI's, so point the label at it. */}
+      <Label htmlFor={id} className={fieldStyles.label}>
+        {label}
+      </Label>
       <Combobox value={value} onChange={onChange} onClose={() => setQuery('')} immediate>
         <div className={searchableSelectStyles.wrap}>
           <ComboboxInput
