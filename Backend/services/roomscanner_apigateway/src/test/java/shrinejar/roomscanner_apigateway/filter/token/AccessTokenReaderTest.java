@@ -47,6 +47,16 @@ class AccessTokenReaderTest {
     }
 
     @Test
+    void readsOnlyABearerHeader() throws Exception {
+        String token = issueToken(buildClaims());
+        assertTrue(reader.readBearerToken("Bearer " + token).isPresent());
+        assertTrue(reader.readBearerToken(token).isEmpty());
+        assertTrue(reader.readBearerToken("Basic " + token).isEmpty());
+        assertTrue(reader.readBearerToken("Bearer ").isEmpty());
+        assertTrue(reader.readBearerToken(null).isEmpty());
+    }
+
+    @Test
     void refusesBadContents() throws Exception {
         assertRefused(issueToken(buildClaims().expirationTime(Date.from(Instant.now().minusSeconds(1)))));
         assertRefused(issueToken(buildClaims().expirationTime(null)));

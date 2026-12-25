@@ -39,6 +39,14 @@ public class AccessTokenReader {
         this.verifier = createVerifier(tokenProperties.verifyKey());
     }
 
+    /** Takes the value of an Authorization header. Empty when it holds no good token. */
+    public Optional<AccessToken> readBearerToken(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) {
+            return Optional.empty();
+        }
+        return readAccessToken(authorization.substring("Bearer ".length()));
+    }
+
     /** Empty when the token is not one of Account's, was changed, or has expired. */
     public Optional<AccessToken> readAccessToken(String token) {
         try {

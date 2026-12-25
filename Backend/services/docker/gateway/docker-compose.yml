@@ -28,10 +28,13 @@ services:
     networks:
       - app-net
 
-  # The gateway's Redis: for signed-out tokens later
+  # The gateway's Redis: the deny list of signed-out tokens
   gateway-redis:
     image: redis:7-alpine
-    command: ["redis-server", "--requirepass", "${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}"]
+    # appendonly writes each change to disk, so a restart does not bring signed-out tokens back
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}"]
+    volumes:
+      - gateway-redis-data:/data
     environment:
       # redis-cli reads the password from here, so the health check can log in
       REDISCLI_AUTH: ${GATEWAY_REDIS_PASS:?Set GATEWAY_REDIS_PASS in .env}
@@ -64,3 +67,6 @@ services:
 networks:
   app-net:
     driver: bridge
+
+volumes:
+  gateway-redis-data:
