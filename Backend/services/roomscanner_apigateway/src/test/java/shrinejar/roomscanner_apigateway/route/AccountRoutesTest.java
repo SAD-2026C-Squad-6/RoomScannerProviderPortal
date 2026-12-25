@@ -1,4 +1,4 @@
-package shrinejar.roomscanner_apigateway.config;
+package shrinejar.roomscanner_apigateway.route;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.verify;
@@ -38,7 +38,7 @@ import shrinejar.roomscanner_apigateway.filter.token.RevokedTokenRepository;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"eureka.client.enabled=false", "app.rate-limit.capacity=1000"})
-class AccountRouteConfigTest {
+class AccountRoutesTest {
 
     private static final String AUTH = "/api/v1/auth";
 

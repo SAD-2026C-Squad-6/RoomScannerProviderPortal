@@ -1,4 +1,4 @@
-package shrinejar.roomscanner_apigateway.config;
+package shrinejar.roomscanner_apigateway.route;
 
 import static org.springframework.cloud.gateway.server.mvc.filter.LoadBalancerFilterFunctions.lb;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
@@ -14,14 +14,14 @@ import shrinejar.roomscanner_apigateway.filter.SignOutFilter;
 
 /** The routes to the Account Service. Only the paths listed here can be reached through the gateway. */
 @Configuration
-class AccountRouteConfig {
+class AccountRoutes {
 
     private static final String SERVICE = "account-service";
     private static final String AUTH = "/api/v1/auth";
 
     // Sign-up, activation and token refresh: forwarded as they are
     @Bean
-    RouterFunction<ServerResponse> accountRoute() {
+    RouterFunction<ServerResponse> buildAccountRoute() {
         return route("account")
                 .POST(AUTH + "/form-register", http())
                 .POST(AUTH + "/activate", http())
@@ -34,7 +34,7 @@ class AccountRouteConfig {
 
     // The breaker is listed before lb, so it also covers "no Account instance is registered"
     @Bean
-    RouterFunction<ServerResponse> signInRoute() {
+    RouterFunction<ServerResponse> buildSignInRoute() {
         return route("sign-in")
                 .POST(AUTH + "/form-sign-in", http())
                 .POST(AUTH + "/sso-sign-in", http())
@@ -44,7 +44,7 @@ class AccountRouteConfig {
     }
 
     @Bean
-    RouterFunction<ServerResponse> signOutRoute(SignOutFilter signOutFilter) {
+    RouterFunction<ServerResponse> buildSignOutRoute(SignOutFilter signOutFilter) {
         return route("sign-out")
                 .POST(AUTH + "/sign-out", http())
                 .filter(signOutFilter)
