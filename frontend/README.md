@@ -40,7 +40,7 @@ src/
   shared/http/      HTTP library (GET/POST/PUT/PATCH/DELETE)
   shared/operations/ poller for 202 + operationId responses
   state/            global state, accessed through hooks only
-  config/           env and endpoint config
+  config/           env, endpoints, countries and limits
   utils/            validators and helpers
   test/             Vitest setup
 ```
@@ -78,6 +78,35 @@ import { Button, buttonStyles, Card, Notice, PageHeader, TextField } from '@/ui'
 <PageHeader title="Rooms" actions={<Button variant="secondary">Add branch</Button>} />
 <TextField label="Room name" error={errors.name} value={name} onChange={onName} />
 <Link to="/rooms" className={buttonStyles({ variant: 'secondary' })}>All rooms</Link>
+```
+
+## Headless components (`src/headless`)
+
+Common behaviour shared by every page (FE-U01, FE-U02). Each package has a behaviour hook, a default presentation built from `src/ui`, and render props or slots for page-specific markup. Data comes in through props and intent goes out through callbacks; nothing here calls a service or reads global state.
+
+| Package | Behaviour |
+|---|---|
+| `Dialog` (`Dialog`, `Drawer`, `useDialog`) | Focus trap, Escape, focus return; bottom sheet on phones, side panel for details |
+| `Confirm` (`useConfirm`, `InlineConfirm`, `ConfirmDialog`) | Ask, pending, error and cancel for destructive actions; dismissing never runs the action |
+| `Select`, `SearchableSelect` | Pill filter or form select; type-to-filter for long lists, ignoring accents |
+| `Tabs` (`useTabs`) | Segmented or underline tabs, controlled by key (e.g. from the URL) |
+| `List` (`HeadlessList`, `useLoadMoreSentinel`) | Loading, error, empty and stale states; row templates and row actions from the page; paging with lazy loading |
+| `Form` (`useForm`, `FormErrorSummary`) | Values, client checks shown after a field is left, server field errors, pending submit, focus on the first wrong field |
+| `ChipGroup` (`ChipMultiSelect`, `ChipSingleSelect`) | Toggle chips (amenities) and radio chips (type of place) |
+| `PasswordField`, `PhoneField` | Show/hide with the PP-REG-M01 checklist; dial code picked by country name plus digits (PP-REG-M03) |
+| `ImageUploader` | Type, size and count checks before upload; remove, reorder, cover; ordering folds into a menu on phones |
+
+```tsx
+const form = useForm({ initialValues, validators: { email: validateEmail }, onSubmit: register, mapError })
+
+<form noValidate onSubmit={form.handleSubmit}>
+  <FormErrorSummary count={form.errorCount} goal="create your account" message={form.formError} />
+  <TextField label="Email" error={form.errors.email} {...form.input('email')} />
+</form>
+
+<HeadlessList items={rooms} getKey={(room) => room.id} status={status} label="Rooms"
+  renderItem={(room, { actions }) => <RoomCard room={room} actions={actions} />}
+  renderActions={(room) => <Button onClick={() => archive.ask(room)}>Archive</Button>} />
 ```
 
 ## Global state (`src/state`)
