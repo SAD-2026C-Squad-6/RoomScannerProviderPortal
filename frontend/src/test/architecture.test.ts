@@ -80,3 +80,24 @@ describe('architecture: no direct fetch outside the shared HTTP client', () => {
     expect(DIRECT_NETWORK.test(stripComments(`http.get(url) // fetch() is banned here`))).toBe(false)
   })
 })
+
+const appSources = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/mocks/**', '!/src/main.tsx', '!/src/**/*.test.{ts,tsx}', '!/src/test/**'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+})
+
+/** Imports of the mock backend, by alias or relative path. */
+const MOCKS_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*['"](?:@\/mocks|(?:\.{1,2}\/)+mocks)(?:\/[^'"]*)?['"]/
+
+describe('architecture: the mock backend stays out of the app', () => {
+  it('only main.tsx and tests import src/mocks', () => {
+    expect(violations(appSources, MOCKS_IMPORT)).toEqual([])
+  })
+
+  it('detects the import forms it guards against', () => {
+    expect(MOCKS_IMPORT.test(`await import('@/mocks/browser')`)).toBe(true)
+    expect(MOCKS_IMPORT.test(`import { db } from '../../mocks'`)).toBe(true)
+    expect(MOCKS_IMPORT.test(`import { x } from '@/modules/mockups'`)).toBe(false)
+  })
+})

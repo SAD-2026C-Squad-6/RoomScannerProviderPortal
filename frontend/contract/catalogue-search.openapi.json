@@ -1,0 +1,4451 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "RoomScanner Provider Portal — Catalogue and Search REST API",
+    "version": "1.0.0-draft",
+    "description": "Frontend REST contract for the Catalogue and Search Service. The gateway checks revocation and Catalogue independently validates the access JWE on every call. All ownership decisions use its provider identity. Search results may describe other providers. Cross-provider resource IDs on owned-resource routes return 404. Versioned gateway paths are recommended.",
+    "x-routing-status": "recommended",
+    "x-open-decisions": [
+      {
+        "section": "4.1",
+        "x-status": "open",
+        "description": "TODO (open decision): Retain subregion and configurationVersion only if the frontend needs them. Both are omitted."
+      },
+      {
+        "section": "4.1",
+        "x-status": "open",
+        "description": "TODO (open decision): Confirm the final amenity set. The contract currently uses the four partner codes."
+      },
+      {
+        "section": "4.2",
+        "x-status": "open",
+        "description": "TODO (open decision): Branch editing and deletion remain out of scope pending a team decision."
+      },
+      {
+        "section": "4.3",
+        "x-status": "open",
+        "description": "TODO (open decision): Room description is omitted until the team decides whether to add it to the active and archived schemas."
+      },
+      {
+        "section": "4.3",
+        "x-status": "open",
+        "description": "TODO (open decision): Confirm one-call creation versus a second Booking call. The recommended one-call sellable pass-through is included."
+      },
+      {
+        "section": "4.4",
+        "x-status": "open",
+        "description": "TODO (open decision): Archived image visibility is unresolved. Archived room responses omit images."
+      },
+      {
+        "section": "4.5",
+        "x-status": "open",
+        "description": "TODO (open decision): Image altText is omitted pending an ERD decision."
+      },
+      {
+        "section": "5.1",
+        "x-status": "open",
+        "description": "TODO (open decision): Decide whether provider search should include comments. Currently comments are available through ratings only."
+      },
+      {
+        "section": "5.1",
+        "x-status": "open",
+        "description": "TODO (open decision): Result ordering is unspecified. Sorting and price filters are omitted."
+      },
+      {
+        "section": "5.2",
+        "x-status": "open",
+        "description": "TODO (open decision): Confirm synchronous ratings latency. The recommended GET is included. The in-memory 202 alternative is omitted."
+      },
+      {
+        "section": "8",
+        "x-status": "open",
+        "description": "TODO (open decision): Agree the archive-request event name and payload, the L3 rejection event name, and field-level internal event payloads including room.created with Booking."
+      },
+      {
+        "section": "8",
+        "x-status": "open",
+        "description": "TODO (open decision): Record the agreed baseQuantity field in Booking’s read-model key contract."
+      },
+      {
+        "section": "9",
+        "x-status": "open",
+        "description": "TODO (open decision): Resolve the lecturer’s quantity-ownership question. Booking owns per-night inventory under the current decision."
+      }
+    ]
+  },
+  "security": [
+    {
+      "ApplicationJwe": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Reference data"
+    },
+    {
+      "name": "Branches"
+    },
+    {
+      "name": "Rooms"
+    },
+    {
+      "name": "Archived rooms"
+    },
+    {
+      "name": "Room images"
+    },
+    {
+      "name": "Search"
+    },
+    {
+      "name": "Ratings"
+    }
+  ],
+  "paths": {
+    "/api/v1/catalogue/reference-data": {
+      "get": {
+        "operationId": "getCatalogueReferenceData",
+        "tags": [
+          "Reference data"
+        ],
+        "summary": "Read form classifications and cities",
+        "description": "Fixed partner classifications and the configured city list.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "responses": {
+          "200": {
+            "description": "Reference data.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingReferenceData"
+                },
+                "examples": {
+                  "reference": {
+                    "value": {
+                      "providerCategories": [
+                        "Resort",
+                        "Hotel",
+                        "Motel/Hostel",
+                        "Homestay"
+                      ],
+                      "roomTypes": [
+                        "BUNK",
+                        "SINGLE_TWIN",
+                        "DOUBLE"
+                      ],
+                      "amenities": [
+                        {
+                          "code": "FREE_WIFI",
+                          "label": "Free Wi-Fi"
+                        },
+                        {
+                          "code": "KITCHEN",
+                          "label": "Kitchen"
+                        },
+                        {
+                          "code": "WASHING_MACHINE",
+                          "label": "Washing machine"
+                        },
+                        {
+                          "code": "PETS_ALLOWED",
+                          "label": "Pets allowed"
+                        }
+                      ],
+                      "cities": [
+                        {
+                          "cityId": "VN-HCM",
+                          "name": "Ho Chi Minh City",
+                          "countryCode": "VN",
+                          "timeZone": "Asia/Ho_Chi_Minh"
+                        },
+                        {
+                          "cityId": "AU-MEL",
+                          "name": "Melbourne",
+                          "countryCode": "AU",
+                          "timeZone": "Australia/Melbourne"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "GET",
+          "url": "/api/v1/catalogue/reference-data",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/branches": {
+      "get": {
+        "operationId": "listOwnedBranches",
+        "tags": [
+          "Branches"
+        ],
+        "summary": "List owned branches",
+        "description": "Paged branches belonging to the signed-in provider.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "eyJvZmZzZXQiOjIwfQ",
+            "description": "Opaque continuation from the previous response.",
+            "x-status": "recommended"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "example": 20,
+            "description": "Maximum items per page.",
+            "x-status": "recommended"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Branch page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingBranchPage"
+                },
+                "examples": {
+                  "page": {
+                    "value": {
+                      "items": [
+                        {
+                          "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                          "name": "Saigon Riverside",
+                          "address": "14 Nguyen Hue, District 1",
+                          "cityId": "VN-HCM",
+                          "cityName": "Ho Chi Minh City",
+                          "countryCode": "VN",
+                          "timeZone": "Asia/Ho_Chi_Minh",
+                          "providerCategory": "Hotel",
+                          "version": 1,
+                          "createdAt": "2026-12-11T03:15:00Z",
+                          "updatedAt": "2026-12-11T03:15:00Z"
+                        }
+                      ],
+                      "nextCursor": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "GET",
+          "url": "/api/v1/catalogue/branches?limit=20",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createOwnedBranch",
+        "tags": [
+          "Branches"
+        ],
+        "summary": "Create an owned branch",
+        "description": "Country and time zone are derived from cityId. Provider category comes from the provider summary.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBranchRequest"
+              },
+              "examples": {
+                "request": {
+                  "value": {
+                    "name": "Saigon Riverside",
+                    "address": "14 Nguyen Hue, District 1",
+                    "cityId": "VN-HCM"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created branch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingBranch"
+                },
+                "examples": {
+                  "created": {
+                    "value": {
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Saigon Riverside",
+                      "address": "14 Nguyen Hue, District 1",
+                      "cityId": "VN-HCM",
+                      "cityName": "Ho Chi Minh City",
+                      "countryCode": "VN",
+                      "timeZone": "Asia/Ho_Chi_Minh",
+                      "providerCategory": "Hotel",
+                      "version": 1,
+                      "createdAt": "2026-12-11T03:15:00Z",
+                      "updatedAt": "2026-12-11T03:15:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input for this operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid field value.",
+                      "details": [
+                        {
+                          "field": "name",
+                          "issue": "Supply a non-empty name."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "POST",
+          "url": "/api/v1/catalogue/branches",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "name": "Saigon Riverside",
+            "address": "14 Nguyen Hue, District 1",
+            "cityId": "VN-HCM"
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/branches/{branchId}": {
+      "get": {
+        "operationId": "getOwnedBranch",
+        "tags": [
+          "Branches"
+        ],
+        "summary": "Read an owned branch",
+        "description": "Read branch details by ID.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "a5de76ca-d004-4db9-a6b2-156727258c42",
+            "description": "Identifier of the owned resource."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owned branch.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingBranch"
+                },
+                "examples": {
+                  "branch": {
+                    "value": {
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Saigon Riverside",
+                      "address": "14 Nguyen Hue, District 1",
+                      "cityId": "VN-HCM",
+                      "cityName": "Ho Chi Minh City",
+                      "countryCode": "VN",
+                      "timeZone": "Asia/Ho_Chi_Minh",
+                      "providerCategory": "Hotel",
+                      "version": 1,
+                      "createdAt": "2026-12-11T03:15:00Z",
+                      "updatedAt": "2026-12-11T03:15:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource absent or outside the provider scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unknown": {
+                    "value": {
+                      "code": "NOT_FOUND",
+                      "message": "The requested resource could not be found.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            },
+            "x-status": "recommended"
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "GET",
+          "url": "/api/v1/catalogue/branches/a5de76ca-d004-4db9-a6b2-156727258c42",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/rooms": {
+      "get": {
+        "operationId": "listOwnedRooms",
+        "tags": [
+          "Rooms"
+        ],
+        "summary": "List owned room content by branch or status",
+        "description": "Includes DRAFT, ACTIVE and ARCHIVE_PENDING listings. Archived listings have a separate collection.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "a5de76ca-d004-4db9-a6b2-156727258c42",
+            "description": "Filter by owned branch."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RoomStatus"
+            },
+            "example": "ACTIVE",
+            "description": "Filter by lifecycle status."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "eyJvZmZzZXQiOjIwfQ",
+            "description": "Opaque continuation from the previous response.",
+            "x-status": "recommended"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "example": 20,
+            "description": "Maximum items per page.",
+            "x-status": "recommended"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Room content page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingRoomPage"
+                },
+                "examples": {
+                  "page": {
+                    "value": {
+                      "items": [
+                        {
+                          "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                          "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                          "name": "Riverside Double",
+                          "roomType": "DOUBLE",
+                          "capacity": 2,
+                          "amenities": [
+                            "FREE_WIFI",
+                            "KITCHEN"
+                          ],
+                          "images": [
+                            {
+                              "imageId": "c293b54b-1327-4573-bc3e-3065fc4b0781",
+                              "thumbnailUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg",
+                              "fullUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg",
+                              "contentType": "image/jpeg",
+                              "position": 0
+                            }
+                          ],
+                          "status": "ACTIVE",
+                          "statusReason": null,
+                          "providerCategory": "Hotel",
+                          "version": 3,
+                          "createdAt": "2026-12-11T03:15:00Z",
+                          "updatedAt": "2026-12-11T04:30:00Z"
+                        }
+                      ],
+                      "nextCursor": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "GET",
+          "url": "/api/v1/catalogue/rooms?branchId=a5de76ca-d004-4db9-a6b2-156727258c42&status=ACTIVE&limit=20",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/branches/{branchId}/rooms": {
+      "post": {
+        "operationId": "createOwnedRoom",
+        "tags": [
+          "Rooms"
+        ],
+        "summary": "Create a draft room with sellable setup data",
+        "description": "Catalogue saves the draft and creation event atomically. Sellable inputs are shape-validated and forwarded to Booking. Re-fetch room detail until ACTIVE or a refusal reason is present.",
+        "x-status": "recommended",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "a5de76ca-d004-4db9-a6b2-156727258c42",
+            "description": "Identifier of the owned resource."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoomRequest"
+              },
+              "examples": {
+                "request": {
+                  "value": {
+                    "name": "Riverside Double",
+                    "roomType": "DOUBLE",
+                    "capacity": 2,
+                    "amenities": [
+                      "FREE_WIFI",
+                      "KITCHEN"
+                    ],
+                    "sellable": {
+                      "nightlyRate": {
+                        "amount": 950000,
+                        "currency": "VND"
+                      },
+                      "baseQuantity": 5,
+                      "packageId": null
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Draft created. Sellable setup continues asynchronously.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ListingRoom"
+                    },
+                    {
+                      "properties": {
+                        "status": {
+                          "const": "DRAFT"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "examples": {
+                  "created": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Riverside Double",
+                      "roomType": "DOUBLE",
+                      "capacity": 2,
+                      "amenities": [
+                        "FREE_WIFI",
+                        "KITCHEN"
+                      ],
+                      "images": [],
+                      "status": "DRAFT",
+                      "statusReason": null,
+                      "providerCategory": "Hotel",
+                      "version": 1,
+                      "createdAt": "2026-12-11T03:15:00Z",
+                      "updatedAt": "2026-12-11T03:15:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource absent or outside the provider scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unknown": {
+                    "value": {
+                      "code": "NOT_FOUND",
+                      "message": "The requested resource could not be found.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            },
+            "x-status": "recommended"
+          },
+          "422": {
+            "description": "Invalid input for this operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid field value.",
+                      "details": [
+                        {
+                          "field": "name",
+                          "issue": "Supply a non-empty name."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "POST",
+          "url": "/api/v1/catalogue/branches/a5de76ca-d004-4db9-a6b2-156727258c42/rooms",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "name": "Riverside Double",
+            "roomType": "DOUBLE",
+            "capacity": 2,
+            "amenities": [
+              "FREE_WIFI",
+              "KITCHEN"
+            ],
+            "sellable": {
+              "nightlyRate": {
+                "amount": 950000,
+                "currency": "VND"
+              },
+              "baseQuantity": 5,
+              "packageId": null
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/rooms/{roomId}": {
+      "get": {
+        "operationId": "getOwnedRoom",
+        "tags": [
+          "Rooms"
+        ],
+        "summary": "Read room content and a display-only sellable snapshot",
+        "description": "The snapshot may lag Booking. Missing data or a read-model outage returns 200 with null sellable and UNAVAILABLE. A refused draft remains DRAFT with statusReason.",
+        "x-status": "recommended",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "b8293794-b070-4702-803b-9a9503bdcb04",
+            "description": "Identifier of the owned resource."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Room detail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomDetail"
+                },
+                "examples": {
+                  "active": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Riverside Double",
+                      "roomType": "DOUBLE",
+                      "capacity": 2,
+                      "amenities": [
+                        "FREE_WIFI",
+                        "KITCHEN"
+                      ],
+                      "images": [
+                        {
+                          "imageId": "c293b54b-1327-4573-bc3e-3065fc4b0781",
+                          "thumbnailUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg",
+                          "fullUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg",
+                          "contentType": "image/jpeg",
+                          "position": 0
+                        }
+                      ],
+                      "status": "ACTIVE",
+                      "statusReason": null,
+                      "providerCategory": "Hotel",
+                      "version": 3,
+                      "createdAt": "2026-12-11T03:15:00Z",
+                      "updatedAt": "2026-12-11T04:30:00Z",
+                      "sellable": {
+                        "pricePerNight": {
+                          "amount": 950000,
+                          "currency": "VND"
+                        },
+                        "baseQuantity": 5,
+                        "discount": null,
+                        "asOf": "2026-12-11T04:30:00Z"
+                      }
+                    }
+                  },
+                  "unavailable": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Riverside Double",
+                      "roomType": "DOUBLE",
+                      "capacity": 2,
+                      "amenities": [
+                        "FREE_WIFI",
+                        "KITCHEN"
+                      ],
+                      "images": [
+                        {
+                          "imageId": "c293b54b-1327-4573-bc3e-3065fc4b0781",
+                          "thumbnailUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg",
+                          "fullUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg",
+                          "contentType": "image/jpeg",
+                          "position": 0
+                        }
+                      ],
+                      "status": "ACTIVE",
+                      "statusReason": null,
+                      "providerCategory": "Hotel",
+                      "version": 3,
+                      "createdAt": "2026-12-11T03:15:00Z",
+                      "updatedAt": "2026-12-11T04:30:00Z",
+                      "sellable": null,
+                      "sellableStatus": "UNAVAILABLE"
+                    }
+                  },
+                  "refused": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Riverside Double",
+                      "roomType": "DOUBLE",
+                      "capacity": 2,
+                      "amenities": [
+                        "FREE_WIFI",
+                        "KITCHEN"
+                      ],
+                      "images": [],
+                      "status": "DRAFT",
+                      "statusReason": "Booking could not initialise the sellable room.",
+                      "providerCategory": "Hotel",
+                      "version": 1,
+                      "createdAt": "2026-12-11T03:15:00Z",
+                      "updatedAt": "2026-12-11T03:15:00Z",
+                      "sellable": null,
+                      "sellableStatus": "UNAVAILABLE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource absent or outside the provider scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unknown": {
+                    "value": {
+                      "code": "NOT_FOUND",
+                      "message": "The requested resource could not be found.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            },
+            "x-status": "recommended"
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "GET",
+          "url": "/api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateOwnedRoom",
+        "tags": [
+          "Rooms"
+        ],
+        "summary": "Edit room content using the current version",
+        "description": "Edit name, roomType, capacity or amenities. Unknown or Booking-owned fields return 422. ARCHIVE_PENDING rooms cannot be edited.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "b8293794-b070-4702-803b-9a9503bdcb04",
+            "description": "Identifier of the owned resource."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchRoomRequest"
+              },
+              "examples": {
+                "request": {
+                  "value": {
+                    "capacity": 3,
+                    "version": 3
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved content and new version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingRoom"
+                },
+                "examples": {
+                  "saved": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Riverside Double",
+                      "roomType": "DOUBLE",
+                      "capacity": 3,
+                      "amenities": [
+                        "FREE_WIFI",
+                        "KITCHEN"
+                      ],
+                      "images": [
+                        {
+                          "imageId": "c293b54b-1327-4573-bc3e-3065fc4b0781",
+                          "thumbnailUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg",
+                          "fullUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg",
+                          "contentType": "image/jpeg",
+                          "position": 0
+                        }
+                      ],
+                      "status": "ACTIVE",
+                      "statusReason": null,
+                      "providerCategory": "Hotel",
+                      "version": 4,
+                      "createdAt": "2026-12-11T03:15:00Z",
+                      "updatedAt": "2026-12-11T04:30:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource absent or outside the provider scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unknown": {
+                    "value": {
+                      "code": "NOT_FOUND",
+                      "message": "The requested resource could not be found.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            },
+            "x-status": "recommended"
+          },
+          "409": {
+            "description": "Conflict with current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "stale": {
+                    "value": {
+                      "code": "VERSION_CONFLICT",
+                      "message": "The supplied version is stale.",
+                      "details": [
+                        {
+                          "field": "version",
+                          "issue": "Read the latest version and retry."
+                        }
+                      ]
+                    }
+                  },
+                  "closing": {
+                    "value": {
+                      "code": "VERSION_CONFLICT",
+                      "message": "Room content cannot be edited during archiving.",
+                      "details": [
+                        {
+                          "field": "status",
+                          "issue": "The room is ARCHIVE_PENDING."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input for this operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "invalid": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid field value.",
+                      "details": [
+                        {
+                          "field": "name",
+                          "issue": "Supply a non-empty name."
+                        }
+                      ]
+                    }
+                  },
+                  "bookingFields": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Room content edits cannot change sellable fields.",
+                      "details": [
+                        {
+                          "field": "sellable",
+                          "issue": "Use the Booking API to edit sellable settings."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "PATCH",
+          "url": "/api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "capacity": 3,
+            "version": 3
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/rooms/{roomId}/archive": {
+      "post": {
+        "operationId": "archiveOwnedRoom",
+        "tags": [
+          "Rooms"
+        ],
+        "summary": "Request asynchronous room archival",
+        "description": "Hides the room from search immediately. Booking closes new orders and quotes while preserving existing reservations and nights. Repeating this request returns the current state.",
+        "x-status": "recommended",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "b8293794-b070-4702-803b-9a9503bdcb04",
+            "description": "Identifier of the owned resource."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Already archived.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivedRoom"
+                },
+                "examples": {
+                  "archived": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Riverside Double",
+                      "roomType": "DOUBLE",
+                      "capacity": 2,
+                      "amenities": [
+                        "FREE_WIFI",
+                        "KITCHEN"
+                      ],
+                      "archivedAt": "2026-12-11T04:30:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Archive pending, including repeat requests while pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ListingRoom"
+                    },
+                    {
+                      "properties": {
+                        "status": {
+                          "const": "ARCHIVE_PENDING"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "examples": {
+                  "pending": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Riverside Double",
+                      "roomType": "DOUBLE",
+                      "capacity": 2,
+                      "amenities": [
+                        "FREE_WIFI",
+                        "KITCHEN"
+                      ],
+                      "images": [
+                        {
+                          "imageId": "c293b54b-1327-4573-bc3e-3065fc4b0781",
+                          "thumbnailUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg",
+                          "fullUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg",
+                          "contentType": "image/jpeg",
+                          "position": 0
+                        }
+                      ],
+                      "status": "ARCHIVE_PENDING",
+                      "statusReason": null,
+                      "providerCategory": "Hotel",
+                      "version": 4,
+                      "createdAt": "2026-12-11T03:15:00Z",
+                      "updatedAt": "2026-12-11T04:30:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource absent or outside the provider scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unknown": {
+                    "value": {
+                      "code": "NOT_FOUND",
+                      "message": "The requested resource could not be found.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            },
+            "x-status": "recommended"
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "POST",
+          "url": "/api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04/archive",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/archived-rooms": {
+      "get": {
+        "operationId": "listArchivedRooms",
+        "tags": [
+          "Archived rooms"
+        ],
+        "summary": "List owned archived rooms",
+        "description": "Preserved room content with its archive timestamp.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "eyJvZmZzZXQiOjIwfQ",
+            "description": "Opaque continuation from the previous response.",
+            "x-status": "recommended"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "example": 20,
+            "description": "Maximum items per page.",
+            "x-status": "recommended"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Archived room content.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivedRoomPage"
+                },
+                "examples": {
+                  "result": {
+                    "value": {
+                      "items": [
+                        {
+                          "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                          "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                          "name": "Riverside Double",
+                          "roomType": "DOUBLE",
+                          "capacity": 2,
+                          "amenities": [
+                            "FREE_WIFI",
+                            "KITCHEN"
+                          ],
+                          "archivedAt": "2026-12-11T04:30:00Z"
+                        }
+                      ],
+                      "nextCursor": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "GET",
+          "url": "/api/v1/catalogue/archived-rooms?limit=20",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/archived-rooms/{roomId}": {
+      "get": {
+        "operationId": "getArchivedRoom",
+        "tags": [
+          "Archived rooms"
+        ],
+        "summary": "Read an owned archived room",
+        "description": "Preserved room content with its archive timestamp.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "b8293794-b070-4702-803b-9a9503bdcb04",
+            "description": "Identifier of the owned resource."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Archived room content.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchivedRoom"
+                },
+                "examples": {
+                  "result": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+                      "name": "Riverside Double",
+                      "roomType": "DOUBLE",
+                      "capacity": 2,
+                      "amenities": [
+                        "FREE_WIFI",
+                        "KITCHEN"
+                      ],
+                      "archivedAt": "2026-12-11T04:30:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource absent or outside the provider scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unknown": {
+                    "value": {
+                      "code": "NOT_FOUND",
+                      "message": "The requested resource could not be found.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            },
+            "x-status": "recommended"
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "GET",
+          "url": "/api/v1/catalogue/archived-rooms/b8293794-b070-4702-803b-9a9503bdcb04",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/rooms/{roomId}/images": {
+      "post": {
+        "operationId": "uploadOwnedRoomImage",
+        "tags": [
+          "Room images"
+        ],
+        "summary": "Append a room image",
+        "description": "JPEG/PNG only, up to 5 MB per file and ten images per room. The service generates both sizes and returns Cloudinary CDN URLs.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "b8293794-b070-4702-803b-9a9503bdcb04",
+            "description": "Identifier of the owned resource."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadImageRequest"
+              },
+              "examples": {
+                "filePart": {
+                  "value": {
+                    "file": "PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR\u0000\u0000\u0000\u0001\u0000\u0000\u0000\u0001\b\u0002\u0000\u0000\u0000wSÞ\u0000\u0000\u0000\fIDATxckê\u0007\u0000\u0002±\u0001pLu\u0006o\u0000\u0000\u0000\u0000IEND®B`"
+                  },
+                  "summary": "Tiny PNG file (raw bytes)"
+                }
+              },
+              "encoding": {
+                "file": {
+                  "contentType": "image/jpeg, image/png"
+                }
+              }
+            }
+          },
+          "description": "Send the file as a raw binary multipart part with its image media type. The example represents one byte per character. In Swagger UI, select an actual JPEG or PNG file."
+        },
+        "responses": {
+          "201": {
+            "description": "Updated image collection.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingRoomImages"
+                },
+                "examples": {
+                  "uploaded": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "images": [
+                        {
+                          "imageId": "c293b54b-1327-4573-bc3e-3065fc4b0781",
+                          "thumbnailUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg",
+                          "fullUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg",
+                          "contentType": "image/jpeg",
+                          "position": 0
+                        }
+                      ],
+                      "version": 4
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  },
+                  "imageFile": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "The image upload is incomplete.",
+                      "details": [
+                        {
+                          "field": "file",
+                          "issue": "Attach one file."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource absent or outside the provider scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unknown": {
+                    "value": {
+                      "code": "NOT_FOUND",
+                      "message": "The requested resource could not be found.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            },
+            "x-status": "recommended"
+          },
+          "409": {
+            "description": "Conflict with current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "limit": {
+                    "value": {
+                      "code": "IMAGE_LIMIT_REACHED",
+                      "message": "This room already has ten images.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Upload too large.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "large": {
+                    "value": {
+                      "code": "PAYLOAD_TOO_LARGE",
+                      "message": "The uploaded image exceeds 5 MB.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported image format.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "format": {
+                    "value": {
+                      "code": "UNSUPPORTED_MEDIA_TYPE",
+                      "message": "Upload a JPEG or PNG image.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "POST",
+          "url": "/api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04/images",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>",
+            "Content-Type": "multipart/form-data"
+          },
+          "body": {
+            "file": {
+              "filename": "riverside-double.png",
+              "contentType": "image/png",
+              "source": "local file"
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/rooms/{roomId}/images/{imageId}": {
+      "delete": {
+        "operationId": "deleteOwnedRoomImage",
+        "tags": [
+          "Room images"
+        ],
+        "summary": "Remove an image and both CDN variants",
+        "description": "Deletes both stored sizes and the image row.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "b8293794-b070-4702-803b-9a9503bdcb04",
+            "description": "Identifier of the owned resource."
+          },
+          {
+            "name": "imageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "c293b54b-1327-4573-bc3e-3065fc4b0781",
+            "description": "Identifier of the owned resource."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Remaining images.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingRoomImages"
+                },
+                "examples": {
+                  "remaining": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "images": [],
+                      "version": 5
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource absent or outside the provider scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unknown": {
+                    "value": {
+                      "code": "NOT_FOUND",
+                      "message": "The requested resource could not be found.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            },
+            "x-status": "recommended"
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "DELETE",
+          "url": "/api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04/images/c293b54b-1327-4573-bc3e-3065fc4b0781",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      }
+    },
+    "/api/v1/catalogue/rooms/{roomId}/images/order": {
+      "put": {
+        "operationId": "reorderOwnedRoomImages",
+        "tags": [
+          "Room images"
+        ],
+        "summary": "Set the complete image order",
+        "description": "Supply every attached image ID once, in display order, with the current version.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "example": "b8293794-b070-4702-803b-9a9503bdcb04",
+            "description": "Identifier of the owned resource."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderImagesRequest"
+              },
+              "examples": {
+                "request": {
+                  "value": {
+                    "imageIds": [
+                      "f058b7cf-5091-48fd-b8b4-602e435c6c61",
+                      "c293b54b-1327-4573-bc3e-3065fc4b0781"
+                    ],
+                    "version": 4
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved order and updated version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingRoomImages"
+                },
+                "examples": {
+                  "ordered": {
+                    "value": {
+                      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                      "images": [
+                        {
+                          "imageId": "f058b7cf-5091-48fd-b8b4-602e435c6c61",
+                          "thumbnailUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-balcony-thumb.jpg",
+                          "fullUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-balcony-full.jpg",
+                          "contentType": "image/jpeg",
+                          "position": 0
+                        },
+                        {
+                          "imageId": "c293b54b-1327-4573-bc3e-3065fc4b0781",
+                          "thumbnailUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg",
+                          "fullUrl": "https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg",
+                          "contentType": "image/jpeg",
+                          "position": 1
+                        }
+                      ],
+                      "version": 5
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource absent or outside the provider scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unknown": {
+                    "value": {
+                      "code": "NOT_FOUND",
+                      "message": "The requested resource could not be found.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            },
+            "x-status": "recommended"
+          },
+          "409": {
+            "description": "Conflict with current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "stale": {
+                    "value": {
+                      "code": "VERSION_CONFLICT",
+                      "message": "The supplied version is stale.",
+                      "details": [
+                        {
+                          "field": "version",
+                          "issue": "Read the latest version and retry."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input for this operation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "order": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid image order.",
+                      "details": [
+                        {
+                          "field": "imageIds",
+                          "issue": "Supply each existing image ID exactly once."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "PUT",
+          "url": "/api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04/images/order",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "imageIds": [
+              "f058b7cf-5091-48fd-b8b4-602e435c6c61",
+              "c293b54b-1327-4573-bc3e-3065fc4b0781"
+            ],
+            "version": 4
+          }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "operationId": "searchProviders",
+        "tags": [
+          "Search"
+        ],
+        "summary": "Search active provider listings",
+        "description": "Case-insensitive PostgreSQL full-text matching on provider name/type, room type and amenities. Room-type and amenity filters combine with OR. With dates, known stock must cover the requested stay each night. Over-fetch about three page sizes; use one Booking read-model round trip per page. Keep rooms with unknown stock and mark CHECK_AVAILABILITY. Overall ratings come from CP on demand; degraded ratings remain representable.",
+        "x-status": "decided",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "cityId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CityId"
+            },
+            "example": "VN-HCM",
+            "description": "City to search."
+          },
+          {
+            "name": "term",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "riverside",
+            "description": "Case-insensitive full-text term."
+          },
+          {
+            "name": "providerType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProviderCategory"
+            },
+            "example": "Hotel",
+            "description": "Provider category."
+          },
+          {
+            "name": "roomType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RoomType"
+            },
+            "example": "DOUBLE",
+            "description": "Room type filter."
+          },
+          {
+            "name": "amenities",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/AmenityCode"
+              },
+              "uniqueItems": true
+            },
+            "example": [
+              "FREE_WIFI",
+              "KITCHEN"
+            ],
+            "description": "Repeat the amenities query parameter for multiple values.",
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "checkIn",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2027-01-15",
+            "description": "Arrival date."
+          },
+          {
+            "name": "checkOut",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2027-01-18",
+            "description": "Departure date."
+          },
+          {
+            "name": "guests",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "example": 2,
+            "description": "Guest count."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "eyJvZmZzZXQiOjIwfQ",
+            "description": "Opaque continuation from the previous response.",
+            "x-status": "recommended"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "example": 20,
+            "description": "Maximum items per page.",
+            "x-status": "recommended"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search result page, including degraded results.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                },
+                "examples": {
+                  "matches": {
+                    "value": {
+                      "providers": [
+                        {
+                          "providerId": "d62fcc9a-b1cf-45b0-af13-51c92923ad76",
+                          "name": "Saigon Riverside Hotel",
+                          "logoUrl": null,
+                          "type": "Hotel",
+                          "amenities": [
+                            "FREE_WIFI",
+                            "KITCHEN"
+                          ],
+                          "roomTypes": [
+                            "DOUBLE"
+                          ],
+                          "roomSummaries": [
+                            {
+                              "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                              "roomType": "DOUBLE",
+                              "quantityAvailable": 3,
+                              "pricePerNight": {
+                                "amount": 950000,
+                                "currency": "VND"
+                              }
+                            }
+                          ],
+                          "rating": {
+                            "overall": {
+                              "average": 4.5,
+                              "count": 2
+                            }
+                          }
+                        }
+                      ],
+                      "nextCursor": null
+                    }
+                  },
+                  "degraded": {
+                    "value": {
+                      "providers": [
+                        {
+                          "providerId": "d62fcc9a-b1cf-45b0-af13-51c92923ad76",
+                          "name": "Saigon Riverside Hotel",
+                          "logoUrl": null,
+                          "type": "Hotel",
+                          "amenities": [
+                            "FREE_WIFI",
+                            "KITCHEN"
+                          ],
+                          "roomTypes": [
+                            "DOUBLE"
+                          ],
+                          "roomSummaries": [
+                            {
+                              "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+                              "roomType": "DOUBLE",
+                              "quantityAvailable": null,
+                              "pricePerNight": null,
+                              "availabilityStatus": "CHECK_AVAILABILITY"
+                            }
+                          ],
+                          "rating": {
+                            "status": "UNAVAILABLE"
+                          }
+                        }
+                      ],
+                      "nextCursor": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "GET",
+          "url": "/api/v1/search?cityId=VN-HCM&term=riverside&providerType=Hotel&roomType=DOUBLE&amenities=FREE_WIFI&amenities=KITCHEN&checkIn=2027-01-15&checkOut=2027-01-18&guests=2&limit=20",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      }
+    },
+    "/api/v1/ratings": {
+      "get": {
+        "operationId": "getProviderRatings",
+        "tags": [
+          "Ratings"
+        ],
+        "summary": "Read live ratings and comments for the signed-in provider",
+        "description": "Fetch CP statistics on every call, without caching or persistence. Resend after 1, 3 and 9 seconds. Configure the gateway timeout above 15 seconds. Unrequested parts are null. On exhausted retries show “Ratings are unavailable right now.”",
+        "x-status": "recommended",
+        "x-routing-status": "recommended",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "OVERALL",
+                  "SERVICE",
+                  "FRIENDLINESS",
+                  "ROOM"
+                ]
+              },
+              "uniqueItems": true,
+              "minItems": 1
+            },
+            "example": [
+              "OVERALL",
+              "SERVICE",
+              "FRIENDLINESS",
+              "ROOM"
+            ],
+            "description": "Comma-separated rating categories.",
+            "style": "form",
+            "explode": false
+          },
+          {
+            "name": "commentsCursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "example": "eyJyZXZpZXciOjIwfQ",
+            "description": "Opaque cursor for comments."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Statistics passed through from CP; comments are returned newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatingStatistics"
+                },
+                "examples": {
+                  "all": {
+                    "value": {
+                      "providerId": "d62fcc9a-b1cf-45b0-af13-51c92923ad76",
+                      "overall": {
+                        "average": 4.5,
+                        "count": 2
+                      },
+                      "subcategories": {
+                        "service": {
+                          "average": 4.5,
+                          "count": 2,
+                          "feedback": [
+                            {
+                              "optionCode": "PROMPT_SERVICE",
+                              "label": "Prompt service",
+                              "count": 1,
+                              "percent": 50,
+                              "starGroup": "STARS_4_5"
+                            }
+                          ]
+                        },
+                        "friendliness": {
+                          "average": 4.5,
+                          "count": 2,
+                          "feedback": []
+                        },
+                        "room": {
+                          "average": 4.5,
+                          "count": 2,
+                          "feedback": []
+                        }
+                      },
+                      "totalReviews": 2,
+                      "comments": [
+                        {
+                          "reviewId": "review-1842",
+                          "overallStars": 5,
+                          "comment": "Quiet room and a quick check-in.",
+                          "createdAt": "2026-12-11T04:30:00Z"
+                        }
+                      ],
+                      "commentsCursor": null
+                    }
+                  },
+                  "overallOnly": {
+                    "value": {
+                      "providerId": "d62fcc9a-b1cf-45b0-af13-51c92923ad76",
+                      "overall": {
+                        "average": 4.5,
+                        "count": 2
+                      },
+                      "subcategories": null,
+                      "totalReviews": 2,
+                      "comments": [
+                        {
+                          "reviewId": "review-1842",
+                          "overallStars": 5,
+                          "comment": "Quiet room and a quick check-in.",
+                          "createdAt": "2026-12-11T04:30:00Z"
+                        }
+                      ],
+                      "commentsCursor": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "malformed": {
+                    "value": {
+                      "code": "INVALID_REQUEST",
+                      "message": "Invalid request.",
+                      "details": [
+                        {
+                          "field": "request",
+                          "issue": "Check the input format."
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "unauth": {
+                    "value": {
+                      "code": "UNAUTHORIZED",
+                      "message": "A valid provider access token is required.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Required dependency unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                "examples": {
+                  "security": {
+                    "value": {
+                      "code": "SERVICE_UNAVAILABLE",
+                      "message": "A required security check is unavailable.",
+                      "details": []
+                    }
+                  },
+                  "ratings": {
+                    "value": {
+                      "code": "RATINGS_UNAVAILABLE",
+                      "message": "Ratings are unavailable right now.",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-request-example": {
+          "method": "GET",
+          "url": "/api/v1/ratings?scope=OVERALL%2CSERVICE%2CFRIENDLINESS%2CROOM",
+          "headers": {
+            "Authorization": "Bearer <JWE-access-token>"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApplicationJwe": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWE",
+        "description": "Existing application-issued encrypted access token."
+      }
+    },
+    "schemas": {
+      "ResourceId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Opaque identifier. UUIDs use lowercase hexadecimal and hyphens."
+      },
+      "CityId": {
+        "type": "string",
+        "minLength": 1,
+        "examples": [
+          "VN-HCM"
+        ]
+      },
+      "Currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$"
+      },
+      "Money": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ]
+      },
+      "UtcTimestamp": {
+        "type": "string",
+        "format": "date-time",
+        "pattern": "Z$"
+      },
+      "Version": {
+        "type": "integer",
+        "minimum": 1,
+        "x-status": "recommended"
+      },
+      "ProviderCategory": {
+        "type": "string",
+        "enum": [
+          "Resort",
+          "Hotel",
+          "Motel/Hostel",
+          "Homestay"
+        ]
+      },
+      "RoomType": {
+        "type": "string",
+        "enum": [
+          "BUNK",
+          "SINGLE_TWIN",
+          "DOUBLE"
+        ]
+      },
+      "AmenityCode": {
+        "type": "string",
+        "enum": [
+          "FREE_WIFI",
+          "KITCHEN",
+          "WASHING_MACHINE",
+          "PETS_ALLOWED"
+        ]
+      },
+      "RoomStatus": {
+        "type": "string",
+        "enum": [
+          "DRAFT",
+          "ACTIVE",
+          "ARCHIVE_PENDING"
+        ]
+      },
+      "ListingReferenceData": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "providerCategories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderCategory"
+            }
+          },
+          "roomTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            }
+          },
+          "amenities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "$ref": "#/components/schemas/AmenityCode"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "label"
+              ]
+            }
+          },
+          "cities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "cityId": {
+                  "$ref": "#/components/schemas/CityId"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "countryCode": {
+                  "type": "string",
+                  "enum": [
+                    "AU",
+                    "VN"
+                  ]
+                },
+                "timeZone": {
+                  "type": "string",
+                  "description": "IANA time zone."
+                }
+              },
+              "required": [
+                "cityId",
+                "name",
+                "countryCode",
+                "timeZone"
+              ]
+            }
+          }
+        },
+        "required": [
+          "providerCategories",
+          "roomTypes",
+          "amenities",
+          "cities"
+        ]
+      },
+      "CreateBranchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cityId": {
+            "$ref": "#/components/schemas/CityId"
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "cityId"
+        ]
+      },
+      "ListingBranch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "cityId": {
+            "$ref": "#/components/schemas/CityId"
+          },
+          "cityName": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "enum": [
+              "AU",
+              "VN"
+            ]
+          },
+          "timeZone": {
+            "type": "string",
+            "description": "IANA time zone."
+          },
+          "providerCategory": {
+            "$ref": "#/components/schemas/ProviderCategory"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          }
+        },
+        "required": [
+          "branchId",
+          "name",
+          "address",
+          "cityId",
+          "cityName",
+          "countryCode",
+          "timeZone",
+          "providerCategory",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ListingRoomImage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "imageId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "thumbnailUrl": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://"
+          },
+          "fullUrl": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://"
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png"
+            ]
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "imageId",
+          "thumbnailUrl",
+          "fullUrl",
+          "contentType",
+          "position"
+        ],
+        "x-status": "recommended"
+      },
+      "ListingRoomImages": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "roomId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingRoomImage"
+            },
+            "maxItems": 10
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "roomId",
+          "images",
+          "version"
+        ]
+      },
+      "ListingRoom": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "roomId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "branchId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "roomType": {
+            "$ref": "#/components/schemas/RoomType"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "amenities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AmenityCode"
+            },
+            "uniqueItems": true
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingRoomImage"
+            },
+            "maxItems": 10
+          },
+          "status": {
+            "$ref": "#/components/schemas/RoomStatus"
+          },
+          "statusReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerCategory": {
+            "$ref": "#/components/schemas/ProviderCategory"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          }
+        },
+        "required": [
+          "roomId",
+          "branchId",
+          "name",
+          "roomType",
+          "capacity",
+          "amenities",
+          "images",
+          "status",
+          "statusReason",
+          "providerCategory",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ArchivedRoom": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "roomId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "branchId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "roomType": {
+            "$ref": "#/components/schemas/RoomType"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "amenities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AmenityCode"
+            },
+            "uniqueItems": true
+          },
+          "archivedAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          }
+        },
+        "required": [
+          "roomId",
+          "branchId",
+          "name",
+          "roomType",
+          "capacity",
+          "amenities",
+          "archivedAt"
+        ]
+      },
+      "CreateSellableInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nightlyRate": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "baseQuantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "packageId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "nightlyRate",
+          "baseQuantity"
+        ],
+        "x-status": "recommended",
+        "description": "Forwarded on creation only. Booking owns and persists these fields."
+      },
+      "CreateRoomRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "roomType": {
+            "$ref": "#/components/schemas/RoomType"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "amenities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AmenityCode"
+            },
+            "uniqueItems": true
+          },
+          "sellable": {
+            "$ref": "#/components/schemas/CreateSellableInput"
+          }
+        },
+        "required": [
+          "name",
+          "roomType",
+          "capacity",
+          "amenities",
+          "sellable"
+        ],
+        "x-status": "recommended"
+      },
+      "PatchRoomRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "roomType": {
+            "$ref": "#/components/schemas/RoomType"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "amenities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AmenityCode"
+            },
+            "uniqueItems": true
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "minProperties": 2,
+        "x-status": "recommended",
+        "description": "Supply the current version and at least one editable content field."
+      },
+      "DiscountSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "packageId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PERCENT",
+              "FIXED"
+            ]
+          },
+          "value": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Percentage for PERCENT or whole minor units for FIXED."
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Currency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effectiveUntil": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UtcTimestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "packageId",
+          "name",
+          "type",
+          "value",
+          "currency",
+          "effectiveUntil"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "FIXED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "currency": {
+                  "$ref": "#/components/schemas/Currency"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "currency": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "SellableSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pricePerNight": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "baseQuantity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "discount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscountSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asOf": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          }
+        },
+        "required": [
+          "pricePerNight",
+          "baseQuantity",
+          "discount",
+          "asOf"
+        ],
+        "x-status": "recommended"
+      },
+      "RoomDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "roomId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "branchId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "roomType": {
+            "$ref": "#/components/schemas/RoomType"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "amenities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AmenityCode"
+            },
+            "uniqueItems": true
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingRoomImage"
+            },
+            "maxItems": 10
+          },
+          "status": {
+            "$ref": "#/components/schemas/RoomStatus"
+          },
+          "statusReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerCategory": {
+            "$ref": "#/components/schemas/ProviderCategory"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          },
+          "sellable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SellableSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sellableStatus": {
+            "type": "string",
+            "enum": [
+              "UNAVAILABLE"
+            ]
+          }
+        },
+        "required": [
+          "roomId",
+          "branchId",
+          "name",
+          "roomType",
+          "capacity",
+          "amenities",
+          "images",
+          "status",
+          "statusReason",
+          "providerCategory",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "sellable"
+        ],
+        "x-status": "recommended",
+        "if": {
+          "properties": {
+            "sellable": {
+              "type": "null"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "sellableStatus"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "sellableStatus"
+            ]
+          }
+        }
+      },
+      "ListingBranchPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingBranch"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "x-status": "recommended"
+      },
+      "ListingRoomPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingRoom"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "x-status": "recommended"
+      },
+      "ArchivedRoomPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArchivedRoom"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "x-status": "recommended"
+      },
+      "ReorderImagesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "imageIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceId"
+            },
+            "uniqueItems": true,
+            "maxItems": 10
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "imageIds",
+          "version"
+        ]
+      },
+      "UploadImageRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "Raw JPEG or PNG file, maximum 5 MB."
+          }
+        },
+        "required": [
+          "file"
+        ]
+      },
+      "RatingAggregate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "average": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 5
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "average",
+          "count"
+        ]
+      },
+      "FeedbackStatistic": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "optionCode": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "percent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "starGroup": {
+            "type": "string",
+            "enum": [
+              "STARS_1_2",
+              "STAR_3",
+              "STARS_4_5"
+            ]
+          }
+        },
+        "required": [
+          "optionCode",
+          "label",
+          "count",
+          "percent",
+          "starGroup"
+        ]
+      },
+      "RatingSubcategory": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "average": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 5
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "feedback": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedbackStatistic"
+            }
+          }
+        },
+        "required": [
+          "average",
+          "count",
+          "feedback"
+        ]
+      },
+      "RatingComment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reviewId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "overallStars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "comment": {
+            "type": "string"
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/UtcTimestamp"
+          }
+        },
+        "required": [
+          "reviewId",
+          "overallStars",
+          "comment",
+          "createdAt"
+        ]
+      },
+      "RatingStatistics": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "providerId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "overall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatingAggregate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subcategories": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "service": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/RatingSubcategory"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "friendliness": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/RatingSubcategory"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "room": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/RatingSubcategory"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "service",
+                  "friendliness",
+                  "room"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalReviews": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RatingComment"
+                },
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commentsCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "providerId",
+          "overall",
+          "subcategories",
+          "totalReviews",
+          "comments",
+          "commentsCursor"
+        ],
+        "x-status": "recommended"
+      },
+      "SearchRoomSummary": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "roomId": {
+                "$ref": "#/components/schemas/ResourceId"
+              },
+              "roomType": {
+                "$ref": "#/components/schemas/RoomType"
+              },
+              "quantityAvailable": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pricePerNight": {
+                "$ref": "#/components/schemas/Money"
+              }
+            },
+            "required": [
+              "roomId",
+              "roomType",
+              "quantityAvailable",
+              "pricePerNight"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "roomId": {
+                "$ref": "#/components/schemas/ResourceId"
+              },
+              "roomType": {
+                "$ref": "#/components/schemas/RoomType"
+              },
+              "quantityAvailable": {
+                "type": "null"
+              },
+              "pricePerNight": {
+                "type": "null"
+              },
+              "availabilityStatus": {
+                "type": "string",
+                "enum": [
+                  "CHECK_AVAILABILITY"
+                ]
+              }
+            },
+            "required": [
+              "roomId",
+              "roomType",
+              "quantityAvailable",
+              "pricePerNight",
+              "availabilityStatus"
+            ]
+          }
+        ]
+      },
+      "SearchProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "providerId": {
+            "$ref": "#/components/schemas/ResourceId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "logoUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/ProviderCategory"
+          },
+          "amenities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AmenityCode"
+            },
+            "uniqueItems": true
+          },
+          "roomTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomType"
+            }
+          },
+          "roomSummaries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchRoomSummary"
+            }
+          },
+          "rating": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "overall": {
+                    "$ref": "#/components/schemas/RatingAggregate"
+                  }
+                },
+                "required": [
+                  "overall"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "UNAVAILABLE"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "providerId",
+          "name",
+          "logoUrl",
+          "type",
+          "amenities",
+          "roomTypes",
+          "roomSummaries",
+          "rating"
+        ]
+      },
+      "SearchPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchProvider"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "providers",
+          "nextCursor"
+        ]
+      },
+      "ApiError": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "INVALID_REQUEST",
+              "UNAUTHORIZED",
+              "NOT_FOUND",
+              "VERSION_CONFLICT",
+              "IMAGE_LIMIT_REACHED",
+              "PAYLOAD_TOO_LARGE",
+              "UNSUPPORTED_MEDIA_TYPE",
+              "RATINGS_UNAVAILABLE",
+              "SERVICE_UNAVAILABLE"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "issue": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field",
+                "issue"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "details"
+        ],
+        "x-status": "recommended"
+      }
+    }
+  }
+}

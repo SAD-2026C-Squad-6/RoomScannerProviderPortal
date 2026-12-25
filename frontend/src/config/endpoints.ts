@@ -71,6 +71,18 @@ export const endpoints = {
     /** Finish SSO sign-up with the missing non-password fields. */
     completeProfile: '/api/v1/auth/sso/complete',
   },
+
+  /** Account Service profile and PMS subscription. Proposed (context.md §10.2), not in a contract yet. */
+  account: {
+    /** GET → ProfileDto · PATCH PatchProfileRequest (with version) → ProfileDto. */
+    me: '/api/v1/account/me',
+    /** PUT multipart `file` → ProfileDto (server resizes and compresses). */
+    logo: '/api/v1/account/me/logo',
+    /** GET → PmsSubscriptionDto. */
+    pmsSubscription: '/api/v1/account/me/pms-subscription',
+    /** POST → { checkoutUrl } (Stripe Checkout). */
+    pmsCheckout: '/api/v1/account/me/pms-subscription/checkout',
+  },
 } as const
 
 /** Paths whose 401 means "wrong credentials", not "token expired": never refresh for them. */
