@@ -5,7 +5,7 @@ import { toFormRejection } from '@/shared/errors'
 import { http, isApiError } from '@/shared/http'
 
 import { BookingConflict } from '../errors'
-import type { BookingCounts, BookingDetails, BookingFilters, BookingPage, StayWindow } from '../types'
+import type { Booking, BookingCounts, BookingDetails, BookingFilters, BookingPage, StayWindow } from '../types'
 import { isBookingDetailDto, toBooking, toBookingDetails, viewQuery } from './mappers'
 
 const PAGE_SIZE = 20
@@ -37,6 +37,27 @@ export const bookingService = {
     }
     if (options.cursor) query.cursor = options.cursor
     return toPage(await http.get<BookingPageDto>(endpoints.booking.bookings, { query, signal: options.signal }))
+  },
+
+  /**
+   * Every waiting and confirmed stay that overlaps the window, for the Today ledger. Follows the
+   * cursor to the end (at most `maxPages` pages of 50 per list).
+   */
+  async listStays(window: StayWindow, options: { branchId?: string; signal?: AbortSignal; maxPages?: number } = {}): Promise<Booking[]> {
+    const { branchId, signal, maxPages = 10 } = options
+    const collect = async (view: 'waiting' | 'upcoming') => {
+      const stays: Booking[] = []
+      let cursor: string | undefined
+      for (let page = 0; page < maxPages; page += 1) {
+        const result = await bookingService.listBookings({ view, branchId }, { window, cursor, limit: 50, signal })
+        stays.push(...result.items)
+        if (!result.nextCursor) break
+        cursor = result.nextCursor
+      }
+      return stays
+    }
+    const [waiting, confirmed] = await Promise.all([collect('waiting'), collect('upcoming')])
+    return [...confirmed, ...waiting]
   },
 
   /** How many bookings each list holds, for the tabs and the nav badge. */

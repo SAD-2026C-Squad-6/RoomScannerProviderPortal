@@ -1,7 +1,7 @@
 import { useApiQuery, useCursorList } from '@/shared/hooks'
 
 import { bookingService } from '../services'
-import type { BookingFilters } from '../types'
+import type { BookingFilters, StayWindow } from '../types'
 import { bookingsKeys } from './keys'
 
 /** One workflow list, paged by cursor (PP-ROOM-M02). Booking decides the order. */
@@ -22,4 +22,9 @@ export function useBookingDetails(ref: string | undefined) {
 /** A room's bookings, latest stay first, for its page. */
 export function useRoomBookings(roomId: string) {
   return useCursorList(bookingsKeys.room(roomId), (cursor, signal) => bookingService.listRoomBookings(roomId, { cursor, signal }), { subject: 'booking' })
+}
+
+/** Waiting and confirmed stays in a window, for the Today ledger. */
+export function useStays(window: StayWindow, branchId?: string) {
+  return useApiQuery(bookingsKeys.window(window, branchId), (signal) => bookingService.listStays(window, { branchId, signal }), { subject: 'booking', keepPreviousData: true })
 }
