@@ -52,7 +52,7 @@ export function BookingOutcomeNote({ workflow, exceptRef }: BookingOutcomeNotePr
       </Button>
     ) : undefined
   return (
-    <div ref={box} tabIndex={-1} className="flex flex-col gap-1 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink">
+    <div ref={box} tabIndex={-1} className="flex flex-col gap-1 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-4 focus-visible:outline-ink">
       <StatusLine action={undo} className={outcome ? undefined : 'sr-only'}>
         {outcome ? outcomeText(outcome) : null}
       </StatusLine>

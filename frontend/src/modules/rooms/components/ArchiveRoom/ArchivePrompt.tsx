@@ -27,7 +27,7 @@ export function ArchivePrompt({ roomName, state, onArchive, onKeep, className }:
   }, [state])
 
   if (state === 'idle') return null
-  const boxStyles = 'flex flex-wrap items-center justify-between gap-3 rounded-panel px-4 py-3.5 text-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
+  const boxStyles = 'flex flex-wrap items-center justify-between gap-3 rounded-panel px-4 py-3.5 text-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ink'
   if (state === 'archiving')
     return (
       <p ref={line} tabIndex={-1} role="status" className={cx(boxStyles, 'm-0 bg-sunken', className)}>
