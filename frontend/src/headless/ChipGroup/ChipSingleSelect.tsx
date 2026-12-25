@@ -1,26 +1,46 @@
-import { Description, Label, Radio, RadioGroup } from '@headlessui/react'
+import { useId } from 'react'
 
 import { cx } from '@/utils/cx'
 
+import { useRadioGroup } from '../primitives'
 import { chipStyles } from './ChipGroup.styles'
 import type { ChipSingleSelectProps } from './types'
 
-/** One choice shown as chips (type of place), with radio semantics and arrow keys (Headless UI). */
+/** One choice shown as chips (type of place), with radio semantics and arrow keys (primitives/useRadioGroup). */
 export function ChipSingleSelect<V extends string>({ legend, options, value, onChange, hint, error, disabled, className }: ChipSingleSelectProps<V>) {
+  const id = useId()
+  const describedBy = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ') || undefined
+  const { radioProps } = useRadioGroup({ options, value, onChange, disabled })
+
   return (
-    <RadioGroup<'div', V | null>
-      value={value}
-      onChange={(next) => next !== null && onChange(next)} disabled={disabled} className={cx(chipStyles.fieldset, className)} aria-invalid={error ? true : undefined}>
-      <Label className={cx(chipStyles.legend, 'block')}>{legend}</Label>
+    <div
+      role="radiogroup"
+      aria-labelledby={`${id}-label`}
+      aria-describedby={describedBy}
+      aria-invalid={error ? true : undefined}
+      aria-disabled={disabled || undefined}
+      className={cx(chipStyles.fieldset, className)}
+    >
+      <div id={`${id}-label`} className={cx(chipStyles.legend, 'block')}>
+        {legend}
+      </div>
       <div className={chipStyles.row}>
-        {options.map((option) => (
-          <Radio key={option.value} value={option.value} disabled={option.disabled} className={cx(chipStyles.chip, 'inline-flex items-center')}>
+        {options.map((option, index) => (
+          <button key={option.value} {...radioProps(index)} className={cx(chipStyles.chip, 'inline-flex items-center')}>
             {option.label}
-          </Radio>
+          </button>
         ))}
       </div>
-      {error && <Description className={chipStyles.error}>{error}</Description>}
-      {hint && <Description className={chipStyles.hint}>{hint}</Description>}
-    </RadioGroup>
+      {error && (
+        <p id={`${id}-error`} className={chipStyles.error}>
+          {error}
+        </p>
+      )}
+      {hint && (
+        <p id={`${id}-hint`} className={chipStyles.hint}>
+          {hint}
+        </p>
+      )}
+    </div>
   )
 }

@@ -1,6 +1,6 @@
 # RoomScanner Provider Portal — frontend
 
-React + Vite + TypeScript + Tailwind SPA, with `@headlessui/react` for the headless layer. Served by Nginx on Machine 3 in production.
+React + Vite + TypeScript + Tailwind SPA. The headless layer is our own (no third-party UI library): keyboard, focus and ARIA behaviour lives in `src/headless/primitives`. Served by Nginx on Machine 3 in production.
 
 Architecture, requirements and design decisions: [`context.md`](context.md).
 
@@ -38,7 +38,7 @@ src/
     hooks/          state + behaviour; the only callers of services
     services/       the only code that knows URLs
   ui/               styled presentation components (Button, Field, Card, Badge, Notice…); no behaviour
-  headless/         the only place that imports @headlessui/react
+  headless/         behaviour-first components; primitives/ holds our own listbox, combobox, menu, tabs, radio and modal hooks
   shared/http/      HTTP library (GET/POST/PUT/PATCH/DELETE)
   shared/operations/ poller for 202 + operationId responses
   state/            global state, accessed through hooks only
@@ -49,7 +49,7 @@ src/
 
 ## Layer rules (enforced by `npm run lint`)
 
-Configured as `no-restricted-imports` / `no-restricted-globals` overrides in [`.oxlintrc.json`](.oxlintrc.json). A violation fails lint with a message naming the rule.
+Configured as `no-restricted-imports` / `no-restricted-globals` overrides in [`.oxlintrc.json`](.oxlintrc.json). A violation fails lint with a message naming the rule. `@headlessui/react` is banned in every layer.
 
 | Layer | May not import / use |
 |---|---|
@@ -57,7 +57,7 @@ Configured as `no-restricted-imports` / `no-restricted-globals` overrides in [`.
 | Hooks | components, pages, `shared/http`, `@headlessui/react`, `fetch` |
 | Services | components, hooks, pages, `state`, `headless`, React, `fetch` (use `shared/http`) |
 | `ui/` | modules, pages, `app`, `headless`, `shared`, `state`, `@headlessui/react`, the router |
-| `headless/` | modules, pages, services, HTTP, `state` (callbacks through props only) |
+| `headless/` | modules, pages, services, HTTP, `state` (callbacks through props only), third-party headless UI libraries (`@headlessui/react`, Radix, React Aria) |
 | `shared/` | modules, pages, `headless` |
 | `state/` | modules, pages, `headless`, `shared` |
 | `config/`, `utils/` | every other layer, React |

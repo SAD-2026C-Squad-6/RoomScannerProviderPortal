@@ -16,7 +16,7 @@ export const uploaderStyles = {
   actions: 'absolute right-2 bottom-2 left-2 hidden flex-wrap gap-1.5 sm:flex',
   menu: 'absolute bottom-2 left-2 sm:hidden',
   menuItems:
-    'z-30 flex w-44 flex-col gap-0.5 rounded-panel border-[1.5px] border-ink bg-surface p-1 shadow-card [--anchor-gap:6px] focus:outline-none',
+    'z-30 flex w-44 flex-col gap-0.5 rounded-panel border-[1.5px] border-ink bg-surface p-1 shadow-card focus:outline-none',
   menuItem: 'w-full cursor-pointer rounded-chip px-3 py-2 text-left text-sm text-ink data-focus:bg-hover',
   add:
     'relative flex cursor-pointer flex-col items-center justify-center gap-1 rounded-tile border-[1.5px] border-dashed border-ink bg-sunken text-center text-sm font-semibold ' +
