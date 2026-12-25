@@ -17,6 +17,7 @@ export function toBranch(dto: ListingBranch): Branch {
 export function toCatalogueReference(dto: ListingReferenceData): CatalogueReference {
   return {
     cities: dto.cities.map((city) => ({ id: city.cityId, name: city.name, country: city.countryCode, timeZone: city.timeZone })),
+    providerCategories: [...dto.providerCategories],
     roomTypes: [...dto.roomTypes],
     amenities: dto.amenities.map((amenity) => ({ code: amenity.code, label: amenity.label })),
   }

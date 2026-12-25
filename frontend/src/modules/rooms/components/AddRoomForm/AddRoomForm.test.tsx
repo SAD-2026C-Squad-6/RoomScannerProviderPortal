@@ -15,6 +15,7 @@ const branches: Branch[] = [
 ]
 const reference: CatalogueReference = {
   cities: [],
+  providerCategories: ['Homestay'],
   roomTypes: ['BUNK', 'SINGLE_TWIN', 'DOUBLE'],
   amenities: [
     { code: 'FREE_WIFI', label: 'Free wifi' },
