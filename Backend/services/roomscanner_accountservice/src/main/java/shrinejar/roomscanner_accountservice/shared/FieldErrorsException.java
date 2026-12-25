@@ -25,6 +25,12 @@ public class FieldErrorsException extends RuntimeException {
         return new FieldErrorsException(HttpStatus.CONFLICT, "The email or phone number is already registered.", errors);
     }
 
+    // The profile was changed after the provider loaded it
+    public static FieldErrorsException outdated() {
+        return new FieldErrorsException(HttpStatus.CONFLICT, "The profile was changed in the meantime. Reload it and try again.",
+            List.of(new FieldError("version", "OUTDATED", "This is not the latest version")));
+    }
+
     public HttpStatus getStatus() {
         return status;
     }

@@ -55,6 +55,11 @@ class AccountRouteCache {
         }
     }
 
+    // Used when an account gives up its phone number
+    void deletePhone(String dialCode, String phoneNumber) {
+        redis.delete(buildPhoneKey(dialCode, phoneNumber));
+    }
+
     private Optional<AccountRoute> read(String key) {
         String json = redis.opsForValue().get(key);
         if (json == null) {

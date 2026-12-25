@@ -119,6 +119,24 @@ class AccountDirectoryRepository {
             .update();
     }
 
+    // Returns false when the stored number is no longer the old one.
+    // Throws DuplicateKeyException when another account has the new number
+    boolean updatePhone(UUID accountId, String oldDialCode, String oldNumber, String newDialCode, String newNumber) {
+        int updatedRows = directory
+            .sql("""
+                UPDATE account_directory
+                SET phone_dial_code = :newDialCode, phone_number = :newNumber
+                WHERE account_id = :accountId AND phone_dial_code = :oldDialCode AND phone_number = :oldNumber
+                """)
+            .param("newDialCode", newDialCode)
+            .param("newNumber", newNumber)
+            .param("accountId", accountId)
+            .param("oldDialCode", oldDialCode)
+            .param("oldNumber", oldNumber)
+            .update();
+        return updatedRows == 1;
+    }
+
     private static AccountDirectoryEntryModel mapEntry(ResultSet rs, int rowNumber) throws SQLException {
         return new AccountDirectoryEntryModel(
             rs.getObject("account_id", UUID.class),

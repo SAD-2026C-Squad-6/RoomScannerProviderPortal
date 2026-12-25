@@ -8,12 +8,14 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import shrinejar.roomscanner_accountservice.account.dto.ProfileResponse;
+import shrinejar.roomscanner_accountservice.account.dto.UpdateProfileRequest;
 import shrinejar.roomscanner_accountservice.account.helper.ShardRouter;
 import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryModel;
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
@@ -21,6 +23,7 @@ import shrinejar.roomscanner_accountservice.shared.FieldErrorsException;
 import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
 import shrinejar.roomscanner_accountservice.shared.dto.LoginAccount;
 import shrinejar.roomscanner_accountservice.shared.dto.NewAccountRequest;
+import shrinejar.roomscanner_accountservice.shared.helper.FieldFormatToolset;
 
 @Service
 class AccountService implements AccountExternalApi, AccountInternalApi {
@@ -139,9 +142,148 @@ class AccountService implements AccountExternalApi, AccountInternalApi {
     public ProfileResponse getProfile(UUID accountId) {
         Optional<AccountModel> account = readAccount(findRouteById(accountId));
         if (account.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This account no longer exists");
+            throw accountGone();
         }
         return buildProfileResponse(account.get());
+    }
+
+    @Override
+    public ProfileResponse updateProfile(UUID accountId, UpdateProfileRequest request) {
+        // The version is needed to notice an edit made in between
+        if (request.version() == null) {
+            throw FieldErrorsException.invalid(List.of(new FieldError("version", "REQUIRED", "Required")));
+        }
+
+        // Ask the directory itself, not the cache, so the shard and the phone number are the latest
+        Optional<AccountDirectoryEntryModel> entry = accountDirectoryRepository.findById(accountId);
+        if (entry.isEmpty()) {
+            throw accountGone();
+        }
+        Optional<AccountRoute> route = Optional.of(new AccountRoute(accountId, entry.get().shardId()));
+        Optional<AccountModel> found = readAccount(route);
+        if (found.isEmpty()) {
+            throw accountGone();
+        }
+        AccountModel current = found.get();
+
+        // The profile was changed after the provider loaded it
+        if (current.version() != request.version()) {
+            throw FieldErrorsException.outdated();
+        }
+
+        // Put the changes on top of the stored account. Nothing changed means nothing to save
+        AccountModel updated = applyChanges(current, request);
+        if (updated.equals(current)) {
+            return buildProfileResponse(current);
+        }
+
+        // Validate the result with the same rules as registration
+        validate(updated);
+
+        // Moving to another shard is not built yet (US-0704)
+        if (ShardRouter.getDestinationShard(updated.country()) != entry.get().shardId()) {
+            throw FieldErrorsException.invalid(List.of(
+                new FieldError("country", "NOT_SUPPORTED", "Changing to this country is not supported yet")));
+        }
+
+        saveProfile(entry.get(), updated);
+
+        // Read it back, so the answer is what was really saved
+        Optional<AccountModel> saved = readAccount(route);
+        if (saved.isEmpty()) {
+            throw accountGone();
+        }
+        return buildProfileResponse(saved.get());
+    }
+
+    // The phone number is stored in the directory and in the shard, so both are changed or neither
+    private void saveProfile(AccountDirectoryEntryModel entry, AccountModel updated) {
+        boolean phoneChanged = !updated.phoneDialCode().equals(entry.phoneDialCode())
+            || !updated.phoneNumber().equals(entry.phoneNumber());
+
+        // Claim the new phone number in the directory
+        if (phoneChanged) {
+            claimPhone(entry, updated);
+        }
+
+        boolean saved = false;
+        try {
+            // The old number must stop working for login, so the edit fails when Redis cannot be reached
+            if (phoneChanged) {
+                accountRouteCache.deletePhone(entry.phoneDialCode(), entry.phoneNumber());
+            }
+            saved = accountRepository.updateProfile(entry.shardId(), updated);
+        } finally {
+            if (!saved && phoneChanged) {
+                releasePhone(entry, updated);
+            }
+        }
+
+        // Another edit was saved between the version check and this one
+        if (!saved) {
+            throw FieldErrorsException.outdated();
+        }
+    }
+
+    private void claimPhone(AccountDirectoryEntryModel entry, AccountModel updated) {
+        boolean claimed;
+        try {
+            claimed = accountDirectoryRepository.updatePhone(entry.id(),
+                entry.phoneDialCode(), entry.phoneNumber(), updated.phoneDialCode(), updated.phoneNumber());
+        } catch (DuplicateKeyException e) {
+            throw FieldErrorsException.conflict(List.of(
+                new FieldError("phoneNumber", "OCCUPIED", "Phone number has already been registered")));
+        }
+
+        // Another edit changed the phone number first
+        if (!claimed) {
+            throw FieldErrorsException.outdated();
+        }
+    }
+
+    // Gives the old number back after a failed save
+    private void releasePhone(AccountDirectoryEntryModel entry, AccountModel updated) {
+        try {
+            accountDirectoryRepository.updatePhone(entry.id(),
+                updated.phoneDialCode(), updated.phoneNumber(), entry.phoneDialCode(), entry.phoneNumber());
+        } catch (RuntimeException e) {
+            log.error("Could not restore the phone number of account {} in the directory", entry.id(), e);
+        }
+    }
+
+    // A field that was not sent keeps its stored value
+    private AccountModel applyChanges(AccountModel current, UpdateProfileRequest request) {
+        String dialCode = request.phoneDialCode() == null ? current.phoneDialCode() : request.phoneDialCode().trim();
+        String phoneNumber = request.phoneNumber() == null ? current.phoneNumber() : request.phoneNumber().trim();
+
+        return new AccountModel(
+            current.id(),
+            current.email(),
+            dialCode,
+            FieldFormatToolset.normalizePhoneNumber(dialCode, phoneNumber),
+            request.country() == null ? current.country() : FieldFormatToolset.upper(request.country().trim()),
+            request.companyName() == null ? current.companyName() : request.companyName().trim(),
+            request.address() == null ? current.address() : request.address().trim(),
+            current.passwordHash(),
+            current.authProvider(),
+            current.role(),
+            current.emailVerified(),
+            request.providerType() == null ? current.providerType() : request.providerType(),
+            current.logoStorageKey(),
+            current.version());
+    }
+
+    private void validate(AccountModel account) {
+        List<FieldError> errors = new ArrayList<>();
+        FieldFormatToolset.validateProfile(account.phoneDialCode(), account.phoneNumber(), account.country(),
+            account.companyName(), account.address(), errors);
+        if (!errors.isEmpty()) {
+            throw FieldErrorsException.invalid(errors);
+        }
+    }
+
+    private ResponseStatusException accountGone() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "This account no longer exists");
     }
 
     // ---------- shard routing: the cache first, then the directory ----------

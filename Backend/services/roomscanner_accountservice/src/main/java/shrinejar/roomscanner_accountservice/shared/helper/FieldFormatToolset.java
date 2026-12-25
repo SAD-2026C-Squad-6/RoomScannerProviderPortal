@@ -128,6 +128,16 @@ public final class FieldFormatToolset {
         validateText(address, "address", "Address", 255, errors);
     }
 
+    /** Checks the profile fields that registration and profile edits have in common. */
+    public static void validateProfile(String dialCode, String phoneNumber, String country, String companyName, String address,
+            List<FieldError> errors) {
+        validateDialCode(dialCode, errors);
+        validatePhoneNumber(dialCode, phoneNumber, errors);
+        validateCountry(country, errors);
+        validateCompanyName(companyName, errors);
+        validateAddress(address, errors);
+    }
+
     public static void validatePassword(String password, List<FieldError> errors) {
         if (missing(password, "password", errors)) {
             return;

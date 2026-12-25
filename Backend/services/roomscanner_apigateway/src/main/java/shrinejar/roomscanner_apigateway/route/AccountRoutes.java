@@ -59,6 +59,7 @@ class AccountRoutes {
     RouterFunction<ServerResponse> buildProfileRoute(TokenCheckFilter tokenCheckFilter) {
         return route("profile")
                 .GET(ACCOUNT + "/me", http())
+                .PATCH(ACCOUNT + "/me", http())
                 .filter(tokenCheckFilter)
                 .filter(lb(SERVICE))
                 .build();

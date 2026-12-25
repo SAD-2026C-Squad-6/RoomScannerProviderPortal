@@ -77,6 +77,28 @@ class AccountRepository {
         return updatedRows == 1;
     }
 
+    // Returns false when the version is no longer the one that was read
+    boolean updateProfile(short shardId, AccountModel account) {
+        int updatedRows = clientFor(shardId)
+            .sql("""
+                UPDATE accounts
+                SET phone_dial_code = :dialCode, phone_number = :phoneNumber, country = :country,
+                    company_name = :companyName, address = :address, provider_type = :providerType,
+                    version = version + 1
+                WHERE id = :id AND version = :version
+                """)
+            .param("dialCode", account.phoneDialCode())
+            .param("phoneNumber", account.phoneNumber())
+            .param("country", account.country())
+            .param("companyName", account.companyName())
+            .param("address", account.address())
+            .param("providerType", account.providerType() == null ? null : account.providerType().name(), Types.VARCHAR)
+            .param("id", account.id())
+            .param("version", account.version())
+            .update();
+        return updatedRows == 1;
+    }
+
     private static AccountModel mapAccount(ResultSet rs, int rowNumber) throws SQLException {
         String providerType = rs.getString("provider_type");
         return new AccountModel(

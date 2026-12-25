@@ -110,10 +110,14 @@ class AccountRoutesTest {
         when(accessTokenReader.readBearerToken("Bearer good"))
                 .thenReturn(Optional.of(new AccessToken("token-1", "account-1", Instant.now().plusSeconds(600))));
 
-        assertEquals(200, send("GET", PROFILE).statusCode());
+        for (String method : List.of("GET", "PATCH")) {
+            received.clear();
+            receivedProviderId = null;
 
-        assertEquals(1, received.size());
-        assertEquals("account-1", receivedProviderId);   // not the client's own value
+            assertEquals(200, send(method, PROFILE).statusCode(), method);
+            assertEquals(List.of(method + " " + PROFILE + " {\"a\":1} refresh-token=abc"), received);
+            assertEquals("account-1", receivedProviderId, method);   // not the client's own value
+        }
     }
 
     @Test
@@ -121,6 +125,7 @@ class AccountRoutesTest {
         when(accessTokenReader.readBearerToken("Bearer good")).thenReturn(Optional.empty());
 
         assertEquals(401, send("GET", PROFILE).statusCode());
+        assertEquals(401, send("PATCH", PROFILE).statusCode());
         assertEquals(List.of(), received);
     }
 

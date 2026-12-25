@@ -3,11 +3,14 @@ package shrinejar.roomscanner_accountservice.account;
 import java.util.UUID;
 
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import shrinejar.roomscanner_accountservice.account.dto.ProfileResponse;
+import shrinejar.roomscanner_accountservice.account.dto.UpdateProfileRequest;
 
 @RestController
 @RequestMapping("/api/v1/account")
@@ -25,5 +28,10 @@ class AccountController {
     @GetMapping("/me")
     ProfileResponse getProfile(@RequestHeader(PROVIDER_ID_HEADER) UUID accountId) {
         return accountInternalApi.getProfile(accountId);
+    }
+
+    @PatchMapping("/me")
+    ProfileResponse updateProfile(@RequestHeader(PROVIDER_ID_HEADER) UUID accountId, @RequestBody UpdateProfileRequest request) {
+        return accountInternalApi.updateProfile(accountId, request);
     }
 }

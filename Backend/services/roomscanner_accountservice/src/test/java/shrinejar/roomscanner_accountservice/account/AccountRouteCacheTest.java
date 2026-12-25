@@ -101,4 +101,11 @@ class AccountRouteCacheTest {
 
         assertThat(cache.findByGoogleSubject("google-sub-1")).contains(new AccountRoute(MAI_ID, (short) 2));
     }
+
+    @Test
+    void deletingAPhoneRemovesOnlyItsOwnKey() {
+        cache.deletePhone("+84", "912345678");
+
+        verify(redis).delete("route:phone:+84:912345678");
+    }
 }
