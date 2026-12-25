@@ -1,6 +1,6 @@
 /**
  * API paths and per-endpoint request policies, mirroring the frontend REST contract
- * (SwaggerHub rmit-271/roomscanner-provider-portal-frontend-api 1.0.0-draft).
+ * contract/provider-portal-frontend.openapi.yaml (1.1.0-draft; Catalogue part = SwaggerHub 1.0.0-draft).
  * Only services and the HTTP library use these. UI and hooks never build URLs.
  *
  * Paths are full gateway paths (they include /api/v1) and are joined to env.gatewayUrl.

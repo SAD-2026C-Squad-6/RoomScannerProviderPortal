@@ -1,0 +1,5228 @@
+# RoomScanner Provider Portal — Frontend REST API (OpenAPI 3.1).
+# Generated from contract/catalogue-search.openapi.json (agreed draft) plus the frontend's proposals
+# for Account, Booking and Discounts. Edit this file directly from now on; it supersedes the JSON.
+openapi: 3.1.0
+info:
+  title: RoomScanner Provider Portal — Frontend REST API
+  version: 1.1.0-draft
+  description: |
+    Frontend REST contract for the RoomScanner Provider Portal SPA: every endpoint the portal calls,
+    through the API gateway. It supersedes `catalogue-search.openapi.json` (1.0.0-draft) and keeps
+    that file's Catalogue, Search and Ratings parts unchanged apart from the additions listed below.
+
+    ## Status of each part
+
+    Every operation has an `x-contract-status`:
+
+    - `agreed-draft`: Catalogue and Search Service (reference data, branches, rooms, archived rooms,
+      room images, search, ratings), as published on SwaggerHub
+      `rmit-271/roomscanner-provider-portal-frontend-api` 1.0.0-draft. The older per-operation
+      `x-status` values (`decided`, `recommended`) are kept as they were.
+    - `proposed`: Account (auth, profile, PMS subscription), Booking and Payment (bookings), and
+      Discounts. These are what the portal sends and expects today; its mock server implements them.
+      They are not yet agreed with the owning squads. If a service publishes a different shape, the
+      frontend changes only its endpoint map, contract types, service mappers and mocks.
+
+    ## Conventions (all parts)
+
+    - Full gateway paths under `/api/v1`. The portal joins them to its gateway URL.
+    - Authentication: `Authorization: Bearer <JWE>` on every call except the public auth endpoints
+      (`security: []`). The access token lives in memory only. A 401 triggers one
+      `POST /api/v1/auth/refresh` (HttpOnly refresh cookie, `/api/v1/auth/*` only, sent with
+      credentials) and a retry. 401 from login, register, refresh, logout or the SSO exchange never
+      triggers a refresh.
+    - Errors: `{ code, message, details[] }`. Catalogue uses `ApiError`; the proposed services use
+      `ProposedApiError`, which adds optional `current` (the resource now, on 409) and
+      `correlationId`.
+    - Optimistic locking: writes to versioned resources send the `version` they read in the body;
+      a stale one is 409 `VERSION_CONFLICT`.
+    - Lists: opaque `cursor` plus `limit` (1–50, default 20) → `{ items, nextCursor }`
+      (search: `providers`).
+    - Money: `{ amount, currency }`, with amount in whole minor units (open question on VND).
+    - `429` and `503` may carry `Retry-After`. The portal waits automatically only for short values.
+    - Repeatable writes (room archive, booking archive and unarchive, package cancel, room discount
+      assignment) return the current state when repeated, so the portal may resend them. Approve and
+      cancel are never resent automatically.
+
+    ## Changelog
+
+    ### 1.1.0-draft (frontend proposal)
+
+    - Renamed to "Frontend REST API" and added `servers`.
+    - Added every Account endpoint as `proposed`:
+      - auth: register, activate, resend activation, login, refresh, logout, and Google SSO
+        start/exchange/complete;
+      - profile: read, edit, logo upload;
+      - PMS subscription: read, plus checkout with the new `PmsCheckoutRequest.returnUrl`.
+    - Added the Booking and Payment endpoints as `proposed`: list, counts, detail, approve
+      (200 or 202 then poll), cancel, archive, unarchive, and one room's bookings.
+    - Added the Discounts endpoints as `proposed`: packages (list, create, edit, cancel), room
+      policies, and assigning a package to a room.
+    - Added the `RefreshCookie` security scheme, shared `parameters`, `headers` and `responses`,
+      and `ProposedApiError`, `BookingConflictError` and `DiscountConflictError`.
+    - Catalogue: added a `422` response (marked `proposed`) to `POST /catalogue/rooms/{roomId}/images`
+      for a room that is not ACTIVE. The portal and its mocks already handle it.
+    - Added `x-contract-status` to every operation and tag, and appended the proposal's open
+      questions to `x-open-decisions`.
+    - No Catalogue, Search or Ratings path, schema, parameter, status code or error code was removed
+      or changed.
+
+    ### 1.0.0-draft
+
+    - Catalogue and Search REST API (SwaggerHub).
+  x-routing-status: recommended
+  x-open-decisions:
+    - section: "4.1"
+      x-status: open
+      description: "TODO (open decision): Retain subregion and configurationVersion only if the frontend needs them. Both are omitted."
+    - section: "4.1"
+      x-status: open
+      description: "TODO (open decision): Confirm the final amenity set. The contract currently uses the four partner codes."
+    - section: "4.2"
+      x-status: open
+      description: "TODO (open decision): Branch editing and deletion remain out of scope pending a team decision."
+    - section: "4.3"
+      x-status: open
+      description: "TODO (open decision): Room description is omitted until the team decides whether to add it to the active and archived schemas."
+    - section: "4.3"
+      x-status: open
+      description: "TODO (open decision): Confirm one-call creation versus a second Booking call. The recommended one-call sellable pass-through is included."
+    - section: "4.4"
+      x-status: open
+      description: "TODO (open decision): Archived image visibility is unresolved. Archived room responses omit images."
+    - section: "4.5"
+      x-status: open
+      description: "TODO (open decision): Image altText is omitted pending an ERD decision."
+    - section: "5.1"
+      x-status: open
+      description: "TODO (open decision): Decide whether provider search should include comments. Currently comments are available through ratings only."
+    - section: "5.1"
+      x-status: open
+      description: "TODO (open decision): Result ordering is unspecified. Sorting and price filters are omitted."
+    - section: "5.2"
+      x-status: open
+      description: "TODO (open decision): Confirm synchronous ratings latency. The recommended GET is included. The in-memory 202 alternative is omitted."
+    - section: "8"
+      x-status: open
+      description: "TODO (open decision): Agree the archive-request event name and payload, the L3 rejection event name, and field-level internal event payloads including room.created with Booking."
+    - section: "8"
+      x-status: open
+      description: "TODO (open decision): Record the agreed baseQuantity field in Booking’s read-model key contract."
+    - section: "9"
+      x-status: open
+      description: "TODO (open decision): Resolve the lecturer’s quantity-ownership question. Booking owns per-night inventory under the current decision."
+    - section: Account
+      x-status: open
+      description: "Q3: Confirm the refresh token travels as an HttpOnly cookie scoped to /api/v1/auth/, rotated on every refresh. The cookie name rs_refresh is a placeholder."
+    - section: Account
+      x-status: open
+      description: Confirm the auth error codes and statuses. Login uses 401 INVALID_CREDENTIALS, 403 ACCOUNT_NOT_ACTIVATED, 409 SSO_ACCOUNT, 429 ACCOUNT_LOCKED with Retry-After, and 503 AUTH_UNAVAILABLE. Register uses 409 EMAIL_TAKEN. Activation uses 400 TOKEN_EXPIRED, 409 TOKEN_USED and 404 for an unknown token. SSO uses 400 TICKET_EXPIRED.
+    - section: Account
+      x-status: open
+      description: Confirm the Google SSO flow. GET /auth/sso/google redirects; the gateway returns to /auth/sso/callback?code=…; the code is exchanged for a session or a SIGNUP_REQUIRED ticket; POST /auth/sso/complete returns 201 with a session.
+    - section: Account
+      x-status: open
+      description: Confirm that PATCH /account/me with a new countryOfResidence moves the record in one call. Confirm that the logo is a multipart PUT that returns the whole profile.
+    - section: Account
+      x-status: open
+      description: Confirm PmsCheckoutRequest.returnUrl (with an origin allow-list) and the status=success|cancelled query that Account appends. A second checkout while ACTIVE returns 409; the code CONFLICT is a placeholder.
+    - section: Gateway
+      x-status: open
+      description: "Q10: Confirm the gateway's 429 rate-limit and 503 login-breaker bodies use the { code, message, details } envelope with Retry-After."
+    - section: Booking
+      x-status: open
+      description: "Q5/Q6: Only COMPLETED or CANCELLED bookings can be archived. A CONFIRMED booking can be cancelled only before its check-in date. Confirm both rules."
+    - section: Booking
+      x-status: open
+      description: Confirm the approval release is 200, or 202 followed by the portal polling GET /bookings/{bookingRef}. Confirm the role rules for approve and cancel (403 FORBIDDEN).
+    - section: Booking
+      x-status: open
+      description: "Confirm the booking query semantics: an archived flag; a stay window that overlaps [from, to); q matching the guest name and reference; the per-list sort order. Confirm the paths: Booking owns /api/v1/bookings/* and /api/v1/rooms/{roomId}/(bookings|discount), next to Catalogue's /api/v1/catalogue/rooms."
+    - section: Discounts
+      x-status: open
+      description: Confirm that names are unique among ACTIVE packages (409 NAME_TAKEN). Confirm that 409 PACKAGE_CANCELLED is used for edits to, or assignments of, a cancelled package. Confirm that VERSION_CONFLICT carries `current`.
+    - section: Money
+      x-status: open
+      description: "Q13: Money.amount is in whole minor units. Confirm VND is sent as whole dong (no minor unit)."
+  license:
+    name: Proprietary — RMIT SAD 2026C coursework
+    identifier: LicenseRef-Coursework
+servers:
+  - url: https://{gateway}
+    description: API gateway (production and staging). The SPA joins VITE_GATEWAY_URL to these /api/v1 paths.
+    variables:
+      gateway:
+        default: gateway.roomscanner.example
+  - url: http://localhost:8080
+    description: Local gateway (the Vite dev server proxies /api here).
+security:
+  - ApplicationJwe: []
+tags:
+  - name: Reference data
+    description: Catalogue and Search Service. Agreed draft (1.0.0-draft).
+    x-contract-status: agreed-draft
+  - name: Branches
+    description: Catalogue and Search Service. Agreed draft (1.0.0-draft).
+    x-contract-status: agreed-draft
+  - name: Rooms
+    description: Catalogue and Search Service. Agreed draft (1.0.0-draft).
+    x-contract-status: agreed-draft
+  - name: Archived rooms
+    description: Catalogue and Search Service. Agreed draft (1.0.0-draft).
+    x-contract-status: agreed-draft
+  - name: Room images
+    description: Catalogue and Search Service. Agreed draft (1.0.0-draft).
+    x-contract-status: agreed-draft
+  - name: Search
+    description: Catalogue and Search Service. Agreed draft (1.0.0-draft).
+    x-contract-status: agreed-draft
+  - name: Ratings
+    description: Catalogue and Search Service. Agreed draft (1.0.0-draft).
+    x-contract-status: agreed-draft
+  - name: Auth
+    description: "Account Service: registration, activation, sign-in, refresh, sign-out and Google SSO. PROPOSED."
+    x-contract-status: proposed
+  - name: Profile
+    description: "Account Service: the host profile and logo. PROPOSED."
+    x-contract-status: proposed
+  - name: PMS subscription
+    description: "Account Service: the PMS plan and Stripe Checkout (PP-PMS-S01). PROPOSED."
+    x-contract-status: proposed
+  - name: Bookings
+    description: "Booking and Payment Service: workflow lists, approval, cancellation, archive. PROPOSED."
+    x-contract-status: proposed
+  - name: Discounts
+    description: "Booking and Payment Service: discount packages and room policies (PP-DISCOUNT-S01). PROPOSED."
+    x-contract-status: proposed
+paths:
+  /api/v1/catalogue/reference-data:
+    get:
+      operationId: getCatalogueReferenceData
+      tags:
+        - Reference data
+      summary: Read form classifications and cities
+      description: Fixed partner classifications and the configured city list.
+      x-status: decided
+      x-routing-status: recommended
+      responses:
+        "200":
+          description: Reference data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingReferenceData"
+              examples:
+                reference:
+                  value:
+                    providerCategories:
+                      - Resort
+                      - Hotel
+                      - Motel/Hostel
+                      - Homestay
+                    roomTypes:
+                      - BUNK
+                      - SINGLE_TWIN
+                      - DOUBLE
+                    amenities:
+                      - code: FREE_WIFI
+                        label: Free Wi-Fi
+                      - code: KITCHEN
+                        label: Kitchen
+                      - code: WASHING_MACHINE
+                        label: Washing machine
+                      - code: PETS_ALLOWED
+                        label: Pets allowed
+                    cities:
+                      - cityId: VN-HCM
+                        name: Ho Chi Minh City
+                        countryCode: VN
+                        timeZone: Asia/Ho_Chi_Minh
+                      - cityId: AU-MEL
+                        name: Melbourne
+                        countryCode: AU
+                        timeZone: Australia/Melbourne
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: GET
+        url: /api/v1/catalogue/reference-data
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/branches:
+    get:
+      operationId: listOwnedBranches
+      tags:
+        - Branches
+      summary: List owned branches
+      description: Paged branches belonging to the signed-in provider.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          example: eyJvZmZzZXQiOjIwfQ
+          description: Opaque continuation from the previous response.
+          x-status: recommended
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+          example: 20
+          description: Maximum items per page.
+          x-status: recommended
+      responses:
+        "200":
+          description: Branch page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingBranchPage"
+              examples:
+                page:
+                  value:
+                    items:
+                      - branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                        name: Saigon Riverside
+                        address: 14 Nguyen Hue, District 1
+                        cityId: VN-HCM
+                        cityName: Ho Chi Minh City
+                        countryCode: VN
+                        timeZone: Asia/Ho_Chi_Minh
+                        providerCategory: Hotel
+                        version: 1
+                        createdAt: 2026-12-11T03:15:00Z
+                        updatedAt: 2026-12-11T03:15:00Z
+                    nextCursor: null
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: GET
+        url: /api/v1/catalogue/branches?limit=20
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+    post:
+      operationId: createOwnedBranch
+      tags:
+        - Branches
+      summary: Create an owned branch
+      description: Country and time zone are derived from cityId. Provider category comes from the provider summary.
+      x-status: decided
+      x-routing-status: recommended
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBranchRequest"
+            examples:
+              request:
+                value:
+                  name: Saigon Riverside
+                  address: 14 Nguyen Hue, District 1
+                  cityId: VN-HCM
+      responses:
+        "201":
+          description: Created branch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingBranch"
+              examples:
+                created:
+                  value:
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Saigon Riverside
+                    address: 14 Nguyen Hue, District 1
+                    cityId: VN-HCM
+                    cityName: Ho Chi Minh City
+                    countryCode: VN
+                    timeZone: Asia/Ho_Chi_Minh
+                    providerCategory: Hotel
+                    version: 1
+                    createdAt: 2026-12-11T03:15:00Z
+                    updatedAt: 2026-12-11T03:15:00Z
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "422":
+          description: Invalid input for this operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                invalid:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid field value.
+                    details:
+                      - field: name
+                        issue: Supply a non-empty name.
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: POST
+        url: /api/v1/catalogue/branches
+        headers:
+          Authorization: Bearer <JWE-access-token>
+          Content-Type: application/json
+        body:
+          name: Saigon Riverside
+          address: 14 Nguyen Hue, District 1
+          cityId: VN-HCM
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/branches/{branchId}:
+    get:
+      operationId: getOwnedBranch
+      tags:
+        - Branches
+      summary: Read an owned branch
+      description: Read branch details by ID.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: branchId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: a5de76ca-d004-4db9-a6b2-156727258c42
+          description: Identifier of the owned resource.
+      responses:
+        "200":
+          description: Owned branch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingBranch"
+              examples:
+                branch:
+                  value:
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Saigon Riverside
+                    address: 14 Nguyen Hue, District 1
+                    cityId: VN-HCM
+                    cityName: Ho Chi Minh City
+                    countryCode: VN
+                    timeZone: Asia/Ho_Chi_Minh
+                    providerCategory: Hotel
+                    version: 1
+                    createdAt: 2026-12-11T03:15:00Z
+                    updatedAt: 2026-12-11T03:15:00Z
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "404":
+          description: Resource absent or outside the provider scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unknown:
+                  value:
+                    code: NOT_FOUND
+                    message: The requested resource could not be found.
+                    details: []
+          x-status: recommended
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: GET
+        url: /api/v1/catalogue/branches/a5de76ca-d004-4db9-a6b2-156727258c42
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/rooms:
+    get:
+      operationId: listOwnedRooms
+      tags:
+        - Rooms
+      summary: List owned room content by branch or status
+      description: Includes DRAFT, ACTIVE and ARCHIVE_PENDING listings. Archived listings have a separate collection.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: branchId
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: a5de76ca-d004-4db9-a6b2-156727258c42
+          description: Filter by owned branch.
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RoomStatus"
+          example: ACTIVE
+          description: Filter by lifecycle status.
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          example: eyJvZmZzZXQiOjIwfQ
+          description: Opaque continuation from the previous response.
+          x-status: recommended
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+          example: 20
+          description: Maximum items per page.
+          x-status: recommended
+      responses:
+        "200":
+          description: Room content page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingRoomPage"
+              examples:
+                page:
+                  value:
+                    items:
+                      - roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                        branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                        name: Riverside Double
+                        roomType: DOUBLE
+                        capacity: 2
+                        amenities:
+                          - FREE_WIFI
+                          - KITCHEN
+                        images:
+                          - imageId: c293b54b-1327-4573-bc3e-3065fc4b0781
+                            thumbnailUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg
+                            fullUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg
+                            contentType: image/jpeg
+                            position: 0
+                        status: ACTIVE
+                        statusReason: null
+                        providerCategory: Hotel
+                        version: 3
+                        createdAt: 2026-12-11T03:15:00Z
+                        updatedAt: 2026-12-11T04:30:00Z
+                    nextCursor: null
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: GET
+        url: /api/v1/catalogue/rooms?branchId=a5de76ca-d004-4db9-a6b2-156727258c42&status=ACTIVE&limit=20
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/branches/{branchId}/rooms:
+    post:
+      operationId: createOwnedRoom
+      tags:
+        - Rooms
+      summary: Create a draft room with sellable setup data
+      description: Catalogue saves the draft and creation event atomically. Sellable inputs are shape-validated and forwarded to Booking. Re-fetch room detail until ACTIVE or a refusal reason is present.
+      x-status: recommended
+      x-routing-status: recommended
+      parameters:
+        - name: branchId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: a5de76ca-d004-4db9-a6b2-156727258c42
+          description: Identifier of the owned resource.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoomRequest"
+            examples:
+              request:
+                value:
+                  name: Riverside Double
+                  roomType: DOUBLE
+                  capacity: 2
+                  amenities:
+                    - FREE_WIFI
+                    - KITCHEN
+                  sellable:
+                    nightlyRate:
+                      amount: 950000
+                      currency: VND
+                    baseQuantity: 5
+                    packageId: null
+      responses:
+        "201":
+          description: Draft created. Sellable setup continues asynchronously.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListingRoom"
+                  - properties:
+                      status:
+                        const: DRAFT
+              examples:
+                created:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Riverside Double
+                    roomType: DOUBLE
+                    capacity: 2
+                    amenities:
+                      - FREE_WIFI
+                      - KITCHEN
+                    images: []
+                    status: DRAFT
+                    statusReason: null
+                    providerCategory: Hotel
+                    version: 1
+                    createdAt: 2026-12-11T03:15:00Z
+                    updatedAt: 2026-12-11T03:15:00Z
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "404":
+          description: Resource absent or outside the provider scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unknown:
+                  value:
+                    code: NOT_FOUND
+                    message: The requested resource could not be found.
+                    details: []
+          x-status: recommended
+        "422":
+          description: Invalid input for this operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                invalid:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid field value.
+                    details:
+                      - field: name
+                        issue: Supply a non-empty name.
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: POST
+        url: /api/v1/catalogue/branches/a5de76ca-d004-4db9-a6b2-156727258c42/rooms
+        headers:
+          Authorization: Bearer <JWE-access-token>
+          Content-Type: application/json
+        body:
+          name: Riverside Double
+          roomType: DOUBLE
+          capacity: 2
+          amenities:
+            - FREE_WIFI
+            - KITCHEN
+          sellable:
+            nightlyRate:
+              amount: 950000
+              currency: VND
+            baseQuantity: 5
+            packageId: null
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/rooms/{roomId}:
+    get:
+      operationId: getOwnedRoom
+      tags:
+        - Rooms
+      summary: Read room content and a display-only sellable snapshot
+      description: The snapshot may lag Booking. Missing data or a read-model outage returns 200 with null sellable and UNAVAILABLE. A refused draft remains DRAFT with statusReason.
+      x-status: recommended
+      x-routing-status: recommended
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: b8293794-b070-4702-803b-9a9503bdcb04
+          description: Identifier of the owned resource.
+      responses:
+        "200":
+          description: Room detail.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomDetail"
+              examples:
+                active:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Riverside Double
+                    roomType: DOUBLE
+                    capacity: 2
+                    amenities:
+                      - FREE_WIFI
+                      - KITCHEN
+                    images:
+                      - imageId: c293b54b-1327-4573-bc3e-3065fc4b0781
+                        thumbnailUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg
+                        fullUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg
+                        contentType: image/jpeg
+                        position: 0
+                    status: ACTIVE
+                    statusReason: null
+                    providerCategory: Hotel
+                    version: 3
+                    createdAt: 2026-12-11T03:15:00Z
+                    updatedAt: 2026-12-11T04:30:00Z
+                    sellable:
+                      pricePerNight:
+                        amount: 950000
+                        currency: VND
+                      baseQuantity: 5
+                      discount: null
+                      asOf: 2026-12-11T04:30:00Z
+                unavailable:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Riverside Double
+                    roomType: DOUBLE
+                    capacity: 2
+                    amenities:
+                      - FREE_WIFI
+                      - KITCHEN
+                    images:
+                      - imageId: c293b54b-1327-4573-bc3e-3065fc4b0781
+                        thumbnailUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg
+                        fullUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg
+                        contentType: image/jpeg
+                        position: 0
+                    status: ACTIVE
+                    statusReason: null
+                    providerCategory: Hotel
+                    version: 3
+                    createdAt: 2026-12-11T03:15:00Z
+                    updatedAt: 2026-12-11T04:30:00Z
+                    sellable: null
+                    sellableStatus: UNAVAILABLE
+                refused:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Riverside Double
+                    roomType: DOUBLE
+                    capacity: 2
+                    amenities:
+                      - FREE_WIFI
+                      - KITCHEN
+                    images: []
+                    status: DRAFT
+                    statusReason: Booking could not initialise the sellable room.
+                    providerCategory: Hotel
+                    version: 1
+                    createdAt: 2026-12-11T03:15:00Z
+                    updatedAt: 2026-12-11T03:15:00Z
+                    sellable: null
+                    sellableStatus: UNAVAILABLE
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "404":
+          description: Resource absent or outside the provider scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unknown:
+                  value:
+                    code: NOT_FOUND
+                    message: The requested resource could not be found.
+                    details: []
+          x-status: recommended
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: GET
+        url: /api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+    patch:
+      operationId: updateOwnedRoom
+      tags:
+        - Rooms
+      summary: Edit room content using the current version
+      description: Edit name, roomType, capacity or amenities. Unknown or Booking-owned fields return 422. ARCHIVE_PENDING rooms cannot be edited.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: b8293794-b070-4702-803b-9a9503bdcb04
+          description: Identifier of the owned resource.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchRoomRequest"
+            examples:
+              request:
+                value:
+                  capacity: 3
+                  version: 3
+      responses:
+        "200":
+          description: Saved content and new version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingRoom"
+              examples:
+                saved:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Riverside Double
+                    roomType: DOUBLE
+                    capacity: 3
+                    amenities:
+                      - FREE_WIFI
+                      - KITCHEN
+                    images:
+                      - imageId: c293b54b-1327-4573-bc3e-3065fc4b0781
+                        thumbnailUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg
+                        fullUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg
+                        contentType: image/jpeg
+                        position: 0
+                    status: ACTIVE
+                    statusReason: null
+                    providerCategory: Hotel
+                    version: 4
+                    createdAt: 2026-12-11T03:15:00Z
+                    updatedAt: 2026-12-11T04:30:00Z
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "404":
+          description: Resource absent or outside the provider scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unknown:
+                  value:
+                    code: NOT_FOUND
+                    message: The requested resource could not be found.
+                    details: []
+          x-status: recommended
+        "409":
+          description: Conflict with current resource state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                stale:
+                  value:
+                    code: VERSION_CONFLICT
+                    message: The supplied version is stale.
+                    details:
+                      - field: version
+                        issue: Read the latest version and retry.
+                closing:
+                  value:
+                    code: VERSION_CONFLICT
+                    message: Room content cannot be edited during archiving.
+                    details:
+                      - field: status
+                        issue: The room is ARCHIVE_PENDING.
+        "422":
+          description: Invalid input for this operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                invalid:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid field value.
+                    details:
+                      - field: name
+                        issue: Supply a non-empty name.
+                bookingFields:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Room content edits cannot change sellable fields.
+                    details:
+                      - field: sellable
+                        issue: Use the Booking API to edit sellable settings.
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: PATCH
+        url: /api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04
+        headers:
+          Authorization: Bearer <JWE-access-token>
+          Content-Type: application/json
+        body:
+          capacity: 3
+          version: 3
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/rooms/{roomId}/archive:
+    post:
+      operationId: archiveOwnedRoom
+      tags:
+        - Rooms
+      summary: Request asynchronous room archival
+      description: Hides the room from search immediately. Booking closes new orders and quotes while preserving existing reservations and nights. Repeating this request returns the current state.
+      x-status: recommended
+      x-routing-status: recommended
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: b8293794-b070-4702-803b-9a9503bdcb04
+          description: Identifier of the owned resource.
+      responses:
+        "200":
+          description: Already archived.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchivedRoom"
+              examples:
+                archived:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Riverside Double
+                    roomType: DOUBLE
+                    capacity: 2
+                    amenities:
+                      - FREE_WIFI
+                      - KITCHEN
+                    archivedAt: 2026-12-11T04:30:00Z
+        "202":
+          description: Archive pending, including repeat requests while pending.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ListingRoom"
+                  - properties:
+                      status:
+                        const: ARCHIVE_PENDING
+              examples:
+                pending:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Riverside Double
+                    roomType: DOUBLE
+                    capacity: 2
+                    amenities:
+                      - FREE_WIFI
+                      - KITCHEN
+                    images:
+                      - imageId: c293b54b-1327-4573-bc3e-3065fc4b0781
+                        thumbnailUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg
+                        fullUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg
+                        contentType: image/jpeg
+                        position: 0
+                    status: ARCHIVE_PENDING
+                    statusReason: null
+                    providerCategory: Hotel
+                    version: 4
+                    createdAt: 2026-12-11T03:15:00Z
+                    updatedAt: 2026-12-11T04:30:00Z
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "404":
+          description: Resource absent or outside the provider scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unknown:
+                  value:
+                    code: NOT_FOUND
+                    message: The requested resource could not be found.
+                    details: []
+          x-status: recommended
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: POST
+        url: /api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04/archive
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/archived-rooms:
+    get:
+      operationId: listArchivedRooms
+      tags:
+        - Archived rooms
+      summary: List owned archived rooms
+      description: Preserved room content with its archive timestamp.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          example: eyJvZmZzZXQiOjIwfQ
+          description: Opaque continuation from the previous response.
+          x-status: recommended
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+          example: 20
+          description: Maximum items per page.
+          x-status: recommended
+      responses:
+        "200":
+          description: Archived room content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchivedRoomPage"
+              examples:
+                result:
+                  value:
+                    items:
+                      - roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                        branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                        name: Riverside Double
+                        roomType: DOUBLE
+                        capacity: 2
+                        amenities:
+                          - FREE_WIFI
+                          - KITCHEN
+                        archivedAt: 2026-12-11T04:30:00Z
+                    nextCursor: null
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: GET
+        url: /api/v1/catalogue/archived-rooms?limit=20
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/archived-rooms/{roomId}:
+    get:
+      operationId: getArchivedRoom
+      tags:
+        - Archived rooms
+      summary: Read an owned archived room
+      description: Preserved room content with its archive timestamp.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: b8293794-b070-4702-803b-9a9503bdcb04
+          description: Identifier of the owned resource.
+      responses:
+        "200":
+          description: Archived room content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ArchivedRoom"
+              examples:
+                result:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                    name: Riverside Double
+                    roomType: DOUBLE
+                    capacity: 2
+                    amenities:
+                      - FREE_WIFI
+                      - KITCHEN
+                    archivedAt: 2026-12-11T04:30:00Z
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "404":
+          description: Resource absent or outside the provider scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unknown:
+                  value:
+                    code: NOT_FOUND
+                    message: The requested resource could not be found.
+                    details: []
+          x-status: recommended
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: GET
+        url: /api/v1/catalogue/archived-rooms/b8293794-b070-4702-803b-9a9503bdcb04
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/rooms/{roomId}/images:
+    post:
+      operationId: uploadOwnedRoomImage
+      tags:
+        - Room images
+      summary: Append a room image
+      description: JPEG/PNG only, up to 5 MB per file and ten images per room. The service generates both sizes and returns Cloudinary CDN URLs.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: b8293794-b070-4702-803b-9a9503bdcb04
+          description: Identifier of the owned resource.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/UploadImageRequest"
+            examples:
+              filePart:
+                value:
+                  file: "PNG\r
+
+                    \x1a
+
+                    \0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\b\x02\0\0\0wSÞ\0\0\0\fIDATxckê\a\0\x02±\x01pLu\x06o\0\0\0\0IEND®B`"
+                summary: Tiny PNG file (raw bytes)
+            encoding:
+              file:
+                contentType: image/jpeg, image/png
+        description: Send the file as a raw binary multipart part with its image media type. The example represents one byte per character. In Swagger UI, select an actual JPEG or PNG file.
+      responses:
+        "201":
+          description: Updated image collection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingRoomImages"
+              examples:
+                uploaded:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    images:
+                      - imageId: c293b54b-1327-4573-bc3e-3065fc4b0781
+                        thumbnailUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg
+                        fullUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg
+                        contentType: image/jpeg
+                        position: 0
+                    version: 4
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+                imageFile:
+                  value:
+                    code: INVALID_REQUEST
+                    message: The image upload is incomplete.
+                    details:
+                      - field: file
+                        issue: Attach one file.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "404":
+          description: Resource absent or outside the provider scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unknown:
+                  value:
+                    code: NOT_FOUND
+                    message: The requested resource could not be found.
+                    details: []
+          x-status: recommended
+        "409":
+          description: Conflict with current resource state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                limit:
+                  value:
+                    code: IMAGE_LIMIT_REACHED
+                    message: This room already has ten images.
+                    details: []
+        "413":
+          description: Upload too large.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                large:
+                  value:
+                    code: PAYLOAD_TOO_LARGE
+                    message: The uploaded image exceeds 5 MB.
+                    details: []
+        "415":
+          description: Unsupported image format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                format:
+                  value:
+                    code: UNSUPPORTED_MEDIA_TYPE
+                    message: Upload a JPEG or PNG image.
+                    details: []
+        "422":
+          description: PROPOSED ADDITION (1.1.0). The room is not ACTIVE (DRAFT or ARCHIVE_PENDING), so its photos cannot change. The portal shows "Only rooms on sale can change photos."
+          x-contract-status: proposed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                notOnSale:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Only rooms on sale can change photos.
+                    details: []
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: POST
+        url: /api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04/images
+        headers:
+          Authorization: Bearer <JWE-access-token>
+          Content-Type: multipart/form-data
+        body:
+          file:
+            filename: riverside-double.png
+            contentType: image/png
+            source: local file
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/rooms/{roomId}/images/{imageId}:
+    delete:
+      operationId: deleteOwnedRoomImage
+      tags:
+        - Room images
+      summary: Remove an image and both CDN variants
+      description: Deletes both stored sizes and the image row.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: b8293794-b070-4702-803b-9a9503bdcb04
+          description: Identifier of the owned resource.
+        - name: imageId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: c293b54b-1327-4573-bc3e-3065fc4b0781
+          description: Identifier of the owned resource.
+      responses:
+        "200":
+          description: Remaining images.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingRoomImages"
+              examples:
+                remaining:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    images: []
+                    version: 5
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "404":
+          description: Resource absent or outside the provider scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unknown:
+                  value:
+                    code: NOT_FOUND
+                    message: The requested resource could not be found.
+                    details: []
+          x-status: recommended
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: DELETE
+        url: /api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04/images/c293b54b-1327-4573-bc3e-3065fc4b0781
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+  /api/v1/catalogue/rooms/{roomId}/images/order:
+    put:
+      operationId: reorderOwnedRoomImages
+      tags:
+        - Room images
+      summary: Set the complete image order
+      description: Supply every attached image ID once, in display order, with the current version.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ResourceId"
+          example: b8293794-b070-4702-803b-9a9503bdcb04
+          description: Identifier of the owned resource.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReorderImagesRequest"
+            examples:
+              request:
+                value:
+                  imageIds:
+                    - f058b7cf-5091-48fd-b8b4-602e435c6c61
+                    - c293b54b-1327-4573-bc3e-3065fc4b0781
+                  version: 4
+      responses:
+        "200":
+          description: Saved order and updated version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingRoomImages"
+              examples:
+                ordered:
+                  value:
+                    roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                    images:
+                      - imageId: f058b7cf-5091-48fd-b8b4-602e435c6c61
+                        thumbnailUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-balcony-thumb.jpg
+                        fullUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-balcony-full.jpg
+                        contentType: image/jpeg
+                        position: 0
+                      - imageId: c293b54b-1327-4573-bc3e-3065fc4b0781
+                        thumbnailUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-thumb.jpg
+                        fullUrl: https://res.cloudinary.com/roomscanner-demo/image/upload/riverside-double-full.jpg
+                        contentType: image/jpeg
+                        position: 1
+                    version: 5
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "404":
+          description: Resource absent or outside the provider scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unknown:
+                  value:
+                    code: NOT_FOUND
+                    message: The requested resource could not be found.
+                    details: []
+          x-status: recommended
+        "409":
+          description: Conflict with current resource state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                stale:
+                  value:
+                    code: VERSION_CONFLICT
+                    message: The supplied version is stale.
+                    details:
+                      - field: version
+                        issue: Read the latest version and retry.
+        "422":
+          description: Invalid input for this operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                order:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid image order.
+                    details:
+                      - field: imageIds
+                        issue: Supply each existing image ID exactly once.
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: PUT
+        url: /api/v1/catalogue/rooms/b8293794-b070-4702-803b-9a9503bdcb04/images/order
+        headers:
+          Authorization: Bearer <JWE-access-token>
+          Content-Type: application/json
+        body:
+          imageIds:
+            - f058b7cf-5091-48fd-b8b4-602e435c6c61
+            - c293b54b-1327-4573-bc3e-3065fc4b0781
+          version: 4
+      x-contract-status: agreed-draft
+  /api/v1/search:
+    get:
+      operationId: searchProviders
+      tags:
+        - Search
+      summary: Search active provider listings
+      description: Case-insensitive PostgreSQL full-text matching on provider name/type, room type and amenities. Room-type and amenity filters combine with OR. With dates, known stock must cover the requested stay each night. Over-fetch about three page sizes; use one Booking read-model round trip per page. Keep rooms with unknown stock and mark CHECK_AVAILABILITY. Overall ratings come from CP on demand; degraded ratings remain representable.
+      x-status: decided
+      x-routing-status: recommended
+      parameters:
+        - name: cityId
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/CityId"
+          example: VN-HCM
+          description: City to search.
+        - name: term
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          example: riverside
+          description: Case-insensitive full-text term.
+        - name: providerType
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ProviderCategory"
+          example: Hotel
+          description: Provider category.
+        - name: roomType
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RoomType"
+          example: DOUBLE
+          description: Room type filter.
+        - name: amenities
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/AmenityCode"
+            uniqueItems: true
+          example:
+            - FREE_WIFI
+            - KITCHEN
+          description: Repeat the amenities query parameter for multiple values.
+          style: form
+          explode: true
+        - name: checkIn
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          example: 2027-01-15
+          description: Arrival date.
+        - name: checkOut
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+          example: 2027-01-18
+          description: Departure date.
+        - name: guests
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+          example: 2
+          description: Guest count.
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          example: eyJvZmZzZXQiOjIwfQ
+          description: Opaque continuation from the previous response.
+          x-status: recommended
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+          example: 20
+          description: Maximum items per page.
+          x-status: recommended
+      responses:
+        "200":
+          description: Search result page, including degraded results.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchPage"
+              examples:
+                matches:
+                  value:
+                    providers:
+                      - providerId: d62fcc9a-b1cf-45b0-af13-51c92923ad76
+                        name: Saigon Riverside Hotel
+                        logoUrl: null
+                        type: Hotel
+                        amenities:
+                          - FREE_WIFI
+                          - KITCHEN
+                        roomTypes:
+                          - DOUBLE
+                        roomSummaries:
+                          - roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                            roomType: DOUBLE
+                            quantityAvailable: 3
+                            pricePerNight:
+                              amount: 950000
+                              currency: VND
+                        rating:
+                          overall:
+                            average: 4.5
+                            count: 2
+                    nextCursor: null
+                degraded:
+                  value:
+                    providers:
+                      - providerId: d62fcc9a-b1cf-45b0-af13-51c92923ad76
+                        name: Saigon Riverside Hotel
+                        logoUrl: null
+                        type: Hotel
+                        amenities:
+                          - FREE_WIFI
+                          - KITCHEN
+                        roomTypes:
+                          - DOUBLE
+                        roomSummaries:
+                          - roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                            roomType: DOUBLE
+                            quantityAvailable: null
+                            pricePerNight: null
+                            availabilityStatus: CHECK_AVAILABILITY
+                        rating:
+                          status: UNAVAILABLE
+                    nextCursor: null
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+      x-request-example:
+        method: GET
+        url: /api/v1/search?cityId=VN-HCM&term=riverside&providerType=Hotel&roomType=DOUBLE&amenities=FREE_WIFI&amenities=KITCHEN&checkIn=2027-01-15&checkOut=2027-01-18&guests=2&limit=20
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+  /api/v1/ratings:
+    get:
+      operationId: getProviderRatings
+      tags:
+        - Ratings
+      summary: Read live ratings and comments for the signed-in provider
+      description: Fetch CP statistics on every call, without caching or persistence. Resend after 1, 3 and 9 seconds. Configure the gateway timeout above 15 seconds. Unrequested parts are null. On exhausted retries show “Ratings are unavailable right now.”
+      x-status: recommended
+      x-routing-status: recommended
+      parameters:
+        - name: scope
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+              enum:
+                - OVERALL
+                - SERVICE
+                - FRIENDLINESS
+                - ROOM
+            uniqueItems: true
+            minItems: 1
+          example:
+            - OVERALL
+            - SERVICE
+            - FRIENDLINESS
+            - ROOM
+          description: Comma-separated rating categories.
+          style: form
+          explode: false
+        - name: commentsCursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+          example: eyJyZXZpZXciOjIwfQ
+          description: Opaque cursor for comments.
+      responses:
+        "200":
+          description: Statistics passed through from CP; comments are returned newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RatingStatistics"
+              examples:
+                all:
+                  value:
+                    providerId: d62fcc9a-b1cf-45b0-af13-51c92923ad76
+                    overall:
+                      average: 4.5
+                      count: 2
+                    subcategories:
+                      service:
+                        average: 4.5
+                        count: 2
+                        feedback:
+                          - optionCode: PROMPT_SERVICE
+                            label: Prompt service
+                            count: 1
+                            percent: 50
+                            starGroup: STARS_4_5
+                      friendliness:
+                        average: 4.5
+                        count: 2
+                        feedback: []
+                      room:
+                        average: 4.5
+                        count: 2
+                        feedback: []
+                    totalReviews: 2
+                    comments:
+                      - reviewId: review-1842
+                        overallStars: 5
+                        comment: Quiet room and a quick check-in.
+                        createdAt: 2026-12-11T04:30:00Z
+                    commentsCursor: null
+                overallOnly:
+                  value:
+                    providerId: d62fcc9a-b1cf-45b0-af13-51c92923ad76
+                    overall:
+                      average: 4.5
+                      count: 2
+                    subcategories: null
+                    totalReviews: 2
+                    comments:
+                      - reviewId: review-1842
+                        overallStars: 5
+                        comment: Quiet room and a quick check-in.
+                        createdAt: 2026-12-11T04:30:00Z
+                    commentsCursor: null
+        "400":
+          description: Malformed request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                malformed:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Invalid request.
+                    details:
+                      - field: request
+                        issue: Check the input format.
+        "401":
+          description: Authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                unauth:
+                  value:
+                    code: UNAUTHORIZED
+                    message: A valid provider access token is required.
+                    details: []
+        "503":
+          description: Required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                security:
+                  value:
+                    code: SERVICE_UNAVAILABLE
+                    message: A required security check is unavailable.
+                    details: []
+                ratings:
+                  value:
+                    code: RATINGS_UNAVAILABLE
+                    message: Ratings are unavailable right now.
+                    details: []
+      x-request-example:
+        method: GET
+        url: /api/v1/ratings?scope=OVERALL%2CSERVICE%2CFRIENDLINESS%2CROOM
+        headers:
+          Authorization: Bearer <JWE-access-token>
+      x-contract-status: agreed-draft
+  /api/v1/auth/register:
+    post:
+      operationId: registerProvider
+      tags:
+        - Auth
+      summary: Register a host account (pending activation)
+      description: "PROPOSED: not yet agreed with the owning service. Creates a pending account and emails a single-use activation link (PP-REG-M01–M03, S02, S03). No session is issued until the account is activated."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+            example:
+              email: owner@sunrise.example
+              phone: "+84901234567"
+              residenceCountry: VN
+              companyName: Sunrise Homestay
+              address: 12 Le Loi, District 1, Ho Chi Minh City
+              password: "********"
+      responses:
+        "201":
+          description: Account created; the activation email is on its way.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterResponse"
+              example:
+                email: owner@sunrise.example
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "409":
+          description: The email already has an account (PP-REG-S02). The form shows it on the email field.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: EMAIL_TAKEN
+                message: An account with this email already exists.
+                details:
+                  - field: email
+                    issue: An account with this email already exists.
+        "429":
+          $ref: "#/components/responses/ProposedRateLimited"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+      x-contract-status: proposed
+  /api/v1/auth/activate:
+    post:
+      operationId: activateAccount
+      tags:
+        - Auth
+      summary: Activate an account from the emailed link
+      description: 'PROPOSED: not yet agreed with the owning service. The token is single-use. The portal sends it once per page load. A token that was already used returns 409 so the page can say "already activated, sign in".'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivateRequest"
+      responses:
+        "200":
+          description: Activated. The portal sends the host to sign in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivateResponse"
+        "400":
+          description: Missing token (INVALID_REQUEST) or an expired one (TOKEN_EXPIRED; the page offers a new link).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              examples:
+                expired:
+                  value:
+                    code: TOKEN_EXPIRED
+                    message: This link has expired.
+        "404":
+          description: Unknown token. Shown as an invalid link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+        "409":
+          description: Already used.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: TOKEN_USED
+                message: This link was already used.
+        "429":
+          $ref: "#/components/responses/ProposedRateLimited"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+      x-contract-status: proposed
+  /api/v1/auth/activation-emails:
+    post:
+      operationId: resendActivationEmail
+      tags:
+        - Auth
+      summary: Send a new activation link
+      description: "PROPOSED: not yet agreed with the owning service. Always 202 for a well-formed email, whether or not a pending account exists, so the endpoint does not reveal which emails are registered."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResendActivationRequest"
+      responses:
+        "202":
+          description: Accepted. No body.
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "429":
+          $ref: "#/components/responses/ProposedRateLimited"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+      x-contract-status: proposed
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      tags:
+        - Auth
+      summary: Sign in with email or phone and password
+      description: |-
+        PROPOSED: not yet agreed with the owning service. Returns the access JWE in the body and sets the refresh cookie (PP-LOGIN-M01–M03, U06).
+        A 401 here means wrong credentials, never "token expired": the portal does not try to refresh.
+        Five failures within the lock window lock the identifier (429 ACCOUNT_LOCKED with Retry-After);
+        the portal shows a countdown.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetRefreshCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          description: Wrong identifier or password.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: INVALID_CREDENTIALS
+                message: Email/phone or password is incorrect.
+        "403":
+          description: The account is not activated yet. The portal offers to resend the link.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: ACCOUNT_NOT_ACTIVATED
+                message: Activate your account first.
+        "409":
+          description: The account signs in with Google only.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: SSO_ACCOUNT
+                message: This account uses Google sign-in.
+        "429":
+          description: Locked after repeated failures (ACCOUNT_LOCKED) or rate-limited by the gateway (RATE_LIMITED).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              examples:
+                locked:
+                  value:
+                    code: ACCOUNT_LOCKED
+                    message: Too many failed attempts.
+                limited:
+                  value:
+                    code: RATE_LIMITED
+                    message: Too many requests.
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+      x-contract-status: proposed
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshSession
+      tags:
+        - Auth
+      summary: Rotate the refresh cookie and get a new access token
+      description: |-
+        PROPOSED: not yet agreed with the owning service. No body; the refresh cookie authenticates. Used on start-up (silent sign-in) and after a 401
+        from any other endpoint. The portal sends one refresh at a time (refresh tokens are single-use).
+        400, 401 and 403 mean "no session" (the portal shows sign-in); any other failure is treated as
+        transient and the session is kept.
+      security:
+        - RefreshCookie: []
+      responses:
+        "200":
+          description: New access token; the cookie is rotated.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetRefreshCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefreshResponse"
+        "401":
+          description: No, expired, revoked or reused refresh cookie.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/ClearRefreshCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: UNAUTHORIZED
+                message: No session.
+        "429":
+          $ref: "#/components/responses/ProposedRateLimited"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+      x-contract-status: proposed
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      tags:
+        - Auth
+      summary: Sign out
+      description: "PROPOSED: not yet agreed with the owning service. Revokes the refresh token and the current access token (PP-LOGIN-M03) and clears the cookie. Succeeds even when the session is already gone."
+      security:
+        - ApplicationJwe: []
+          RefreshCookie: []
+        - RefreshCookie: []
+      responses:
+        "204":
+          description: Signed out.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/ClearRefreshCookie"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/auth/sso/google:
+    get:
+      operationId: startGoogleSignIn
+      tags:
+        - Auth
+      summary: Start Google sign-in (full-page navigation)
+      description: |-
+        PROPOSED: not yet agreed with the owning service. The browser navigates here (not XHR) for both sign-in and sign-up (PP-REG-U01, LOGIN-U01).
+        The gateway/Account runs the Google OIDC flow and finally redirects the browser to the portal at
+        `/auth/sso/callback?code=<one-time code>` (or `?error=<reason>`). The code is then traded with
+        POST /api/v1/auth/sso/exchange. No tokens ever appear in a URL.
+      security: []
+      responses:
+        "302":
+          description: Redirect to Google's consent screen.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+      x-contract-status: proposed
+  /api/v1/auth/sso/exchange:
+    post:
+      operationId: exchangeGoogleCode
+      tags:
+        - Auth
+      summary: Trade the one-time SSO code for a session or a sign-up ticket
+      description: "PROPOSED: not yet agreed with the owning service. The code is single-use; the portal sends it once. A returning Google host is signed in. A new one gets a ticket to finish sign-up with the details Google does not give."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SsoExchangeRequest"
+      responses:
+        "200":
+          description: Signed in (sets the refresh cookie), or sign-up required.
+          headers:
+            Set-Cookie:
+              description: Only when status is SIGNED_IN.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SsoExchangeResponse"
+              examples:
+                signedIn:
+                  value:
+                    status: SIGNED_IN
+                    accessToken: eyJ…
+                    expiresIn: 900
+                    user:
+                      id: 3c1f9a52-8f0e-4f0f-9c5e-1d2b3a4c5d6e
+                      email: owner.google@gmail.com
+                      companyName: Sunrise Homestay
+                      role: PROVIDER
+                      authMethod: GOOGLE
+                      countryOfResidence: VN
+                      pmsEntitled: false
+                signupRequired:
+                  value:
+                    status: SIGNUP_REQUIRED
+                    ticket: tkt_9b2…
+                    email: new.host@gmail.com
+                    expiresAt: 2026-12-25T10:10:00Z
+        "400":
+          description: Code missing, expired, already used or unknown. The portal asks the host to continue with Google again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: TICKET_EXPIRED
+                message: The Google sign-in expired. Try again.
+        "429":
+          $ref: "#/components/responses/ProposedRateLimited"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+      x-contract-status: proposed
+  /api/v1/auth/sso/complete:
+    post:
+      operationId: completeGoogleSignup
+      tags:
+        - Auth
+      summary: Finish a Google sign-up
+      description: "PROPOSED: not yet agreed with the owning service. Creates the active host account from the ticket and the business details, with no password (PP-REG-U02), and signs in."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteProfileRequest"
+      responses:
+        "201":
+          description: Account created and signed in.
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/SetRefreshCookie"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "400":
+          description: Invalid fields (INVALID_REQUEST with details) or the ticket expired (TICKET_EXPIRED).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              examples:
+                expired:
+                  value:
+                    code: TICKET_EXPIRED
+                    message: The sign-up step expired. Continue with Google again.
+                fields:
+                  value:
+                    code: INVALID_REQUEST
+                    message: Some details are missing.
+                    details:
+                      - field: phone
+                        issue: Required.
+        "429":
+          $ref: "#/components/responses/ProposedRateLimited"
+        "503":
+          $ref: "#/components/responses/AuthUnavailable"
+      x-contract-status: proposed
+  /api/v1/account/me:
+    get:
+      operationId: getOwnProfile
+      tags:
+        - Profile
+      summary: Read the signed-in host's profile
+      responses:
+        "200":
+          description: Profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+      description: "PROPOSED: not yet agreed with the owning service."
+    patch:
+      operationId: updateOwnProfile
+      tags:
+        - Profile
+      summary: Change profile details
+      description: "PROPOSED: not yet agreed with the owning service. Optimistic locking with `version` (PP-PROFILE-U01, U02). Stored at once; Account publishes the change so Catalogue can copy the provider category."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchProfileRequest"
+            example:
+              companyName: Sunrise Homestay & Cafe
+              providerCategory: Homestay
+              version: 4
+      responses:
+        "200":
+          description: The stored profile, with the new version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "409":
+          description: The profile changed since it was read. The portal offers to reload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: VERSION_CONFLICT
+                message: The profile changed since you opened it.
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/account/me/logo:
+    put:
+      operationId: uploadOwnLogo
+      tags:
+        - Profile
+      summary: Upload or replace the logo
+      description: "PROPOSED: not yet agreed with the owning service. Account resizes and compresses the image and stores it (PP-PROFILE-M01). Replaces any previous logo and bumps the profile version."
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/UploadLogoRequest"
+            encoding:
+              file:
+                contentType: image/jpeg, image/png
+      responses:
+        "200":
+          description: The profile with the new logoUrl.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "413":
+          description: Over 5 MB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: PAYLOAD_TOO_LARGE
+                message: The image is over 5 MB.
+        "415":
+          description: Not a JPEG or PNG.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: UNSUPPORTED_MEDIA_TYPE
+                message: Use a JPEG or PNG.
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/account/me/pms-subscription:
+    get:
+      operationId: getPmsSubscription
+      tags:
+        - PMS subscription
+      summary: Read the PMS plan and its price
+      description: "PROPOSED: not yet agreed with the owning service. The return page polls this every 2 s (up to 15 times) after checkout, until status is ACTIVE."
+      responses:
+        "200":
+          description: Subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PmsSubscription"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/account/me/pms-subscription/checkout:
+    post:
+      operationId: startPmsCheckout
+      tags:
+        - PMS subscription
+      summary: Start a Stripe Checkout for the PMS plan
+      description: |-
+        PROPOSED: not yet agreed with the owning service. Returns the Stripe Checkout (sandbox) URL (PP-PMS-S01). The plan turns ACTIVE only when
+        Account receives Stripe's signed webhook, never from the redirect, so the portal polls
+        GET /api/v1/account/me/pms-subscription after returning. On ACTIVE, the next session
+        refresh carries `pmsEntitled: true`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PmsCheckoutRequest"
+      responses:
+        "200":
+          description: Where to send the browser.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PmsCheckoutResponse"
+              example:
+                checkoutUrl: https://checkout.stripe.com/c/pay/cs_test_example
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "409":
+          description: The plan is already active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: CONFLICT
+                message: The subscription is already active.
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/bookings:
+    get:
+      operationId: listBookings
+      tags:
+        - Bookings
+      summary: List bookings for one workflow list
+      description: |-
+        PROPOSED: not yet agreed with the owning service. The portal's tabs map to: waiting = status=PENDING_APPROVAL; upcoming = CONFIRMED;
+        past = COMPLETED; cancelled = CANCELLED (all with archived=false); archived = archived=true
+        with no status. Booking sorts: archived by archivedAt desc; PENDING_APPROVAL by receivedAt
+        desc (newest request first, PP-ROOM-M02); CONFIRMED by checkIn asc; others by checkIn desc.
+        With from/to, returns stays that overlap [from, to): checkOut > from and checkIn < to
+        (the Today ledger reads up to 10 pages of 50).
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/BookingStatus"
+        - name: archived
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: true lists only archived bookings; false (default) only the rest.
+        - $ref: "#/components/parameters/BranchFilter"
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+          description: Matches the guest name or booking reference (case- and accent-insensitive).
+        - name: from
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/IsoDate"
+          description: Start of the stay window (inclusive). Sent together with `to`.
+        - name: to
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/IsoDate"
+          description: End of the stay window (exclusive).
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Booking page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingPage"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/bookings/counts:
+    get:
+      operationId: countBookings
+      tags:
+        - Bookings
+      summary: Count bookings per workflow list
+      description: "PROPOSED: not yet agreed with the owning service. For the tab counts and the navigation badge (waiting requests)."
+      parameters:
+        - $ref: "#/components/parameters/BranchFilter"
+      responses:
+        "200":
+          description: Counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingCounts"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/bookings/{bookingRef}:
+    get:
+      operationId: getBooking
+      tags:
+        - Bookings
+      summary: Read one booking with its price breakdown and payment
+      parameters:
+        - $ref: "#/components/parameters/BookingRef"
+      responses:
+        "200":
+          description: Booking.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingDetail"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "404":
+          $ref: "#/components/responses/ProposedNotFound"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+      description: "PROPOSED: not yet agreed with the owning service."
+  /api/v1/bookings/{bookingRef}/approve:
+    post:
+      operationId: approveBooking
+      tags:
+        - Bookings
+      summary: Approve a waiting booking request
+      description: |-
+        PROPOSED: not yet agreed with the owning service. Confirms a PENDING_APPROVAL booking and releases the guest's held payment to the host
+        (PP-MONEY-S01). 200 when done. 202 while the release is still running: the body is the booking
+        as it is now (still PENDING_APPROVAL) and the portal re-reads GET /api/v1/bookings/{bookingRef}
+        every second for up to 20 s. Not idempotent: the portal never resends it automatically.
+      parameters:
+        - $ref: "#/components/parameters/BookingRef"
+      responses:
+        "200":
+          description: Confirmed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingDetail"
+        "202":
+          description: Accepted; the payment release is still running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingDetail"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProposedForbidden"
+        "404":
+          $ref: "#/components/responses/ProposedNotFound"
+        "409":
+          $ref: "#/components/responses/BookingStateChanged"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/bookings/{bookingRef}/cancel:
+    post:
+      operationId: cancelBooking
+      tags:
+        - Bookings
+      summary: Decline a waiting request or cancel a confirmed stay
+      description: |-
+        PROPOSED: not yet agreed with the owning service. Allowed for PENDING_APPROVAL (decline) and for CONFIRMED before the check-in date (open
+        question Q6 on the cut-off). The guest's payment is refunded: the reply shows
+        payment.status REFUND_PENDING, later REFUNDED or REFUND_FAILED. Not resent automatically.
+      parameters:
+        - $ref: "#/components/parameters/BookingRef"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelBookingRequest"
+            example:
+              reason: The room is under repair that week.
+      responses:
+        "200":
+          description: Cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingDetail"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "403":
+          $ref: "#/components/responses/ProposedForbidden"
+        "404":
+          $ref: "#/components/responses/ProposedNotFound"
+        "409":
+          $ref: "#/components/responses/BookingStateChanged"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/bookings/{bookingRef}/archive:
+    post:
+      operationId: archiveBooking
+      tags:
+        - Bookings
+      summary: Move a finished or cancelled booking to Archived
+      description: "PROPOSED: not yet agreed with the owning service. Sets archivedAt; changes neither status nor nights (PP-ROOM-M02). Only COMPLETED or CANCELLED bookings (open question Q5). Repeating returns the current state, so the portal may resend it."
+      parameters:
+        - $ref: "#/components/parameters/BookingRef"
+      responses:
+        "200":
+          description: Archived (or already archived).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingDetail"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "404":
+          $ref: "#/components/responses/ProposedNotFound"
+        "409":
+          $ref: "#/components/responses/BookingStateChanged"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/bookings/{bookingRef}/unarchive:
+    post:
+      operationId: unarchiveBooking
+      tags:
+        - Bookings
+      summary: Return an archived booking to its list
+      description: "PROPOSED: not yet agreed with the owning service. Clears archivedAt. Repeatable."
+      parameters:
+        - $ref: "#/components/parameters/BookingRef"
+      responses:
+        "200":
+          description: Back in its list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingDetail"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "404":
+          $ref: "#/components/responses/ProposedNotFound"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/rooms/{roomId}/bookings:
+    get:
+      operationId: listRoomBookings
+      tags:
+        - Bookings
+      summary: One room's bookings, latest stay first
+      description: "PROPOSED: not yet agreed with the owning service. Every status, archived included, sorted by checkIn desc. Shown on the room's page."
+      parameters:
+        - $ref: "#/components/parameters/RoomIdPath"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Booking page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingPage"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "404":
+          $ref: "#/components/responses/ProposedNotFound"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/discounts:
+    get:
+      operationId: listDiscountPackages
+      tags:
+        - Discounts
+      summary: List discount packages
+      description: "PROPOSED: not yet agreed with the owning service. Active and cancelled packages, newest first. The portal reads every page (limit 50, up to 10 pages)."
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/DiscountStatus"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Package page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscountPackagePage"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+    post:
+      operationId: createDiscountPackage
+      tags:
+        - Discounts
+      summary: Create a discount package (Premium members only)
+      description: "PROPOSED: not yet agreed with the owning service. PP-DISCOUNT-S01. Names are unique among the host's ACTIVE packages (case-insensitive)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDiscountPackageRequest"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscountPackage"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "409":
+          description: An active package already has this name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: NAME_TAKEN
+                message: A package with this name already exists.
+                details:
+                  - field: name
+                    issue: A package with this name already exists.
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/discounts/{packageId}:
+    patch:
+      operationId: updateDiscountPackage
+      tags:
+        - Discounts
+      summary: Rename or change the value of a package
+      description: "PROPOSED: not yet agreed with the owning service. Optimistic locking with `version`. New quotes use the change; bookings already made keep their price."
+      parameters:
+        - $ref: "#/components/parameters/PackageId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchDiscountPackageRequest"
+            example:
+              version: 2
+              name: Long-stay 12%
+              value: 12
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscountPackage"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "404":
+          $ref: "#/components/responses/ProposedNotFound"
+        "409":
+          description: Stale version (VERSION_CONFLICT, with `current`), the package is cancelled (PACKAGE_CANCELLED), or the new name is taken (NAME_TAKEN).
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: "#/components/schemas/DiscountConflictError"
+                  - $ref: "#/components/schemas/ProposedApiError"
+              examples:
+                stale:
+                  value:
+                    code: VERSION_CONFLICT
+                    message: Someone changed this package.
+                    current:
+                      packageId: 7f0c1d9e-5a51-4d0b-9a7e-2f3b8c1e0a11
+                      name: Long-stay 15%
+                      type: PERCENT
+                      value: 15
+                      currency: null
+                      status: ACTIVE
+                      eligibility: PREMIUM
+                      roomCount: 3
+                      version: 3
+                      createdAt: 2026-12-01T03:00:00Z
+                      cancelledAt: null
+                cancelled:
+                  value:
+                    code: PACKAGE_CANCELLED
+                    message: This package is cancelled.
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/discounts/{packageId}/cancel:
+    post:
+      operationId: cancelDiscountPackage
+      tags:
+        - Discounts
+      summary: Cancel a package
+      description: "PROPOSED: not yet agreed with the owning service. Ends the programme; its rooms go back to full price for new quotes (roomCount becomes 0). Repeating returns the current state."
+      parameters:
+        - $ref: "#/components/parameters/PackageId"
+      responses:
+        "200":
+          description: Cancelled (or already cancelled).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscountPackage"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "404":
+          $ref: "#/components/responses/ProposedNotFound"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/discounts/rooms:
+    get:
+      operationId: listRoomPolicies
+      tags:
+        - Discounts
+      summary: Every sellable room with its price and package
+      description: "PROPOSED: not yet agreed with the owning service. Booking's read model of the host's ACTIVE rooms. The portal reads every page (limit 50, up to 10 pages)."
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Room policy page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomPolicyPage"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+  /api/v1/rooms/{roomId}/discount:
+    put:
+      operationId: assignRoomDiscount
+      tags:
+        - Discounts
+      summary: Put a package on a room, replace it, or take it off
+      description: "PROPOSED: not yet agreed with the owning service. One package per room. Idempotent, so the portal may resend it."
+      parameters:
+        - $ref: "#/components/parameters/RoomIdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignRoomDiscountRequest"
+            example:
+              packageId: 7f0c1d9e-5a51-4d0b-9a7e-2f3b8c1e0a11
+      responses:
+        "200":
+          description: The room's policy now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomPolicy"
+        "400":
+          $ref: "#/components/responses/ProposedBadRequest"
+        "401":
+          $ref: "#/components/responses/ProposedUnauthorized"
+        "404":
+          $ref: "#/components/responses/ProposedNotFound"
+        "409":
+          description: The package is cancelled or unknown.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposedApiError"
+              example:
+                code: PACKAGE_CANCELLED
+                message: This package is cancelled.
+                details:
+                  - field: packageId
+                    issue: Choose an active package.
+        "503":
+          $ref: "#/components/responses/ProposedServiceUnavailable"
+      x-contract-status: proposed
+components:
+  securitySchemes:
+    ApplicationJwe:
+      type: http
+      scheme: bearer
+      bearerFormat: JWE
+      description: Existing application-issued encrypted access token.
+    RefreshCookie:
+      type: apiKey
+      in: cookie
+      name: rs_refresh
+      description: |
+        PROPOSED. Single-use refresh token, set by Account as an HttpOnly, Secure, SameSite=Strict
+        cookie scoped to /api/v1/auth/ on login, SSO sign-in, SSO sign-up and refresh. The browser
+        sends it with credentials: 'include' to /api/v1/auth/* only. Each refresh rotates it; a
+        reused token revokes the session. The cookie name is a placeholder (open question Q3).
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+      example: eyJvZmZzZXQiOjIwfQ
+      description: Opaque continuation from the previous response's nextCursor.
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+      example: 20
+      description: Maximum items per page.
+    BookingRef:
+      name: bookingRef
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+      example: RS-24-0117
+      description: Booking reference shown to the host and the guest.
+    RoomIdPath:
+      name: roomId
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/ResourceId"
+      example: b8293794-b070-4702-803b-9a9503bdcb04
+      description: Owned room (the Catalogue roomId; Booking keys its read model by the same id).
+    PackageId:
+      name: packageId
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/ResourceId"
+      example: 7f0c1d9e-5a51-4d0b-9a7e-2f3b8c1e0a11
+      description: Owned discount package.
+    BranchFilter:
+      name: branchId
+      in: query
+      required: false
+      schema:
+        $ref: "#/components/schemas/ResourceId"
+      example: a5de76ca-d004-4db9-a6b2-156727258c42
+      description: Only bookings in this owned branch.
+  headers:
+    RetryAfter:
+      description: Seconds to wait before retrying (delta-seconds or an HTTP date). The frontend waits automatically only for short values and shows a countdown otherwise.
+      schema:
+        type: string
+      example: "30"
+    SetRefreshCookie:
+      description: PROPOSED. Sets or rotates the HttpOnly refresh cookie (see the RefreshCookie security scheme).
+      schema:
+        type: string
+      example: rs_refresh=<opaque>; Path=/api/v1/auth/; HttpOnly; Secure; SameSite=Strict; Max-Age=1209600
+    ClearRefreshCookie:
+      description: PROPOSED. Expires the refresh cookie.
+      schema:
+        type: string
+      example: rs_refresh=; Path=/api/v1/auth/; HttpOnly; Secure; SameSite=Strict; Max-Age=0
+    Location:
+      description: Redirect target.
+      schema:
+        type: string
+        format: uri
+  responses:
+    ProposedBadRequest:
+      description: Malformed request or invalid fields. details[].field uses the request's wire field names.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProposedApiError"
+          examples:
+            invalid:
+              value:
+                code: INVALID_REQUEST
+                message: Some details are not valid.
+                details:
+                  - field: name
+                    issue: Required.
+    ProposedUnauthorized:
+      description: Missing, expired or revoked access token. The frontend refreshes once via POST /api/v1/auth/refresh and retries.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProposedApiError"
+          examples:
+            unauth:
+              value:
+                code: UNAUTHORIZED
+                message: A valid provider access token is required.
+    ProposedForbidden:
+      description: Signed in, but this role may not do this (for example a receptionist account).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProposedApiError"
+          examples:
+            forbidden:
+              value:
+                code: FORBIDDEN
+                message: Your role cannot do this.
+    ProposedNotFound:
+      description: Resource absent or owned by another provider (never 403 for another provider's resource).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProposedApiError"
+          examples:
+            unknown:
+              value:
+                code: NOT_FOUND
+                message: The requested resource could not be found.
+    ProposedRateLimited:
+      description: Gateway rate limit (PP-LOGIN-U06 and context.md §6).
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProposedApiError"
+          examples:
+            limited:
+              value:
+                code: RATE_LIMITED
+                message: Too many requests. Wait a moment and try again.
+    ProposedServiceUnavailable:
+      description: The owning service or one of its dependencies is unavailable.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProposedApiError"
+          examples:
+            down:
+              value:
+                code: SERVICE_UNAVAILABLE
+                message: The service is temporarily unavailable.
+    AuthUnavailable:
+      description: Sign-in is unavailable (Account down, or the gateway's login circuit breaker is open, PP-LOGIN-U06). Must be told apart from wrong credentials.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ProposedApiError"
+          examples:
+            breaker:
+              value:
+                code: AUTH_UNAVAILABLE
+                message: Sign-in is unavailable right now.
+    BookingStateChanged:
+      description: The booking moved on (the guest cancelled, another staff member answered, the stay started) before this request. `current` carries the booking as it is now so the screen can update without another read.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/BookingConflictError"
+          examples:
+            moved:
+              value:
+                code: BOOKING_STATE_CHANGED
+                message: This booking is no longer waiting for an answer.
+                current:
+                  bookingRef: RS-24-0117
+                  status: CANCELLED
+                  guestName: Linh Tran
+                  roomId: b8293794-b070-4702-803b-9a9503bdcb04
+                  roomName: Riverside Double
+                  roomType: DOUBLE
+                  branchId: a5de76ca-d004-4db9-a6b2-156727258c42
+                  branchName: Saigon Riverside
+                  checkIn: 2027-01-10
+                  checkOut: 2027-01-12
+                  nights: 2
+                  adults: 2
+                  children: 0
+                  roomQuantity: 1
+                  total:
+                    amount: 1800000
+                    currency: VND
+                  receivedAt: 2026-12-20T02:11:00Z
+                  archivedAt: null
+                  cancelledBy: CUSTOMER
+                  nightlyRate:
+                    amount: 900000
+                    currency: VND
+                  subtotal:
+                    amount: 1800000
+                    currency: VND
+                  discount: null
+                  membershipTier: STANDARD
+                  cancelReason: Change of plans
+                  payment:
+                    status: REFUND_PENDING
+                    reference: pi_3Q0example
+                    failureReason: null
+                  decidedAt: 2026-12-21T08:00:00Z
+  schemas:
+    ResourceId:
+      type: string
+      minLength: 1
+      description: Opaque identifier. UUIDs use lowercase hexadecimal and hyphens.
+    CityId:
+      type: string
+      minLength: 1
+      examples:
+        - VN-HCM
+    Currency:
+      type: string
+      pattern: ^[A-Z]{3}$
+    Money:
+      type: object
+      additionalProperties: false
+      properties:
+        amount:
+          type: integer
+          minimum: 0
+        currency:
+          $ref: "#/components/schemas/Currency"
+      required:
+        - amount
+        - currency
+    UtcTimestamp:
+      type: string
+      format: date-time
+      pattern: Z$
+    Version:
+      type: integer
+      minimum: 1
+      x-status: recommended
+    ProviderCategory:
+      type: string
+      enum:
+        - Resort
+        - Hotel
+        - Motel/Hostel
+        - Homestay
+    RoomType:
+      type: string
+      enum:
+        - BUNK
+        - SINGLE_TWIN
+        - DOUBLE
+    AmenityCode:
+      type: string
+      enum:
+        - FREE_WIFI
+        - KITCHEN
+        - WASHING_MACHINE
+        - PETS_ALLOWED
+    RoomStatus:
+      type: string
+      enum:
+        - DRAFT
+        - ACTIVE
+        - ARCHIVE_PENDING
+    ListingReferenceData:
+      type: object
+      additionalProperties: false
+      properties:
+        providerCategories:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderCategory"
+        roomTypes:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoomType"
+        amenities:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              code:
+                $ref: "#/components/schemas/AmenityCode"
+              label:
+                type: string
+            required:
+              - code
+              - label
+        cities:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              cityId:
+                $ref: "#/components/schemas/CityId"
+              name:
+                type: string
+              countryCode:
+                type: string
+                enum:
+                  - AU
+                  - VN
+              timeZone:
+                type: string
+                description: IANA time zone.
+            required:
+              - cityId
+              - name
+              - countryCode
+              - timeZone
+      required:
+        - providerCategories
+        - roomTypes
+        - amenities
+        - cities
+    CreateBranchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+        address:
+          type: string
+          minLength: 1
+        cityId:
+          $ref: "#/components/schemas/CityId"
+      required:
+        - name
+        - address
+        - cityId
+    ListingBranch:
+      type: object
+      additionalProperties: false
+      properties:
+        branchId:
+          $ref: "#/components/schemas/ResourceId"
+        name:
+          type: string
+        address:
+          type: string
+        cityId:
+          $ref: "#/components/schemas/CityId"
+        cityName:
+          type: string
+        countryCode:
+          type: string
+          enum:
+            - AU
+            - VN
+        timeZone:
+          type: string
+          description: IANA time zone.
+        providerCategory:
+          $ref: "#/components/schemas/ProviderCategory"
+        version:
+          $ref: "#/components/schemas/Version"
+        createdAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+        updatedAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+      required:
+        - branchId
+        - name
+        - address
+        - cityId
+        - cityName
+        - countryCode
+        - timeZone
+        - providerCategory
+        - version
+        - createdAt
+        - updatedAt
+    ListingRoomImage:
+      type: object
+      additionalProperties: false
+      properties:
+        imageId:
+          $ref: "#/components/schemas/ResourceId"
+        thumbnailUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        fullUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        contentType:
+          type: string
+          enum:
+            - image/jpeg
+            - image/png
+        position:
+          type: integer
+          minimum: 0
+      required:
+        - imageId
+        - thumbnailUrl
+        - fullUrl
+        - contentType
+        - position
+      x-status: recommended
+    ListingRoomImages:
+      type: object
+      additionalProperties: false
+      properties:
+        roomId:
+          $ref: "#/components/schemas/ResourceId"
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListingRoomImage"
+          maxItems: 10
+        version:
+          $ref: "#/components/schemas/Version"
+      required:
+        - roomId
+        - images
+        - version
+    ListingRoom:
+      type: object
+      additionalProperties: false
+      properties:
+        roomId:
+          $ref: "#/components/schemas/ResourceId"
+        branchId:
+          $ref: "#/components/schemas/ResourceId"
+        name:
+          type: string
+          minLength: 1
+        roomType:
+          $ref: "#/components/schemas/RoomType"
+        capacity:
+          type: integer
+          minimum: 1
+        amenities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmenityCode"
+          uniqueItems: true
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListingRoomImage"
+          maxItems: 10
+        status:
+          $ref: "#/components/schemas/RoomStatus"
+        statusReason:
+          anyOf:
+            - type: string
+            - type: "null"
+        providerCategory:
+          $ref: "#/components/schemas/ProviderCategory"
+        version:
+          $ref: "#/components/schemas/Version"
+        createdAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+        updatedAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+      required:
+        - roomId
+        - branchId
+        - name
+        - roomType
+        - capacity
+        - amenities
+        - images
+        - status
+        - statusReason
+        - providerCategory
+        - version
+        - createdAt
+        - updatedAt
+    ArchivedRoom:
+      type: object
+      additionalProperties: false
+      properties:
+        roomId:
+          $ref: "#/components/schemas/ResourceId"
+        branchId:
+          $ref: "#/components/schemas/ResourceId"
+        name:
+          type: string
+          minLength: 1
+        roomType:
+          $ref: "#/components/schemas/RoomType"
+        capacity:
+          type: integer
+          minimum: 1
+        amenities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmenityCode"
+          uniqueItems: true
+        archivedAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+      required:
+        - roomId
+        - branchId
+        - name
+        - roomType
+        - capacity
+        - amenities
+        - archivedAt
+    CreateSellableInput:
+      type: object
+      additionalProperties: false
+      properties:
+        nightlyRate:
+          $ref: "#/components/schemas/Money"
+        baseQuantity:
+          type: integer
+          minimum: 1
+        packageId:
+          anyOf:
+            - $ref: "#/components/schemas/ResourceId"
+            - type: "null"
+      required:
+        - nightlyRate
+        - baseQuantity
+      x-status: recommended
+      description: Forwarded on creation only. Booking owns and persists these fields.
+    CreateRoomRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+        roomType:
+          $ref: "#/components/schemas/RoomType"
+        capacity:
+          type: integer
+          minimum: 1
+        amenities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmenityCode"
+          uniqueItems: true
+        sellable:
+          $ref: "#/components/schemas/CreateSellableInput"
+      required:
+        - name
+        - roomType
+        - capacity
+        - amenities
+        - sellable
+      x-status: recommended
+    PatchRoomRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+        roomType:
+          $ref: "#/components/schemas/RoomType"
+        capacity:
+          type: integer
+          minimum: 1
+        amenities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmenityCode"
+          uniqueItems: true
+        version:
+          $ref: "#/components/schemas/Version"
+      required:
+        - version
+      minProperties: 2
+      x-status: recommended
+      description: Supply the current version and at least one editable content field.
+    DiscountSnapshot:
+      type: object
+      additionalProperties: false
+      properties:
+        packageId:
+          $ref: "#/components/schemas/ResourceId"
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+            - PERCENT
+            - FIXED
+        value:
+          type: number
+          minimum: 0
+          description: Percentage for PERCENT or whole minor units for FIXED.
+        currency:
+          anyOf:
+            - $ref: "#/components/schemas/Currency"
+            - type: "null"
+        effectiveUntil:
+          anyOf:
+            - $ref: "#/components/schemas/UtcTimestamp"
+            - type: "null"
+      required:
+        - packageId
+        - name
+        - type
+        - value
+        - currency
+        - effectiveUntil
+      allOf:
+        - if:
+            properties:
+              type:
+                const: FIXED
+          then:
+            properties:
+              value:
+                type: integer
+                minimum: 0
+              currency:
+                $ref: "#/components/schemas/Currency"
+          else:
+            properties:
+              currency:
+                type: "null"
+    SellableSnapshot:
+      type: object
+      additionalProperties: false
+      properties:
+        pricePerNight:
+          $ref: "#/components/schemas/Money"
+        baseQuantity:
+          type: integer
+          minimum: 0
+        discount:
+          anyOf:
+            - $ref: "#/components/schemas/DiscountSnapshot"
+            - type: "null"
+        asOf:
+          $ref: "#/components/schemas/UtcTimestamp"
+      required:
+        - pricePerNight
+        - baseQuantity
+        - discount
+        - asOf
+      x-status: recommended
+    RoomDetail:
+      type: object
+      additionalProperties: false
+      properties:
+        roomId:
+          $ref: "#/components/schemas/ResourceId"
+        branchId:
+          $ref: "#/components/schemas/ResourceId"
+        name:
+          type: string
+          minLength: 1
+        roomType:
+          $ref: "#/components/schemas/RoomType"
+        capacity:
+          type: integer
+          minimum: 1
+        amenities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmenityCode"
+          uniqueItems: true
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListingRoomImage"
+          maxItems: 10
+        status:
+          $ref: "#/components/schemas/RoomStatus"
+        statusReason:
+          anyOf:
+            - type: string
+            - type: "null"
+        providerCategory:
+          $ref: "#/components/schemas/ProviderCategory"
+        version:
+          $ref: "#/components/schemas/Version"
+        createdAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+        updatedAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+        sellable:
+          anyOf:
+            - $ref: "#/components/schemas/SellableSnapshot"
+            - type: "null"
+        sellableStatus:
+          type: string
+          enum:
+            - UNAVAILABLE
+      required:
+        - roomId
+        - branchId
+        - name
+        - roomType
+        - capacity
+        - amenities
+        - images
+        - status
+        - statusReason
+        - providerCategory
+        - version
+        - createdAt
+        - updatedAt
+        - sellable
+      x-status: recommended
+      if:
+        properties:
+          sellable:
+            type: "null"
+      then:
+        required:
+          - sellableStatus
+      else:
+        not:
+          required:
+            - sellableStatus
+    ListingBranchPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListingBranch"
+        nextCursor:
+          anyOf:
+            - type: string
+            - type: "null"
+      required:
+        - items
+        - nextCursor
+      x-status: recommended
+    ListingRoomPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ListingRoom"
+        nextCursor:
+          anyOf:
+            - type: string
+            - type: "null"
+      required:
+        - items
+        - nextCursor
+      x-status: recommended
+    ArchivedRoomPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArchivedRoom"
+        nextCursor:
+          anyOf:
+            - type: string
+            - type: "null"
+      required:
+        - items
+        - nextCursor
+      x-status: recommended
+    ReorderImagesRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        imageIds:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResourceId"
+          uniqueItems: true
+          maxItems: 10
+        version:
+          $ref: "#/components/schemas/Version"
+      required:
+        - imageIds
+        - version
+    UploadImageRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Raw JPEG or PNG file, maximum 5 MB.
+      required:
+        - file
+    RatingAggregate:
+      type: object
+      additionalProperties: false
+      properties:
+        average:
+          anyOf:
+            - type: number
+              minimum: 0
+              maximum: 5
+            - type: "null"
+        count:
+          type: integer
+          minimum: 0
+      required:
+        - average
+        - count
+    FeedbackStatistic:
+      type: object
+      additionalProperties: false
+      properties:
+        optionCode:
+          type: string
+        label:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        percent:
+          type: number
+          minimum: 0
+          maximum: 100
+        starGroup:
+          type: string
+          enum:
+            - STARS_1_2
+            - STAR_3
+            - STARS_4_5
+      required:
+        - optionCode
+        - label
+        - count
+        - percent
+        - starGroup
+    RatingSubcategory:
+      type: object
+      additionalProperties: false
+      properties:
+        average:
+          anyOf:
+            - type: number
+              minimum: 0
+              maximum: 5
+            - type: "null"
+        count:
+          type: integer
+          minimum: 0
+        feedback:
+          type: array
+          items:
+            $ref: "#/components/schemas/FeedbackStatistic"
+      required:
+        - average
+        - count
+        - feedback
+    RatingComment:
+      type: object
+      additionalProperties: false
+      properties:
+        reviewId:
+          $ref: "#/components/schemas/ResourceId"
+        overallStars:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+        createdAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+      required:
+        - reviewId
+        - overallStars
+        - comment
+        - createdAt
+    RatingStatistics:
+      type: object
+      additionalProperties: false
+      properties:
+        providerId:
+          $ref: "#/components/schemas/ResourceId"
+        overall:
+          anyOf:
+            - $ref: "#/components/schemas/RatingAggregate"
+            - type: "null"
+        subcategories:
+          anyOf:
+            - type: object
+              additionalProperties: false
+              properties:
+                service:
+                  anyOf:
+                    - $ref: "#/components/schemas/RatingSubcategory"
+                    - type: "null"
+                friendliness:
+                  anyOf:
+                    - $ref: "#/components/schemas/RatingSubcategory"
+                    - type: "null"
+                room:
+                  anyOf:
+                    - $ref: "#/components/schemas/RatingSubcategory"
+                    - type: "null"
+              required:
+                - service
+                - friendliness
+                - room
+            - type: "null"
+        totalReviews:
+          type: integer
+          minimum: 0
+        comments:
+          anyOf:
+            - type: array
+              items:
+                $ref: "#/components/schemas/RatingComment"
+              maxItems: 20
+            - type: "null"
+        commentsCursor:
+          anyOf:
+            - type: string
+            - type: "null"
+      required:
+        - providerId
+        - overall
+        - subcategories
+        - totalReviews
+        - comments
+        - commentsCursor
+      x-status: recommended
+    SearchRoomSummary:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          properties:
+            roomId:
+              $ref: "#/components/schemas/ResourceId"
+            roomType:
+              $ref: "#/components/schemas/RoomType"
+            quantityAvailable:
+              type: integer
+              minimum: 0
+            pricePerNight:
+              $ref: "#/components/schemas/Money"
+          required:
+            - roomId
+            - roomType
+            - quantityAvailable
+            - pricePerNight
+        - type: object
+          additionalProperties: false
+          properties:
+            roomId:
+              $ref: "#/components/schemas/ResourceId"
+            roomType:
+              $ref: "#/components/schemas/RoomType"
+            quantityAvailable:
+              type: "null"
+            pricePerNight:
+              type: "null"
+            availabilityStatus:
+              type: string
+              enum:
+                - CHECK_AVAILABILITY
+          required:
+            - roomId
+            - roomType
+            - quantityAvailable
+            - pricePerNight
+            - availabilityStatus
+    SearchProvider:
+      type: object
+      additionalProperties: false
+      properties:
+        providerId:
+          $ref: "#/components/schemas/ResourceId"
+        name:
+          type: string
+        logoUrl:
+          anyOf:
+            - type: string
+              format: uri
+            - type: "null"
+        type:
+          $ref: "#/components/schemas/ProviderCategory"
+        amenities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmenityCode"
+          uniqueItems: true
+        roomTypes:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoomType"
+        roomSummaries:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchRoomSummary"
+        rating:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              properties:
+                overall:
+                  $ref: "#/components/schemas/RatingAggregate"
+              required:
+                - overall
+            - type: object
+              additionalProperties: false
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - UNAVAILABLE
+              required:
+                - status
+      required:
+        - providerId
+        - name
+        - logoUrl
+        - type
+        - amenities
+        - roomTypes
+        - roomSummaries
+        - rating
+    SearchPage:
+      type: object
+      additionalProperties: false
+      properties:
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchProvider"
+        nextCursor:
+          anyOf:
+            - type: string
+            - type: "null"
+      required:
+        - providers
+        - nextCursor
+    ApiError:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - UNAUTHORIZED
+            - NOT_FOUND
+            - VERSION_CONFLICT
+            - IMAGE_LIMIT_REACHED
+            - PAYLOAD_TOO_LARGE
+            - UNSUPPORTED_MEDIA_TYPE
+            - RATINGS_UNAVAILABLE
+            - SERVICE_UNAVAILABLE
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              field:
+                type: string
+              issue:
+                type: string
+            required:
+              - field
+              - issue
+      required:
+        - code
+        - message
+        - details
+      x-status: recommended
+    ProposedApiError:
+      type: object
+      description: |
+        PROPOSED error envelope for Account, Booking and Discounts: the Catalogue `ApiError` shape,
+        with `details` optional and two optional extras the frontend already reads: `current` (the
+        resource as it is now, on 409) and `correlationId` (shown to the host as a support
+        reference). The frontend also accepts RFC 7807 Problem Details
+        ({code, title, detail, errors: {field: {code, message}}, current}), so either is fine.
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_REQUEST
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - VERSION_CONFLICT
+            - PAYLOAD_TOO_LARGE
+            - UNSUPPORTED_MEDIA_TYPE
+            - RATE_LIMITED
+            - SERVICE_UNAVAILABLE
+            - INVALID_CREDENTIALS
+            - ACCOUNT_NOT_ACTIVATED
+            - ACCOUNT_LOCKED
+            - SSO_ACCOUNT
+            - EMAIL_TAKEN
+            - TOKEN_EXPIRED
+            - TOKEN_USED
+            - TICKET_EXPIRED
+            - AUTH_UNAVAILABLE
+            - BOOKING_STATE_CHANGED
+            - NAME_TAKEN
+            - PACKAGE_CANCELLED
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              field:
+                type: string
+              issue:
+                type: string
+            required:
+              - field
+              - issue
+        current:
+          description: On 409, the resource as it is now.
+        correlationId:
+          type: string
+      required:
+        - code
+        - message
+      x-contract-status: proposed
+    BookingConflictError:
+      allOf:
+        - $ref: "#/components/schemas/ProposedApiError"
+        - type: object
+          properties:
+            code:
+              const: BOOKING_STATE_CHANGED
+            current:
+              $ref: "#/components/schemas/BookingDetail"
+          required:
+            - current
+    DiscountConflictError:
+      allOf:
+        - $ref: "#/components/schemas/ProposedApiError"
+        - type: object
+          properties:
+            code:
+              const: VERSION_CONFLICT
+            current:
+              $ref: "#/components/schemas/DiscountPackage"
+    IsoDate:
+      type: string
+      format: date
+      description: YYYY-MM-DD, no time zone (the branch's local date).
+      example: 2027-01-10
+    CountryCode:
+      type: string
+      pattern: ^[A-Z]{2}$
+      description: ISO 3166-1 alpha-2 (open question Q1 on the allowed set).
+      example: VN
+    E164Phone:
+      type: string
+      pattern: ^\+[1-9][0-9]{6,14}$
+      description: +<dial code><digits> (PP-REG-M03).
+      example: "+84901234567"
+    AuthMethod:
+      type: string
+      enum:
+        - LOCAL
+        - GOOGLE
+    AccountRole:
+      type: string
+      enum:
+        - PROVIDER
+        - RECEPTIONIST
+    SessionUser:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/ResourceId"
+        email:
+          type: string
+          format: email
+        companyName:
+          type: string
+        role:
+          $ref: "#/components/schemas/AccountRole"
+        authMethod:
+          $ref: "#/components/schemas/AuthMethod"
+        countryOfResidence:
+          $ref: "#/components/schemas/CountryCode"
+        pmsEntitled:
+          type: boolean
+          description: True while the PMS subscription is ACTIVE (PP-PMS-S01).
+      required:
+        - id
+        - email
+        - companyName
+        - role
+        - authMethod
+        - countryOfResidence
+        - pmsEntitled
+    SessionResponse:
+      type: object
+      additionalProperties: false
+      description: The access JWE is returned in the body and kept in memory only; the refresh token travels as the HttpOnly cookie.
+      properties:
+        accessToken:
+          type: string
+          description: Encrypted access token (JWE).
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: Seconds until the access token expires.
+        user:
+          $ref: "#/components/schemas/SessionUser"
+      required:
+        - accessToken
+        - expiresIn
+        - user
+      example:
+        accessToken: eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..example
+        expiresIn: 900
+        user:
+          id: 3c1f9a52-8f0e-4f0f-9c5e-1d2b3a4c5d6e
+          email: owner@sunrise.example
+          companyName: Sunrise Homestay
+          role: PROVIDER
+          authMethod: LOCAL
+          countryOfResidence: VN
+          pmsEntitled: false
+    RefreshResponse:
+      type: object
+      description: Like SessionResponse, but `user` may be omitted; the frontend then reads GET /api/v1/account/me.
+      properties:
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+        user:
+          $ref: "#/components/schemas/SessionUser"
+      required:
+        - accessToken
+        - expiresIn
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        identifierType:
+          type: string
+          enum:
+            - EMAIL
+            - PHONE
+        identifier:
+          type: string
+          minLength: 1
+          description: The email, or the phone as +<dial code><digits> (PP-REG-M03).
+        password:
+          type: string
+          minLength: 1
+      required:
+        - identifierType
+        - identifier
+        - password
+      example:
+        identifierType: EMAIL
+        identifier: owner@sunrise.example
+        password: "********"
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+        phone:
+          $ref: "#/components/schemas/E164Phone"
+        residenceCountry:
+          $ref: "#/components/schemas/CountryCode"
+        companyName:
+          type: string
+          minLength: 1
+        address:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 8
+          description: The portal checks the password rules before sending (length, upper, lower, digit, symbol); Account must enforce them too.
+      required:
+        - email
+        - phone
+        - residenceCountry
+        - companyName
+        - address
+        - password
+    RegisterResponse:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          description: Where the activation link was sent.
+      required:
+        - email
+    ActivateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 1
+          description: The single-use token from the activation link.
+      required:
+        - token
+    ActivateResponse:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+    ResendActivationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+        - email
+    SsoExchangeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: One-time code from /auth/sso/callback?code=…, single-use and short-lived.
+      required:
+        - code
+    SsoSignedIn:
+      type: object
+      additionalProperties: false
+      description: SessionResponse plus status SIGNED_IN.
+      properties:
+        status:
+          const: SIGNED_IN
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+        user:
+          $ref: "#/components/schemas/SessionUser"
+      required:
+        - status
+        - accessToken
+        - expiresIn
+        - user
+    SsoSignupRequired:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          const: SIGNUP_REQUIRED
+        ticket:
+          type: string
+          description: Opaque ticket to finish sign-up with POST /api/v1/auth/sso/complete.
+        email:
+          type: string
+          format: email
+          description: The verified Google email.
+        expiresAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+      required:
+        - status
+        - ticket
+        - email
+        - expiresAt
+    SsoExchangeResponse:
+      oneOf:
+        - $ref: "#/components/schemas/SsoSignedIn"
+        - $ref: "#/components/schemas/SsoSignupRequired"
+      discriminator:
+        propertyName: status
+        mapping:
+          SIGNED_IN: "#/components/schemas/SsoSignedIn"
+          SIGNUP_REQUIRED: "#/components/schemas/SsoSignupRequired"
+    CompleteProfileRequest:
+      type: object
+      additionalProperties: false
+      description: The details Google does not give. No password (PP-REG-U02).
+      properties:
+        ticket:
+          type: string
+          minLength: 1
+        phone:
+          $ref: "#/components/schemas/E164Phone"
+        residenceCountry:
+          $ref: "#/components/schemas/CountryCode"
+        companyName:
+          type: string
+          minLength: 1
+        address:
+          type: string
+          minLength: 1
+      required:
+        - ticket
+        - phone
+        - residenceCountry
+        - companyName
+        - address
+    Profile:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          $ref: "#/components/schemas/ResourceId"
+        email:
+          type: string
+          format: email
+          readOnly: true
+        companyName:
+          type: string
+        phone:
+          $ref: "#/components/schemas/E164Phone"
+        address:
+          type: string
+        countryOfResidence:
+          $ref: "#/components/schemas/CountryCode"
+        providerCategory:
+          anyOf:
+            - $ref: "#/components/schemas/ProviderCategory"
+            - type: "null"
+          description: Null until the host chooses one. Catalogue copies it onto branches and rooms.
+        logoUrl:
+          anyOf:
+            - type: string
+              format: uri
+            - type: "null"
+        authMethod:
+          $ref: "#/components/schemas/AuthMethod"
+        version:
+          $ref: "#/components/schemas/Version"
+      required:
+        - id
+        - email
+        - companyName
+        - phone
+        - address
+        - countryOfResidence
+        - providerCategory
+        - logoUrl
+        - authMethod
+        - version
+    PatchProfileRequest:
+      type: object
+      additionalProperties: false
+      description: Send only what changed, with the version you read. Email and sign-in method cannot change here. Changing the country moves the record to that country's data store (PP-PROFILE-U02).
+      properties:
+        companyName:
+          type: string
+          minLength: 1
+        phone:
+          $ref: "#/components/schemas/E164Phone"
+        address:
+          type: string
+          minLength: 1
+        countryOfResidence:
+          $ref: "#/components/schemas/CountryCode"
+        providerCategory:
+          $ref: "#/components/schemas/ProviderCategory"
+        version:
+          $ref: "#/components/schemas/Version"
+      required:
+        - version
+    UploadLogoRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        file:
+          type: string
+          format: binary
+          description: JPEG or PNG, maximum 5 MB. Account resizes and compresses it.
+      required:
+        - file
+    PmsStatus:
+      type: string
+      enum:
+        - NONE
+        - ACTIVE
+        - EXPIRED
+    PmsSubscription:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          $ref: "#/components/schemas/PmsStatus"
+        periodStart:
+          anyOf:
+            - $ref: "#/components/schemas/UtcTimestamp"
+            - type: "null"
+        periodEnd:
+          anyOf:
+            - $ref: "#/components/schemas/UtcTimestamp"
+            - type: "null"
+        price:
+          $ref: "#/components/schemas/Money"
+      required:
+        - status
+        - periodStart
+        - periodEnd
+        - price
+      example:
+        status: NONE
+        periodStart: null
+        periodEnd: null
+        price:
+          amount: 9900
+          currency: USD
+    PmsCheckoutRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        returnUrl:
+          type: string
+          format: uri
+          description: |
+            NEW in 1.1.0. Absolute portal URL Stripe sends the host back to. Account appends
+            `status=success` or `status=cancelled`. The backend cannot know the portal's origin in
+            every environment, so the portal sends it; Account should only accept origins on an
+            allow-list.
+          example: https://portal.roomscanner.example/profile/pms/return
+      required:
+        - returnUrl
+    PmsCheckoutResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        checkoutUrl:
+          type: string
+          format: uri
+          description: Stripe Checkout (sandbox) page to send the browser to.
+      required:
+        - checkoutUrl
+    BookingStatus:
+      type: string
+      enum:
+        - PENDING_APPROVAL
+        - CONFIRMED
+        - CANCELLED
+        - COMPLETED
+    BookingActor:
+      type: string
+      enum:
+        - CUSTOMER
+        - PROVIDER
+        - SYSTEM
+    PaymentStatus:
+      type: string
+      enum:
+        - HELD
+        - RELEASED
+        - REFUND_PENDING
+        - REFUNDED
+        - REFUND_FAILED
+    BookingSummary:
+      type: object
+      properties:
+        bookingRef:
+          type: string
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        guestName:
+          type: string
+          description: Name the customer booked under.
+        roomId:
+          $ref: "#/components/schemas/ResourceId"
+        roomName:
+          type: string
+        roomType:
+          $ref: "#/components/schemas/RoomType"
+        branchId:
+          $ref: "#/components/schemas/ResourceId"
+        branchName:
+          type: string
+        checkIn:
+          $ref: "#/components/schemas/IsoDate"
+        checkOut:
+          allOf:
+            - $ref: "#/components/schemas/IsoDate"
+          description: Exclusive, the morning the guest leaves.
+        nights:
+          type: integer
+          minimum: 1
+        adults:
+          type: integer
+          minimum: 1
+        children:
+          type: integer
+          minimum: 0
+        roomQuantity:
+          type: integer
+          minimum: 1
+          description: Units of the room booked.
+        total:
+          $ref: "#/components/schemas/Money"
+        receivedAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+        archivedAt:
+          anyOf:
+            - $ref: "#/components/schemas/UtcTimestamp"
+            - type: "null"
+          description: Set when the host archived it from the workflow lists; status is unchanged.
+        cancelledBy:
+          anyOf:
+            - $ref: "#/components/schemas/BookingActor"
+            - type: "null"
+      required:
+        - bookingRef
+        - status
+        - guestName
+        - roomId
+        - roomName
+        - roomType
+        - branchId
+        - branchName
+        - checkIn
+        - checkOut
+        - nights
+        - adults
+        - children
+        - roomQuantity
+        - total
+        - receivedAt
+        - archivedAt
+        - cancelledBy
+    BookingDetail:
+      allOf:
+        - $ref: "#/components/schemas/BookingSummary"
+        - type: object
+          properties:
+            nightlyRate:
+              $ref: "#/components/schemas/Money"
+            subtotal:
+              $ref: "#/components/schemas/Money"
+            discount:
+              description: The Premium discount package applied when the guest booked, if any.
+              anyOf:
+                - type: object
+                  additionalProperties: false
+                  properties:
+                    packageId:
+                      $ref: "#/components/schemas/ResourceId"
+                    packageName:
+                      type: string
+                    amount:
+                      $ref: "#/components/schemas/Money"
+                  required:
+                    - packageId
+                    - packageName
+                    - amount
+                - type: "null"
+            membershipTier:
+              type: string
+              enum:
+                - PREMIUM
+                - STANDARD
+            cancelReason:
+              anyOf:
+                - type: string
+                  maxLength: 500
+                - type: "null"
+            payment:
+              type: object
+              additionalProperties: false
+              description: The guest's payment held by Provider Portal (escrow) — released on approval, refunded on cancel.
+              properties:
+                status:
+                  $ref: "#/components/schemas/PaymentStatus"
+                reference:
+                  anyOf:
+                    - type: string
+                    - type: "null"
+                failureReason:
+                  anyOf:
+                    - type: string
+                    - type: "null"
+              required:
+                - status
+                - reference
+                - failureReason
+            decidedAt:
+              anyOf:
+                - $ref: "#/components/schemas/UtcTimestamp"
+                - type: "null"
+          required:
+            - nightlyRate
+            - subtotal
+            - discount
+            - membershipTier
+            - cancelReason
+            - payment
+            - decidedAt
+    BookingPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookingSummary"
+        nextCursor:
+          anyOf:
+            - type: string
+            - type: "null"
+      required:
+        - items
+        - nextCursor
+    BookingCounts:
+      type: object
+      additionalProperties: false
+      description: Status counts exclude archived bookings; `archived` counts every archived booking.
+      properties:
+        pendingApproval:
+          type: integer
+          minimum: 0
+        confirmed:
+          type: integer
+          minimum: 0
+        completed:
+          type: integer
+          minimum: 0
+        cancelled:
+          type: integer
+          minimum: 0
+        archived:
+          type: integer
+          minimum: 0
+      required:
+        - pendingApproval
+        - confirmed
+        - completed
+        - cancelled
+        - archived
+      example:
+        pendingApproval: 3
+        confirmed: 8
+        completed: 41
+        cancelled: 5
+        archived: 12
+    CancelBookingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+          description: Optional; shown to the guest.
+    DiscountType:
+      type: string
+      enum:
+        - PERCENT
+        - FIXED
+    DiscountStatus:
+      type: string
+      enum:
+        - ACTIVE
+        - CANCELLED
+    DiscountPackage:
+      type: object
+      additionalProperties: false
+      properties:
+        packageId:
+          $ref: "#/components/schemas/ResourceId"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        type:
+          $ref: "#/components/schemas/DiscountType"
+        value:
+          type: integer
+          minimum: 1
+          description: Whole percent (1–100) for PERCENT; minor units a night for FIXED.
+        currency:
+          anyOf:
+            - $ref: "#/components/schemas/Currency"
+            - type: "null"
+          description: Set for FIXED, null for PERCENT.
+        status:
+          $ref: "#/components/schemas/DiscountStatus"
+        eligibility:
+          const: PREMIUM
+          description: Only Premium members get package discounts (PP-DISCOUNT-S01).
+        roomCount:
+          type: integer
+          minimum: 0
+          description: Rooms using it now (0 once cancelled).
+        version:
+          $ref: "#/components/schemas/Version"
+        createdAt:
+          $ref: "#/components/schemas/UtcTimestamp"
+        cancelledAt:
+          anyOf:
+            - $ref: "#/components/schemas/UtcTimestamp"
+            - type: "null"
+      required:
+        - packageId
+        - name
+        - type
+        - value
+        - currency
+        - status
+        - eligibility
+        - roomCount
+        - version
+        - createdAt
+        - cancelledAt
+      example:
+        packageId: 7f0c1d9e-5a51-4d0b-9a7e-2f3b8c1e0a11
+        name: Long-stay 10%
+        type: PERCENT
+        value: 10
+        currency: null
+        status: ACTIVE
+        eligibility: PREMIUM
+        roomCount: 3
+        version: 2
+        createdAt: 2026-12-01T03:00:00Z
+        cancelledAt: null
+    DiscountPackagePage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscountPackage"
+        nextCursor:
+          anyOf:
+            - type: string
+            - type: "null"
+      required:
+        - items
+        - nextCursor
+    CreateDiscountPackageRequest:
+      type: object
+      additionalProperties: false
+      description: The portal currently creates PERCENT packages only; FIXED is accepted for later.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        type:
+          $ref: "#/components/schemas/DiscountType"
+        value:
+          type: integer
+          minimum: 1
+        currency:
+          $ref: "#/components/schemas/Currency"
+      required:
+        - name
+        - type
+        - value
+      example:
+        name: Long-stay 10%
+        type: PERCENT
+        value: 10
+    PatchDiscountPackageRequest:
+      type: object
+      additionalProperties: false
+      description: Type and currency cannot change. Applies to new quotes only; bookings already made keep their price.
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        value:
+          type: integer
+          minimum: 1
+      required:
+        - version
+    RoomPolicy:
+      type: object
+      additionalProperties: false
+      description: Booking's copy of a room — its price and the package on it.
+      properties:
+        roomId:
+          $ref: "#/components/schemas/ResourceId"
+        roomName:
+          type: string
+        branchName:
+          type: string
+        pricePerNight:
+          $ref: "#/components/schemas/Money"
+        packageId:
+          anyOf:
+            - $ref: "#/components/schemas/ResourceId"
+            - type: "null"
+      required:
+        - roomId
+        - roomName
+        - branchName
+        - pricePerNight
+        - packageId
+    RoomPolicyPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoomPolicy"
+        nextCursor:
+          anyOf:
+            - type: string
+            - type: "null"
+      required:
+        - items
+        - nextCursor
+    AssignRoomDiscountRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        packageId:
+          anyOf:
+            - $ref: "#/components/schemas/ResourceId"
+            - type: "null"
+          description: An ACTIVE package to put on the room (replacing any current one), or null to take it off.
+      required:
+        - packageId
