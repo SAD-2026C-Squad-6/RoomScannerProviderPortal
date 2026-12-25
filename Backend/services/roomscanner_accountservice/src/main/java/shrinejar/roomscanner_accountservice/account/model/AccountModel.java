@@ -3,6 +3,7 @@ package shrinejar.roomscanner_accountservice.account.model;
 import java.util.UUID;
 
 import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
+import shrinejar.roomscanner_accountservice.shared.enums.ProviderType;
 import shrinejar.roomscanner_accountservice.shared.enums.Role;
 
 /** A row of the accounts table in a shard. */
@@ -17,4 +18,7 @@ public record AccountModel(
     String passwordHash,
     AuthProvider authProvider,
     Role role,
-    boolean emailVerified) {}
+    boolean emailVerified,
+    ProviderType providerType,   // null until the provider sets it on the profile page
+    String logoStorageKey,       // null until a logo is uploaded
+    long version) {}

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
 import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
+import shrinejar.roomscanner_accountservice.shared.enums.ProviderType;
 import shrinejar.roomscanner_accountservice.shared.enums.Role;
 
 @Repository
@@ -28,9 +29,11 @@ class AccountRepository {
         clientFor(shardId)
             .sql("""
                 INSERT INTO accounts (id, email, phone_dial_code, phone_number, country, company_name,
-                                      address, password_hash, auth_provider, role, email_verified)
+                                      address, password_hash, auth_provider, role, email_verified,
+                                      provider_type, logo_storage_key, version)
                 VALUES (:id, :email, :dialCode, :phoneNumber, :country, :companyName,
-                        :address, :passwordHash, :authProvider, :role, :emailVerified)
+                        :address, :passwordHash, :authProvider, :role, :emailVerified,
+                        :providerType, :logoStorageKey, :version)
                 """)
             .param("id", account.id())
             .param("email", account.email())
@@ -44,6 +47,10 @@ class AccountRepository {
             .param("authProvider", account.authProvider().name())
             .param("role", account.role().name())
             .param("emailVerified", account.emailVerified())
+            // Both null for a new account
+            .param("providerType", account.providerType() == null ? null : account.providerType().name(), Types.VARCHAR)
+            .param("logoStorageKey", account.logoStorageKey(), Types.VARCHAR)
+            .param("version", account.version())
             .update();
     }
 
@@ -51,7 +58,8 @@ class AccountRepository {
         return clientFor(shardId)
             .sql("""
                 SELECT id, email, phone_dial_code, phone_number, country, company_name,
-                       address, password_hash, auth_provider, role, email_verified
+                       address, password_hash, auth_provider, role, email_verified,
+                       provider_type, logo_storage_key, version
                 FROM accounts
                 WHERE id = :id
                 """)
@@ -70,6 +78,7 @@ class AccountRepository {
     }
 
     private static AccountModel mapAccount(ResultSet rs, int rowNumber) throws SQLException {
+        String providerType = rs.getString("provider_type");
         return new AccountModel(
             rs.getObject("id", UUID.class),
             rs.getString("email"),
@@ -81,7 +90,10 @@ class AccountRepository {
             rs.getString("password_hash"),
             AuthProvider.valueOf(rs.getString("auth_provider")),
             Role.valueOf(rs.getString("role")),
-            rs.getBoolean("email_verified"));
+            rs.getBoolean("email_verified"),
+            providerType == null ? null : ProviderType.valueOf(providerType),
+            rs.getString("logo_storage_key"),
+            rs.getLong("version"));
     }
 
     private JdbcClient clientFor(short shardId) {

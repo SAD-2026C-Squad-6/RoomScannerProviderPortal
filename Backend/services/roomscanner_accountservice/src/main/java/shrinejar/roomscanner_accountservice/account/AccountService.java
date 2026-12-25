@@ -8,9 +8,12 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
+import shrinejar.roomscanner_accountservice.account.dto.ProfileResponse;
 import shrinejar.roomscanner_accountservice.account.helper.ShardRouter;
 import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryModel;
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
@@ -20,7 +23,7 @@ import shrinejar.roomscanner_accountservice.shared.dto.LoginAccount;
 import shrinejar.roomscanner_accountservice.shared.dto.NewAccountRequest;
 
 @Service
-class AccountService implements AccountExternalApi {
+class AccountService implements AccountExternalApi, AccountInternalApi {
 
     private static final Logger log = LoggerFactory.getLogger(AccountService.class);
 
@@ -132,6 +135,15 @@ class AccountService implements AccountExternalApi {
         return accountRepository.updateEmailVerified(route.get().shardId(), accountId);
     }
 
+    @Override
+    public ProfileResponse getProfile(UUID accountId) {
+        Optional<AccountModel> account = readAccount(findRouteById(accountId));
+        if (account.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This account no longer exists");
+        }
+        return buildProfileResponse(account.get());
+    }
+
     // ---------- shard routing: the cache first, then the directory ----------
 
     Optional<AccountRoute> findRouteByEmail(String email) {
@@ -176,7 +188,7 @@ class AccountService implements AccountExternalApi {
     }
 
     // Reads the account from the one shard the route points to
-    private Optional<LoginAccount> readLoginAccount(Optional<AccountRoute> route) {
+    private Optional<AccountModel> readAccount(Optional<AccountRoute> route) {
         if (route.isEmpty()) {
             return Optional.empty();
         }
@@ -185,9 +197,16 @@ class AccountService implements AccountExternalApi {
         if (account.isEmpty()) {
             // The directory knows an account that its shard does not hold
             log.warn("Account {} is in the directory but missing from shard {}", route.get().accountId(), route.get().shardId());
-            return Optional.empty();
         }
 
+        return account;
+    }
+
+    private Optional<LoginAccount> readLoginAccount(Optional<AccountRoute> route) {
+        Optional<AccountModel> account = readAccount(route);
+        if (account.isEmpty()) {
+            return Optional.empty();
+        }
         return Optional.of(buildLoginAccount(account.get()));
     }
 
@@ -198,6 +217,21 @@ class AccountService implements AccountExternalApi {
             account.passwordHash(),
             account.authProvider(),
             account.emailVerified());
+    }
+
+    private ProfileResponse buildProfileResponse(AccountModel account) {
+        return new ProfileResponse(
+            account.id(),
+            account.email(),
+            account.phoneDialCode(),
+            account.phoneNumber(),
+            account.country(),
+            account.companyName(),
+            account.address(),
+            account.providerType(),
+            null,   // logo URL: comes with the logo upload
+            account.authProvider(),
+            account.version());
     }
 
     // Throws a 409 that lists the identifiers another account already has
@@ -231,6 +265,9 @@ class AccountService implements AccountExternalApi {
             request.password() == null ? null : passwordEncoder.encode(request.password()),
             request.authProvider(),
             request.role(),
-            request.emailVerified());
+            request.emailVerified(),
+            null,   // provider type: set later on the profile page
+            null,   // logo: uploaded later
+            1);
     }
 }

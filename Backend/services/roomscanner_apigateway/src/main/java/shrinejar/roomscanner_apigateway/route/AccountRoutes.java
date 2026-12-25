@@ -11,6 +11,7 @@ import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerResponse;
 
 import shrinejar.roomscanner_apigateway.filter.SignOutFilter;
+import shrinejar.roomscanner_apigateway.filter.TokenCheckFilter;
 
 /** The routes to the Account Service. Only the paths listed here can be reached through the gateway. */
 @Configuration
@@ -18,6 +19,7 @@ class AccountRoutes {
 
     private static final String SERVICE = "account-service";
     private static final String AUTH = "/api/v1/auth";
+    private static final String ACCOUNT = "/api/v1/account";
 
     // Sign-up, activation and token refresh: forwarded as they are
     @Bean
@@ -48,6 +50,16 @@ class AccountRoutes {
         return route("sign-out")
                 .POST(AUTH + "/sign-out", http())
                 .filter(signOutFilter)
+                .filter(lb(SERVICE))
+                .build();
+    }
+
+    // Only for a signed-in provider
+    @Bean
+    RouterFunction<ServerResponse> buildProfileRoute(TokenCheckFilter tokenCheckFilter) {
+        return route("profile")
+                .GET(ACCOUNT + "/me", http())
+                .filter(tokenCheckFilter)
                 .filter(lb(SERVICE))
                 .build();
     }

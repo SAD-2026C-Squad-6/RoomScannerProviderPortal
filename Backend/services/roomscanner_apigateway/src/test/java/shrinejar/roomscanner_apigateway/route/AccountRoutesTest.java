@@ -41,8 +41,10 @@ import shrinejar.roomscanner_apigateway.filter.token.RevokedTokenRepository;
 class AccountRoutesTest {
 
     private static final String AUTH = "/api/v1/auth";
+    private static final String PROFILE = "/api/v1/account/me";
 
     static final List<String> received = new ArrayList<>();
+    static volatile String receivedProviderId;
     static volatile int signInStatus = 200;
     static final HttpServer account = startStandIn();
 
@@ -65,6 +67,7 @@ class AccountRoutesTest {
     @BeforeEach
     void resetState() {
         received.clear();
+        receivedProviderId = null;
         signInStatus = 200;
         breakers.circuitBreaker("login").reset();
     }
@@ -87,6 +90,7 @@ class AccountRoutesTest {
         assertEquals(404, send("GET", AUTH + "/form-sign-in").statusCode());
         assertEquals(404, send("POST", AUTH + "/anything-else").statusCode());
         assertEquals(404, send("POST", AUTH + "/refresh/more").statusCode());
+        assertEquals(404, send("POST", PROFILE).statusCode());
         assertEquals(List.of(), received);
     }
 
@@ -99,6 +103,25 @@ class AccountRoutesTest {
 
         verify(revokedTokenRepository).saveRevokedToken(eq("token-1"), eq("account-1"), any(Duration.class));
         assertEquals(1, received.size());
+    }
+
+    @Test
+    void profileReachesAccountWithTheProviderFromTheToken() throws Exception {
+        when(accessTokenReader.readBearerToken("Bearer good"))
+                .thenReturn(Optional.of(new AccessToken("token-1", "account-1", Instant.now().plusSeconds(600))));
+
+        assertEquals(200, send("GET", PROFILE).statusCode());
+
+        assertEquals(1, received.size());
+        assertEquals("account-1", receivedProviderId);   // not the client's own value
+    }
+
+    @Test
+    void profileNeedsASignedInProvider() throws Exception {
+        when(accessTokenReader.readBearerToken("Bearer good")).thenReturn(Optional.empty());
+
+        assertEquals(401, send("GET", PROFILE).statusCode());
+        assertEquals(List.of(), received);
     }
 
     @Test
@@ -119,6 +142,7 @@ class AccountRoutesTest {
                 .header("Content-Type", "application/json")
                 .header("Cookie", "refresh-token=abc")
                 .header("Authorization", "Bearer good")
+                .header("X-Provider-Id", "someone-else")
                 .build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
     }
@@ -131,6 +155,7 @@ class AccountRoutesTest {
                 received.add(exchange.getRequestMethod() + " " + path + " "
                         + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8) + " "
                         + exchange.getRequestHeaders().getFirst("Cookie"));
+                receivedProviderId = exchange.getRequestHeaders().getFirst("X-Provider-Id");
                 exchange.getResponseHeaders().add("Set-Cookie", "refresh-token=new");
                 exchange.sendResponseHeaders(path.endsWith("-sign-in") ? signInStatus : 200, -1);
                 exchange.close();

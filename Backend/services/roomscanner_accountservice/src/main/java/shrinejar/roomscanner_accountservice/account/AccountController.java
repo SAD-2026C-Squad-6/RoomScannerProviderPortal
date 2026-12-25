@@ -1,0 +1,29 @@
+package shrinejar.roomscanner_accountservice.account;
+
+import java.util.UUID;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import shrinejar.roomscanner_accountservice.account.dto.ProfileResponse;
+
+@RestController
+@RequestMapping("/api/v1/account")
+class AccountController {
+
+    // Set by the API Gateway from the access token. A client's own value never gets through
+    private static final String PROVIDER_ID_HEADER = "X-Provider-Id";
+
+    private final AccountInternalApi accountInternalApi;
+
+    AccountController(AccountInternalApi accountInternalApi) {
+        this.accountInternalApi = accountInternalApi;
+    }
+
+    @GetMapping("/me")
+    ProfileResponse getProfile(@RequestHeader(PROVIDER_ID_HEADER) UUID accountId) {
+        return accountInternalApi.getProfile(accountId);
+    }
+}

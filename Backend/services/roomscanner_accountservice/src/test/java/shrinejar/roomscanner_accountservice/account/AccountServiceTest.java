@@ -81,6 +81,17 @@ class AccountServiceTest {
     }
 
     @Test
+    void aNewAccountStartsAtVersion1WithoutTypeAndLogo() {
+        service.createAccount(request("Sample#Pass1"));
+
+        ArgumentCaptor<AccountModel> stored = ArgumentCaptor.forClass(AccountModel.class);
+        verify(shards).insert(anyShort(), stored.capture());
+        assertThat(stored.getValue().providerType()).isNull();
+        assertThat(stored.getValue().logoStorageKey()).isNull();
+        assertThat(stored.getValue().version()).isEqualTo(1);
+    }
+
+    @Test
     void accountWithoutPasswordStoresNoHash() {
         service.createAccount(request(null));
 
@@ -292,7 +303,7 @@ class AccountServiceTest {
 
     private static AccountModel storedAccount(String passwordHash, AuthProvider provider, boolean emailVerified) {
         return new AccountModel(ACCOUNT_ID, "lan@gmail.com", "+84", "912345678", "VN", "Acme Stay", "1 Test Street",
-            passwordHash, provider, Role.USER, emailVerified);
+            passwordHash, provider, Role.USER, emailVerified, null, null, 1);
     }
 
     @Test
