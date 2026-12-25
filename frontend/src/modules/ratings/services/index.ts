@@ -1,0 +1,1 @@
+export { ratingService } from './ratingService'
