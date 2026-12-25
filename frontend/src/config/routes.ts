@@ -9,7 +9,6 @@ export const paths = {
   bookings: '/bookings',
   booking: (bookingRef: string) => `/bookings/${id(bookingRef)}`,
   rooms: '/rooms',
-  newRoom: '/rooms/new',
   archivedRooms: '/rooms/archived',
   room: (roomId: string) => `/rooms/${id(roomId)}`,
   editRoom: (roomId: string) => `/rooms/${id(roomId)}/edit`,

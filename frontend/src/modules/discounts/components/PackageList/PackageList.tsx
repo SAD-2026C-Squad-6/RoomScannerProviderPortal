@@ -15,7 +15,8 @@ export interface PackageListProps {
   onCancelled: (pkg: DiscountPackage, roomCount: number) => void
 }
 
-const columns = 'grid grid-cols-[minmax(0,1fr)_64px_80px_auto] items-center gap-3'
+// Phones get two columns, so each row reads as a small card (name and discount, then rooms and actions).
+const columns = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_64px_88px_148px] sm:gap-y-3'
 
 function PackageRow({ pkg, editing, onEdit, onCancelled }: { pkg: DiscountPackage; editing: boolean; onEdit: () => void; onCancelled: PackageListProps['onCancelled'] }) {
   const cancel = useCancelPackage()
@@ -37,7 +38,7 @@ function PackageRow({ pkg, editing, onEdit, onCancelled }: { pkg: DiscountPackag
         </span>
         <span className="font-display font-bold tabular-nums">{offText(pkg)}</span>
         <span className="text-ink-3">{roomsText(pkg.roomCount)}</span>
-        <span className="flex gap-2">
+        <span className="flex justify-end gap-2">
           <Button size="sm" variant="secondary" aria-label={`Edit ${pkg.name}`} onClick={onEdit}>
             Edit
           </Button>
@@ -76,9 +77,9 @@ export function PackageList({ packages, editingId, onEdit, onCancelled }: Packag
       {active.length === 0 ? (
         <EmptyState title="No active packages" description="Add one to offer Premium members a lower price." />
       ) : (
-        <div className="overflow-x-auto">
-          <div className="min-w-[520px]">
-            <div aria-hidden="true" className={cx(columns, 'bg-sunken px-5 py-2.5 text-meta text-ink-3')}>
+        <div>
+          <div>
+            <div aria-hidden="true" className={cx(columns, 'hidden bg-sunken px-5 py-2.5 text-meta text-ink-3 sm:grid')}>
               <span>Package</span>
               <span>Off</span>
               <span>Rooms</span>

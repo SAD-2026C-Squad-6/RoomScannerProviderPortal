@@ -83,7 +83,7 @@ describe('DiscountsPage', () => {
     expect(await screen.findByText('Winter Saver is cancelled. Its rooms are back to full price.')).toBeInTheDocument()
     await waitFor(async () => expect(await activeRows()).toHaveLength(2))
     expect(screen.getByRole('list', { name: 'Cancelled packages' })).toHaveTextContent('Winter Saver −10%')
-    await waitFor(async () => expect(await roomRow('Deluxe Double')).toHaveTextContent('$155.56Package for Deluxe DoubleNo discount$155.56'))
+    await waitFor(async () => expect(await roomRow('Deluxe Double')).toHaveTextContent('Full price$155.56Package for Deluxe DoubleNo discountGuest pays a night$155.56'))
   })
 
   it('puts one package on a room, replacing the one it had', async () => {

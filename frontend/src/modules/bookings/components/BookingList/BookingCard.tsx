@@ -62,7 +62,7 @@ export function BookingCard({ booking, variant = 'workflow', actions, href, sele
       <span className="flex flex-col items-start">
         <span>{formatStay(booking.checkIn, booking.checkOut)}</span>
         <span className="text-meta text-ink-3">{nightsText(booking.nights)}</span>
-        {arrival && <span className="mt-0.5 rounded-full bg-warning-50 px-2 text-xs font-semibold">{arrival}</span>}
+        {arrival && <span className="mt-0.5 self-start rounded-full bg-warning-50 px-2 text-xs font-semibold whitespace-nowrap">{arrival}</span>}
       </span>
       <span className={cx('text-right font-display font-bold tabular-nums', cancelled && 'text-ink-3 line-through')}>
         {formatMoney(booking.total)}

@@ -102,8 +102,8 @@ export function StayLedger({ rooms, stays, from, days = 14, controls }: StayLedg
         <div className="overflow-x-auto">
           <div className="flex min-w-[820px] flex-col gap-2">
             <div className="flex items-end gap-4 pb-1.5">
-              <span className="flex-[0_0_150px] text-meta text-ink-4">{tonight === 1 ? '1 stay tonight' : `${tonight} stays tonight`}</span>
-              <div className="grid flex-1 gap-1.5 text-center" style={{ gridTemplateColumns: `repeat(${days}, minmax(0, 1fr))` }} aria-hidden="true">
+              <span className="w-[150px] shrink-0 text-meta text-ink-4">{tonight === 1 ? '1 stay tonight' : `${tonight} stays tonight`}</span>
+              <div className="grid min-w-0 flex-1 gap-1.5 text-center" style={{ gridTemplateColumns: `repeat(${days}, minmax(0, 1fr))` }} aria-hidden="true">
                 {dates.map((date, index) => (
                   <span key={date} className={cx('flex flex-col rounded-lg py-1 text-xs', index === 0 ? 'bg-ink font-semibold text-white' : 'text-ink-3')}>
                     <span>{weekday.format(new Date(`${date}T00:00:00Z`))}</span>
@@ -116,11 +116,12 @@ export function StayLedger({ rooms, stays, from, days = 14, controls }: StayLedg
               const roomLanes = lanes.get(room.id) ?? []
               return (
                 <div key={room.id} role="group" aria-label={room.name} className="flex items-start gap-4">
-                  <span className="flex h-10 flex-[0_0_150px] items-center gap-2.5 text-sm font-semibold">
+                  {/* A fixed, truncating name column keeps every row's nights under the day header. */}
+                  <span className="flex h-10 w-[150px] min-w-0 shrink-0 items-center gap-2.5 text-sm font-semibold" title={room.name}>
                     {room.photoUrl ? <img src={room.photoUrl} alt="" className="size-9 shrink-0 rounded-lg object-cover" /> : null}
-                    <span className="truncate">{room.name}</span>
+                    <span className="min-w-0 truncate">{room.name}</span>
                   </span>
-                  <div className="flex flex-1 flex-col gap-1.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     {(roomLanes.length ? roomLanes : [[]]).map((lane, index) => (
                       <div key={index} className="relative h-10">
                         <Cells days={days} />

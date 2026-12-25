@@ -13,7 +13,8 @@ export interface RoomPolicyListProps {
   onAssigned: (room: RoomPolicy, pkg: DiscountPackage | null) => void
 }
 
-const columns = 'grid grid-cols-[minmax(0,1.2fr)_80px_minmax(200px,1fr)_120px] items-center gap-3'
+// Phones get two columns: room and full price, then the picker and what guests pay on full rows.
+const columns = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 md:grid-cols-[minmax(0,1.2fr)_80px_minmax(200px,1fr)_120px] md:gap-y-3'
 
 function RoomRow({ room, packages, onAssigned }: { room: RoomPolicy; packages: readonly DiscountPackage[]; onAssigned: RoomPolicyListProps['onAssigned'] }) {
   const assign = useAssignPackage(room.roomId)
@@ -32,11 +33,19 @@ function RoomRow({ room, packages, onAssigned }: { room: RoomPolicy; packages: r
           <span className="font-semibold">{room.roomName}</span>
           <span className="text-meta text-ink-3">{room.branchName}</span>
         </span>
-        <span className="text-right tabular-nums">{formatMoney(room.price)}</span>
-        <PackagePicker label={`Package for ${room.roomName}`} hideLabel packages={packages} value={room.packageId} onChange={(id) => void pick(id)} price={room.price} disabled={assign.pending} />
-        <span className="flex flex-col text-right">
-          <strong className="font-display tabular-nums">{formatMoney(guestPays)}</strong>
-          {current && <span className="text-meta text-ink-3">Premium members</span>}
+        <span className="flex flex-col text-right tabular-nums">
+          <span className="text-meta text-ink-3 md:hidden">Full price</span>
+          {formatMoney(room.price)}
+        </span>
+        <div className="col-span-2 md:col-span-1">
+          <PackagePicker label={`Package for ${room.roomName}`} hideLabel packages={packages} value={room.packageId} onChange={(id) => void pick(id)} price={room.price} disabled={assign.pending} />
+        </div>
+        <span className="col-span-2 flex items-baseline justify-between gap-2 md:col-span-1 md:flex-col md:items-end md:justify-start">
+          <span className="text-meta text-ink-3 md:hidden">Guest pays a night</span>
+          <span className="flex flex-col items-end">
+            <strong className="font-display tabular-nums">{formatMoney(guestPays)}</strong>
+            {current && <span className="text-meta text-ink-3">Premium members</span>}
+          </span>
         </span>
       </div>
       {problem && (
@@ -65,9 +74,9 @@ export function RoomPolicyList({ rooms, packages, onAssigned }: RoomPolicyListPr
       {rooms.length === 0 ? (
         <EmptyState title="No rooms on sale yet" description="Rooms show here once guests can book them." />
       ) : (
-        <div className="overflow-x-auto">
-          <div className="min-w-[640px]">
-            <div aria-hidden="true" className={cx(columns, 'bg-sunken px-5 py-2.5 text-meta text-ink-3')}>
+        <div>
+          <div>
+            <div aria-hidden="true" className={cx(columns, 'hidden bg-sunken px-5 py-2.5 text-meta text-ink-3 md:grid')}>
               <span>Room</span>
               <span className="text-right">Full price</span>
               <span>Package</span>
