@@ -8,11 +8,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -27,6 +29,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import shrinejar.roomscanner_catalogueservice.image.TestImages;
 import shrinejar.roomscanner_catalogueservice.shared.web.ApiPaths;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 import tools.jackson.databind.JsonNode;
@@ -42,7 +45,10 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureMockMvc
 class CatalogueApiTest {
 
-    private static final byte[] PNG = { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 1, 2, 3 };
+    private static final byte[] PNG = TestImages.png(500, 250);
+
+    @TempDir
+    private static Path images;
 
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
@@ -63,6 +69,7 @@ class CatalogueApiTest {
         registry.add("app.db.url", POSTGRES::getJdbcUrl);
         registry.add("app.db.username", POSTGRES::getUsername);
         registry.add("app.db.password", POSTGRES::getPassword);
+        registry.add("app.images.local.directory", images::toString);
     }
 
     @Test
@@ -125,7 +132,8 @@ class CatalogueApiTest {
         JsonNode shown = read(200, get(url("/rooms/" + room)));
         assertThat(shown.get("images")).isEqualTo(left.get("images"));
         assertThat(shown.get("version")).isEqualTo(left.get("version"));
-        assertThat(call(get(shown.get("images").get(0).get("fullUrl").asString())).getContentAsByteArray()).isEqualTo(PNG);
+        assertThat(widthOf(shown.get("images").get(0), "fullUrl")).isEqualTo(500);
+        assertThat(widthOf(shown.get("images").get(0), "thumbnailUrl")).isEqualTo(400);
     }
 
     @Test
@@ -184,6 +192,10 @@ class CatalogueApiTest {
     }
 
     // ---------- Helpers ----------
+
+    private int widthOf(JsonNode image, String size) throws Exception {
+        return TestImages.read(call(get(image.get(size).asString())).getContentAsByteArray()).getWidth();
+    }
 
     private static String url(String path) {
         return ApiPaths.CATALOGUE + path;

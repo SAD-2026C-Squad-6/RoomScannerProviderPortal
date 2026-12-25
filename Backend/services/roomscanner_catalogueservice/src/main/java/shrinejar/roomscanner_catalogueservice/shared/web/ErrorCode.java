@@ -13,7 +13,7 @@ public enum ErrorCode {
     PAYLOAD_TOO_LARGE("PAYLOAD_TOO_LARGE", HttpStatus.CONTENT_TOO_LARGE),  // an image over the size limit
     UNSUPPORTED_MEDIA_TYPE("UNSUPPORTED_MEDIA_TYPE", HttpStatus.UNSUPPORTED_MEDIA_TYPE), // not JPEG or PNG by its content
     RATINGS_UNAVAILABLE("RATINGS_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE),          // CP did not give the ratings; try again
-    SERVICE_UNAVAILABLE("SERVICE_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE),          // the database is down; try again
+    SERVICE_UNAVAILABLE("SERVICE_UNAVAILABLE", HttpStatus.SERVICE_UNAVAILABLE),          // the database or image storage is down; try again
     INTERNAL("SERVICE_UNAVAILABLE", HttpStatus.INTERNAL_SERVER_ERROR);     // anything unexpected; the contract has no code for it
 
     private final String code;

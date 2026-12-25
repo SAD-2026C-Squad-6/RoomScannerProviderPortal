@@ -1,23 +1,25 @@
 package shrinejar.roomscanner_catalogueservice.image;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import shrinejar.roomscanner_catalogueservice.image.dto.ImageData;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageView;
 
 @Repository
 class ImageRepository {
 
-    // Metadata only; the bytes are read just when an image is served
-    private static final String SELECT_META = """
-        SELECT image_id, room_id, content_type, position
+    private static final int KEYS_PER_QUERY = 500;
+
+    private static final String SELECT = """
+        SELECT image_id, room_id, storage_key, content_type, position
         FROM room_image
         """;
 
@@ -35,23 +37,23 @@ class ImageRepository {
             .single();
     }
 
-    void insert(UUID imageId, UUID roomId, byte[] bytes, String contentType, int position) {
+    void insert(UUID imageId, UUID roomId, String storageKey, String contentType, int position) {
         catalogueDBClient
             .sql("""
-                INSERT INTO room_image (image_id, room_id, image_data, content_type, position)
-                VALUES (:imageId, :roomId, :bytes, :contentType, :position)
+                INSERT INTO room_image (image_id, room_id, storage_key, content_type, position)
+                VALUES (:imageId, :roomId, :storageKey, :contentType, :position)
                 """)
             .param("imageId", imageId)
             .param("roomId", roomId)
-            .param("bytes", bytes)
+            .param("storageKey", storageKey)
             .param("contentType", contentType)
             .param("position", position)
             .update();
     }
 
-    Optional<ImageView> findMeta(UUID imageId) {
+    Optional<ImageView> findById(UUID imageId) {
         return catalogueDBClient
-            .sql(SELECT_META + " WHERE image_id = :imageId")
+            .sql(SELECT + " WHERE image_id = :imageId")
             .param("imageId", imageId)
             .query(ImageView.class)
             .optional();
@@ -59,7 +61,7 @@ class ImageRepository {
 
     List<ImageView> findByRoom(UUID roomId) {
         return catalogueDBClient
-            .sql(SELECT_META + " WHERE room_id = :roomId ORDER BY position")
+            .sql(SELECT + " WHERE room_id = :roomId ORDER BY position")
             .param("roomId", roomId)
             .query(ImageView.class)
             .list();
@@ -70,18 +72,24 @@ class ImageRepository {
             return List.of();
         }
         return catalogueDBClient
-            .sql(SELECT_META + " WHERE room_id IN (:roomIds) ORDER BY room_id, position")
+            .sql(SELECT + " WHERE room_id IN (:roomIds) ORDER BY room_id, position")
             .param("roomIds", roomIds)
             .query(ImageView.class)
             .list();
     }
 
-    Optional<ImageData> findData(UUID imageId) {
-        return catalogueDBClient
-            .sql("SELECT content_type, image_data FROM room_image WHERE image_id = :imageId")
-            .param("imageId", imageId)
-            .query((rs, rowNum) -> new ImageData(rs.getString("content_type"), rs.getBytes("image_data")))
-            .optional();
+    /** Which of these storage keys an image row uses. */
+    Set<String> findUsedKeys(Collection<String> storageKeys) {
+        List<String> keys = List.copyOf(storageKeys);
+        Set<String> used = new HashSet<>();
+        for (int from = 0; from < keys.size(); from += KEYS_PER_QUERY) {
+            used.addAll(catalogueDBClient
+                .sql("SELECT storage_key FROM room_image WHERE storage_key IN (:keys)")
+                .param("keys", keys.subList(from, Math.min(from + KEYS_PER_QUERY, keys.size())))
+                .query(String.class)
+                .list());
+        }
+        return used;
     }
 
     void updatePosition(UUID imageId, int position) {

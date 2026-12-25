@@ -1,10 +1,7 @@
 package shrinejar.roomscanner_catalogueservice.image;
 
 import java.io.IOException;
-import java.time.Duration;
 import java.util.UUID;
-
-import org.springframework.http.CacheControl;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -32,7 +29,7 @@ import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
 import shrinejar.roomscanner_catalogueservice.shared.web.IdempotencyKeyHeader;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
 
-/** CAT-5: a provider manages a room's images. CAT-13: anyone can fetch an image by id. */
+/** CAT-5: a provider manages a room's images. The files themselves load from the image storage. */
 @RestController
 @RequestMapping(ApiPaths.CATALOGUE)
 class ImageController {
@@ -91,17 +88,6 @@ class ImageController {
         return toListResponse(imageInternalApi.delete(providerId, roomId, imageId), "Image not found.");
     }
 
-    // Public: no provider header. An image id always points to the same bytes, so clients may cache it for long.
-    @GetMapping("/images/{imageId}")
-    ResponseEntity<?> fetch(@PathVariable UUID imageId) {
-        return imageInternalApi.fetch(imageId)
-            .<ResponseEntity<?>>map(image -> ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(image.contentType()))
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
-                .body(image.bytes()))
-            .orElseGet(() -> ApiError.response(ErrorCode.NOT_FOUND, "Image not found."));
-    }
-
     private ResponseEntity<?> toListResponse(ImageResult result, String notFoundDetail) {
         if (result.status() == ImageResultStatus.SUCCESS) {
             return ResponseEntity.ok(result.images());
@@ -122,6 +108,8 @@ class ImageController {
                 result.errors());
             case FILE_TOO_LARGE -> ApiError.response(ErrorCode.PAYLOAD_TOO_LARGE, "The image is larger than the size limit.", result.errors());
             case UNSUPPORTED_FILE -> ApiError.response(ErrorCode.UNSUPPORTED_MEDIA_TYPE, "Only JPEG and PNG images are accepted.", result.errors());
+            case STORAGE_UNAVAILABLE -> ApiError.response(ErrorCode.SERVICE_UNAVAILABLE,
+                "The image could not be saved right now. Please try again later.", result.errors());
         };
     }
 }

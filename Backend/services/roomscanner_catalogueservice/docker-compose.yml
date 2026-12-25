@@ -24,6 +24,13 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       # This file has no Kafka, so the outbox relay is off and events stay saved in the database.
       OUTBOX_RELAY_ENABLED: "false"
+      IMAGE_STORAGE: ${IMAGE_STORAGE:-local}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_FOLDER: ${CLOUDINARY_FOLDER:-}
+    volumes:
+      - catalogue_images:/var/lib/catalogue/images
     depends_on:
       catalogue-db:
         condition: service_healthy
@@ -46,3 +53,6 @@ services:
 networks:
   app-net:
     driver: bridge
+
+volumes:
+  catalogue_images:

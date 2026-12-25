@@ -21,6 +21,12 @@ services:
       # "dev" turns on /dev/booking-replies, which stands in for Booking's Kafka replies. Local use only.
       SPRING_PROFILES_ACTIVE: ${CATALOGUE_SPRING_PROFILES:-}
       OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-true}
+      # Room images: "cloudinary" in deployment; "local" keeps them in the volume below and needs no account
+      IMAGE_STORAGE: ${IMAGE_STORAGE:-local}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CLOUDINARY_FOLDER: ${CLOUDINARY_FOLDER:-}
       KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}
       KAFKA_PROVIDER_PORTAL_USERNAME: ${KAFKA_PROVIDER_PORTAL_USERNAME:?Set KAFKA_PROVIDER_PORTAL_USERNAME in .env}
       KAFKA_PROVIDER_PORTAL_PASSWORD: ${KAFKA_PROVIDER_PORTAL_PASSWORD:?Set KAFKA_PROVIDER_PORTAL_PASSWORD in .env}
@@ -28,6 +34,8 @@ services:
       EUREKA_INSTANCE_PREFERIPADDRESS: "true"
       # The address the gateway uses to reach this service
       EUREKA_INSTANCE_IPADDRESS: ${CATALOGUE_HOST:-catalogue-service}
+    volumes:
+      - catalogue_images:/var/lib/catalogue/images
     depends_on:
       catalogue-db:
         condition: service_healthy
@@ -54,6 +62,9 @@ services:
     healthcheck: *postgres-healthcheck
     networks:
       - app-net
+
+volumes:
+  catalogue_images:
 
 networks:
   app-net:

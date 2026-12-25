@@ -37,3 +37,6 @@ build/
 
 ### Log files from running the service locally ###
 logs/
+
+### Room images kept locally (IMAGE_STORAGE=local) ###
+data/

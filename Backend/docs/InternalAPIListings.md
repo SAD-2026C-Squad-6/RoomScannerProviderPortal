@@ -633,8 +633,8 @@ Branches, rooms, amenities and room images. Price, quantity, availability and di
 
 - **Contract:** [SwaggerHub](https://app.swaggerhub.com/apis-docs/rmit-271/roomscanner-provider-portal-frontend-api/1.0.0-draft) has every request and reply with examples. This page covers how the service behaves and where it still differs from the contract.
 - **Local address:** `http://localhost:8081`. Once the API Gateway exists, call the gateway instead. The paths are the same.
-- **Who is calling:** every endpoint except `GET /reference-data` and `GET /images/{imageId}` needs the header `X-Provider-Id: <provider UUID>`. The gateway will set it from the signed-in account; until then, send it yourself.
-- **Format:** JSON, except image upload (`multipart/form-data`) and `GET /images/{imageId}` (the image file).
+- **Who is calling:** every endpoint except `GET /reference-data` needs the header `X-Provider-Id: <provider UUID>`. The gateway will set it from the signed-in account; until then, send it yourself.
+- **Format:** JSON, except image upload (`multipart/form-data`).
 - **Tracing a call:** send `X-Correlation-Id` (up to 64 letters, digits, `.`, `_`, `:` or `-`) and every log line of that request carries it. Without one, the service makes one. Either way the reply returns it in the same header, so an error in the frontend can be matched to the service's log.
 
 ### Endpoints
@@ -659,7 +659,6 @@ Every path starts with `/api/v1/catalogue`, except [ratings](#ratings).
 | GET | `/rooms/{roomId}/images` | A room's images in order (not in the contract yet) | 200 |
 | PUT | `/rooms/{roomId}/images/order` | Reorder the images | 200 |
 | DELETE | `/rooms/{roomId}/images/{imageId}` | Delete an image | 200 |
-| GET | `/images/{imageId}` | The image file itself | 200 |
 
 Search is in the contract but not built yet.
 
@@ -688,7 +687,7 @@ Added here, still to be added to the contract:
 In the contract, but not complete here yet:
 
 - `providerCategory` is `null` until the provider's profile arrives from the Account Service (#106).
-- `thumbnailUrl` and `fullUrl` are the same path on this service, so add the gateway's address in front. They become two `https://` links with Cloudinary (#111).
+- `thumbnailUrl` and `fullUrl` are `https://` links only when the service runs with Cloudinary. Without it they are paths on this service, so add the gateway's address in front. See [Image files](#image-files).
 - `sellable` is always `null`, with `sellableStatus` set to `UNAVAILABLE`, until the price is read from Booking and payment (#113).
 
 ### Room status
@@ -730,10 +729,10 @@ Lists come in pages: `{ "items": [...], "nextCursor": "..." }`. Send `nextCursor
 | 409 | `VERSION_CONFLICT` | Old `version`, the room's status doesn't allow the change, or an `Idempotency-Key` reused for a different request |
 | 409 | `IMAGE_LIMIT_REACHED` | The room already has 10 images |
 | 413 | `PAYLOAD_TOO_LARGE` | The image is over 5 MB |
-| 415 | `UNSUPPORTED_MEDIA_TYPE` | The file isn't a JPEG or PNG |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | The file isn't a JPEG or PNG, or it is damaged |
 | 422 | `INVALID_REQUEST` | A field is missing, out of range, or not one this request takes |
 | 503 | `RATINGS_UNAVAILABLE` | CP didn't give the ratings. Try again later |
-| 500, 503 | `SERVICE_UNAVAILABLE` | Our fault, or the database is down (503, try again) |
+| 500, 503 | `SERVICE_UNAVAILABLE` | Our fault, or the database or image storage is down (503, try again) |
 
 ### Editing and `version`
 
@@ -760,6 +759,27 @@ The header is optional, but without it every request creates something new.
 - **Price:** `amount` is in **whole cents**, so 5000 is $50.00, and at most 100000000. `currency` must be `USD`. `baseQuantity` is 1 to 1000. They go to Booking and payment and aren't stored here.
 - **Amenities in `PATCH`:** send the room's whole new set. An empty list removes them all.
 - **Images:** only an `ACTIVE` room's images can change. New images go last, and position 0 is the cover.
+
+### Image files
+
+Each upload is saved in two sizes: a thumbnail (longest side 400 pixels) and a full size (1600 pixels). Small pictures aren't enlarged. Phone photos are turned the right way up, and hidden camera data, such as where the photo was taken, is removed.
+
+The database keeps only a storage key; the files live in the image storage, chosen with `IMAGE_STORAGE`:
+
+| `IMAGE_STORAGE` | Files are kept in | Links look like |
+|---|---|---|
+| `cloudinary` | Cloudinary, for the deployment | `https://res.cloudinary.com/{cloud}/image/upload/{folder}/{roomId}/{imageId}-thumb.jpg` |
+| `local` (default) | A folder on the machine, for development without an account | `/api/v1/catalogue/images/{roomId}/{imageId}/thumb` |
+
+The full size ends in `-full.jpg` or `/full`. Always use the links as they are in the reply; don't build them yourself.
+
+**For Cloudinary, set** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` and `CLOUDINARY_FOLDER` in `.env`. The service doesn't start if one is missing. Never commit them.
+
+> **Give every database its own `CLOUDINARY_FOLDER`**, for example `roomscanner-prod` or `roomscanner-hung`. Every night at 03:30 the service deletes files in its folder that no image in its own database uses and that are older than a day. Two databases sharing a folder would delete each other's images.
+
+If the storage is down, an upload answers 503 and nothing is saved. Existing images keep loading.
+
+Images uploaded before this change (kept in the database until then) are removed by the migration, so upload them again.
 
 ### Logs
 
