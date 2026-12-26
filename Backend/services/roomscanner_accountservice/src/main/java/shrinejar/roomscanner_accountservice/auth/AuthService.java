@@ -370,7 +370,7 @@ class AuthService implements AuthInternalApi {
         List<FieldError> errors = new ArrayList<>();
 
         FieldFormatToolset.validateEmail(form.email(), errors);
-        validateProfile(form.phoneDialCode(), form.phoneNumber(), form.country(), form.companyName(), form.address(), errors);
+        FieldFormatToolset.validateProfile(form.phoneDialCode(), form.phoneNumber(), form.country(), form.companyName(), form.address(), errors);
         FieldFormatToolset.validatePassword(form.password(), errors);
         FieldFormatToolset.validateRepeatPassword(form.password(), form.repeatPassword(), errors);
 
@@ -412,7 +412,7 @@ class AuthService implements AuthInternalApi {
         List<FieldError> errors = new ArrayList<>();
 
         FieldFormatToolset.validateRegistrationToken(form.registrationToken(), errors);
-        validateProfile(form.phoneDialCode(), form.phoneNumber(), form.country(), form.companyName(), form.address(), errors);
+        FieldFormatToolset.validateProfile(form.phoneDialCode(), form.phoneNumber(), form.country(), form.companyName(), form.address(), errors);
 
         throwIfInvalid(errors);
     }
@@ -429,15 +429,6 @@ class AuthService implements AuthInternalApi {
         if (!errors.isEmpty()) {
             throw FieldErrorsException.invalid(errors);
         }
-    }
-
-    private void validateProfile(String dialCode, String phoneNumber, String country, String companyName, String address,
-            List<FieldError> errors) {
-        FieldFormatToolset.validateDialCode(dialCode, errors);
-        FieldFormatToolset.validatePhoneNumber(dialCode, phoneNumber, errors);
-        FieldFormatToolset.validateCountry(country, errors);
-        FieldFormatToolset.validateCompanyName(companyName, errors);
-        FieldFormatToolset.validateAddress(address, errors);
     }
 
     // DTO builders

@@ -55,6 +55,23 @@ class AccountRouteCache {
         }
     }
 
+    // Used when an account gives up its phone number
+    void deletePhone(String dialCode, String phoneNumber) {
+        redis.delete(buildPhoneKey(dialCode, phoneNumber));
+    }
+
+    // Used when an account moved to another shard
+    void delete(AccountDirectoryEntryModel entry) {
+        redis.delete(EMAIL_PREFIX + entry.email());
+        redis.delete(buildPhoneKey(entry.phoneDialCode(), entry.phoneNumber()));
+        redis.delete(ID_PREFIX + entry.id());
+
+        // Form accounts have no Google subject
+        if (entry.googleSubject() != null) {
+            redis.delete(GOOGLE_PREFIX + entry.googleSubject());
+        }
+    }
+
     private Optional<AccountRoute> read(String key) {
         String json = redis.opsForValue().get(key);
         if (json == null) {
