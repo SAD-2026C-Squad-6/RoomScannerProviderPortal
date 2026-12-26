@@ -46,6 +46,7 @@ class AccountRoutesTest {
 
     static final List<String> received = new ArrayList<>();
     static volatile String receivedProviderId;
+    static volatile String receivedSignature;
     static volatile int signInStatus = 200;
     static final HttpServer account = startStandIn();
 
@@ -152,6 +153,43 @@ class AccountRoutesTest {
     }
 
     @Test
+    void theSubscriptionNeedsASignedInProvider() throws Exception {
+        String subscription = PROFILE + "/pms-subscription";
+        when(accessTokenReader.readBearerToken("Bearer good")).thenReturn(Optional.empty());
+        assertEquals(401, send("GET", subscription).statusCode());
+        assertEquals(401, send("POST", subscription + "/checkout").statusCode());
+        assertEquals(List.of(), received);
+
+        when(accessTokenReader.readBearerToken("Bearer good"))
+                .thenReturn(Optional.of(new AccessToken("token-1", "account-1", Instant.now().plusSeconds(600))));
+        for (String request : List.of("GET " + subscription, "POST " + subscription + "/checkout")) {
+            received.clear();
+            receivedProviderId = null;
+
+            assertEquals(200, send(request.split(" ")[0], request.split(" ")[1]).statusCode(), request);
+            assertEquals(List.of(request + " {\"a\":1} refresh-token=abc"), received);
+            assertEquals("account-1", receivedProviderId, request);   // not the client's own value
+        }
+    }
+
+    // Stripe's signature covers the exact bytes, so nothing may be changed on the way
+    @Test
+    void stripeReachesAccountWithoutATokenAndUnchanged() throws Exception {
+        String body = "{ \"name\" :\"Nhà nghỉ\",\n  \"a\": 1.0 }";
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/account/stripe-webhook"))
+                .header("Content-Type", "application/json; charset=utf-8")
+                .header("Stripe-Signature", "t=1,v1=a,v0=b")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse<String> reply = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, reply.statusCode());
+        assertEquals(List.of("POST /api/v1/account/stripe-webhook " + body + " null"), received);
+        assertEquals("t=1,v1=a,v0=b", receivedSignature);
+        assertEquals(404, send("GET", "/api/v1/account/stripe-webhook").statusCode());
+    }
+
+    @Test
     void bothSignInPathsShareOneBreaker() throws Exception {
         signInStatus = 503;
         for (int i = 0; i < 5; i++) {
@@ -183,6 +221,7 @@ class AccountRoutesTest {
                         + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8) + " "
                         + exchange.getRequestHeaders().getFirst("Cookie"));
                 receivedProviderId = exchange.getRequestHeaders().getFirst("X-Provider-Id");
+                receivedSignature = exchange.getRequestHeaders().getFirst("Stripe-Signature");
                 exchange.getResponseHeaders().add("Set-Cookie", "refresh-token=new");
                 exchange.sendResponseHeaders(path.endsWith("-sign-in") ? signInStatus : 200, -1);
                 exchange.close();

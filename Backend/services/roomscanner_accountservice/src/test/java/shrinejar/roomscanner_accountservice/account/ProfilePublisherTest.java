@@ -32,6 +32,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import shrinejar.roomscanner_accountservice.account.lib.CloudinaryClient;
 import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryModel;
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
+import shrinejar.roomscanner_accountservice.account.model.PmsSubscriptionModel;
 import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
 import shrinejar.roomscanner_accountservice.shared.enums.ProviderType;
 import shrinejar.roomscanner_accountservice.shared.enums.Role;
@@ -153,7 +154,7 @@ class ProfilePublisherTest {
 
     private static AccountModel account(UUID id, long version, String logoStorageKey) {
         return new AccountModel(id, "lan@gmail.com", "+84", "912345678", "VN", "Saigon River", "1 Le Loi", "hash",
-            AuthProvider.LOCAL, Role.values()[0], true, ProviderType.HOTEL, logoStorageKey, version);
+            AuthProvider.LOCAL, Role.values()[0], true, ProviderType.HOTEL, logoStorageKey, PmsSubscriptionModel.NONE, version);
     }
 
     private static AccountDirectoryEntryModel entry(UUID id, short shardId) {

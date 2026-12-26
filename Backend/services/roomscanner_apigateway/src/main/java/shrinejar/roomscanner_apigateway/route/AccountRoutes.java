@@ -54,6 +54,15 @@ class AccountRoutes {
                 .build();
     }
 
+    // Called by Stripe, which has no access token. Account checks Stripe's signature instead
+    @Bean
+    RouterFunction<ServerResponse> buildStripeRoute() {
+        return route("stripe")
+                .POST(ACCOUNT + "/stripe-webhook", http())
+                .filter(lb(SERVICE))
+                .build();
+    }
+
     // Only for a signed-in provider
     @Bean
     RouterFunction<ServerResponse> buildProfileRoute(TokenCheckFilter tokenCheckFilter) {
@@ -61,6 +70,8 @@ class AccountRoutes {
                 .GET(ACCOUNT + "/me", http())
                 .PATCH(ACCOUNT + "/me", http())
                 .PUT(ACCOUNT + "/me/logo", http())
+                .GET(ACCOUNT + "/me/pms-subscription", http())
+                .POST(ACCOUNT + "/me/pms-subscription/checkout", http())
                 .filter(tokenCheckFilter)
                 .filter(lb(SERVICE))
                 .build();

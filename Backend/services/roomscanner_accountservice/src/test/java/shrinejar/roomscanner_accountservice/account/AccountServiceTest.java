@@ -40,6 +40,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import shrinejar.roomscanner_accountservice.account.lib.CloudinaryClient;
 import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryModel;
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
+import shrinejar.roomscanner_accountservice.account.model.PmsSubscriptionModel;
 import shrinejar.roomscanner_accountservice.shared.FieldErrorsException;
 import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
 import shrinejar.roomscanner_accountservice.shared.dto.LoginAccount;
@@ -306,7 +307,7 @@ class AccountServiceTest {
 
     private static AccountModel storedAccount(String passwordHash, AuthProvider provider, boolean emailVerified) {
         return new AccountModel(ACCOUNT_ID, "lan@gmail.com", "+84", "912345678", "VN", "Acme Stay", "1 Test Street",
-            passwordHash, provider, Role.USER, emailVerified, null, null, 1);
+            passwordHash, provider, Role.USER, emailVerified, null, null, PmsSubscriptionModel.NONE, 1);
     }
 
     @Test

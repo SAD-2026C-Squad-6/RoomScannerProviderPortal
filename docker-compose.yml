@@ -1,0 +1,17 @@
+# Backend and frontend together on one machine, for testing.
+# Run from this folder: docker compose up -d --build
+# Website: http://localhost   API Gateway: http://localhost:8080
+# Each group reads the .env in its own folder, so do not put a .env next to this file:
+# it would override all of them.
+
+# The same project name as Backend/services/docker-compose.yml, so both files share containers and data
+name: services
+
+include:
+  - Backend/services/docker/gateway/docker-compose.yml
+  - Backend/services/docker/account/docker-compose.yml
+  - Backend/services/docker/catalogue/docker-compose.yml
+  - Backend/services/docker/kafka/docker-compose.yml
+  # Add when Booking is ready:
+  # - Backend/services/docker/booking/docker-compose.yml
+  - frontend/docker-compose.yml

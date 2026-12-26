@@ -5,7 +5,7 @@ services:
   api-gateway:
     build: ../../roomscanner_apigateway
     ports:
-      - "80:8080"
+      - "8080:8080"
     develop:
       watch:
         - action: rebuild

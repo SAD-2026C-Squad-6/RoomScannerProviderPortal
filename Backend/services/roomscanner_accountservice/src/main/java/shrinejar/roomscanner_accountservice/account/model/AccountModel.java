@@ -21,15 +21,16 @@ public record AccountModel(
     boolean emailVerified,
     ProviderType providerType,   // null until the provider sets it on the profile page
     String logoStorageKey,       // null until a logo is uploaded
+    PmsSubscriptionModel pmsSubscription,
     long version) {
 
     public AccountModel withLogo(String newLogoStorageKey) {
         return new AccountModel(id, email, phoneDialCode, phoneNumber, country, companyName, address, passwordHash,
-            authProvider, role, emailVerified, providerType, newLogoStorageKey, version);
+            authProvider, role, emailVerified, providerType, newLogoStorageKey, pmsSubscription, version);
     }
 
     public AccountModel withNextVersion() {
         return new AccountModel(id, email, phoneDialCode, phoneNumber, country, companyName, address, passwordHash,
-            authProvider, role, emailVerified, providerType, logoStorageKey, version + 1);
+            authProvider, role, emailVerified, providerType, logoStorageKey, pmsSubscription, version + 1);
     }
 }

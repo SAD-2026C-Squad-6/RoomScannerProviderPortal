@@ -3,6 +3,9 @@ package shrinejar.roomscanner_accountservice.account;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -14,6 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
+import shrinejar.roomscanner_accountservice.account.model.PmsSubscriptionModel;
 import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
 import shrinejar.roomscanner_accountservice.shared.enums.ProviderType;
 import shrinejar.roomscanner_accountservice.shared.enums.Role;
@@ -36,10 +40,12 @@ class AccountRepository {
             .sql("""
                 INSERT INTO accounts (id, email, phone_dial_code, phone_number, country, company_name,
                                       address, password_hash, auth_provider, role, email_verified,
-                                      provider_type, logo_storage_key, version)
+                                      provider_type, logo_storage_key,
+                                      pms_starts_at, pms_ends_at, pms_checkout_ids, version)
                 VALUES (:id, :email, :dialCode, :phoneNumber, :country, :companyName,
                         :address, :passwordHash, :authProvider, :role, :emailVerified,
-                        :providerType, :logoStorageKey, :version)
+                        :providerType, :logoStorageKey,
+                        :pmsStartsAt, :pmsEndsAt, :pmsCheckoutIds, :version)
                 """)
             .param("id", account.id())
             .param("email", account.email())
@@ -56,6 +62,10 @@ class AccountRepository {
             // Both null for a new account
             .param("providerType", account.providerType() == null ? null : account.providerType().name(), Types.VARCHAR)
             .param("logoStorageKey", account.logoStorageKey(), Types.VARCHAR)
+            // Only a moved account can already have a subscription
+            .param("pmsStartsAt", toSqlTime(account.pmsSubscription().startsAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+            .param("pmsEndsAt", toSqlTime(account.pmsSubscription().endsAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+            .param("pmsCheckoutIds", account.pmsSubscription().checkoutIds().toArray(new String[0]))
             .param("version", account.version())
             .update();
     }
@@ -65,7 +75,8 @@ class AccountRepository {
             .sql("""
                 SELECT id, email, phone_dial_code, phone_number, country, company_name,
                        address, password_hash, auth_provider, role, email_verified,
-                       provider_type, logo_storage_key, version
+                       provider_type, logo_storage_key,
+                       pms_starts_at, pms_ends_at, pms_checkout_ids, version
                 FROM accounts
                 WHERE id = :id
                 """)
@@ -116,6 +127,26 @@ class AccountRepository {
         return updatedRows == 1;
     }
 
+    // A payment made during the subscription adds its year at the end. The version goes up, so an edit or a move that
+    // read the account before the payment fails instead of losing it.
+    // Returns false when the payment was already counted or the shard does not hold the account
+    boolean addPmsYear(short shardId, UUID accountId, String checkoutId, Instant paidAt) {
+        int updatedRows = clientFor(shardId)
+            .sql("""
+                UPDATE accounts
+                SET pms_starts_at = CASE WHEN pms_ends_at > :paidAt THEN pms_starts_at ELSE :paidAt END,
+                    pms_ends_at = GREATEST(pms_ends_at, :paidAt) + INTERVAL '1 year',
+                    pms_checkout_ids = array_append(pms_checkout_ids, :checkoutId),
+                    version = version + 1
+                WHERE id = :id AND NOT (:checkoutId = ANY(pms_checkout_ids))
+                """)
+            .param("paidAt", toSqlTime(paidAt), Types.TIMESTAMP_WITH_TIMEZONE)
+            .param("checkoutId", checkoutId)
+            .param("id", accountId)
+            .update();
+        return updatedRows == 1;
+    }
+
     // Returns false when the version is no longer the one that was read
     boolean delete(short shardId, UUID accountId, long version) {
         int deletedRows = clientFor(shardId)
@@ -141,7 +172,8 @@ class AccountRepository {
             .sql("""
                 SELECT id, email, phone_dial_code, phone_number, country, company_name,
                        address, password_hash, auth_provider, role, email_verified,
-                       provider_type, logo_storage_key, version
+                       provider_type, logo_storage_key,
+                       pms_starts_at, pms_ends_at, pms_checkout_ids, version
                 FROM accounts
                 WHERE provider_type IS NOT NULL AND version > published_version
                 LIMIT :limit
@@ -176,7 +208,21 @@ class AccountRepository {
             rs.getBoolean("email_verified"),
             providerType == null ? null : ProviderType.valueOf(providerType),
             rs.getString("logo_storage_key"),
+            new PmsSubscriptionModel(
+                readTime(rs, "pms_starts_at"),
+                readTime(rs, "pms_ends_at"),
+                List.of((String[]) rs.getArray("pms_checkout_ids").getArray())),
             rs.getLong("version"));
+    }
+
+    private static Instant readTime(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime time = rs.getObject(column, OffsetDateTime.class);
+        return time == null ? null : time.toInstant();
+    }
+
+    // The Postgres driver takes an OffsetDateTime but not an Instant
+    private static OffsetDateTime toSqlTime(Instant time) {
+        return time == null ? null : time.atOffset(ZoneOffset.UTC);
     }
 
     private JdbcClient clientFor(short shardId) {

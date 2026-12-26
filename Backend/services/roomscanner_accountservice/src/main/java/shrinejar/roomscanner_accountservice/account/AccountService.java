@@ -26,6 +26,7 @@ import shrinejar.roomscanner_accountservice.account.helper.ShardRouter;
 import shrinejar.roomscanner_accountservice.account.lib.CloudinaryClient;
 import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryModel;
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
+import shrinejar.roomscanner_accountservice.account.model.PmsSubscriptionModel;
 import shrinejar.roomscanner_accountservice.shared.FieldErrorsException;
 import shrinejar.roomscanner_accountservice.shared.dto.FieldError;
 import shrinejar.roomscanner_accountservice.shared.dto.LoginAccount;
@@ -411,6 +412,7 @@ class AccountService implements AccountExternalApi, AccountInternalApi {
             current.emailVerified(),
             request.providerType() == null ? current.providerType() : request.providerType(),
             current.logoStorageKey(),
+            current.pmsSubscription(),
             current.version());
     }
 
@@ -583,6 +585,7 @@ class AccountService implements AccountExternalApi, AccountInternalApi {
             request.emailVerified(),
             null,   // provider type: set later on the profile page
             null,   // logo: uploaded later
+            PmsSubscriptionModel.NONE,
             1);
     }
 }

@@ -50,6 +50,7 @@ import org.springframework.web.server.ResponseStatusException;
 import shrinejar.roomscanner_accountservice.account.lib.CloudinaryClient;
 import shrinejar.roomscanner_accountservice.account.model.AccountDirectoryEntryModel;
 import shrinejar.roomscanner_accountservice.account.model.AccountModel;
+import shrinejar.roomscanner_accountservice.account.model.PmsSubscriptionModel;
 import shrinejar.roomscanner_accountservice.shared.GlobalExceptionHandler;
 import shrinejar.roomscanner_accountservice.shared.enums.AuthProvider;
 import shrinejar.roomscanner_accountservice.shared.enums.ProviderType;
@@ -144,7 +145,7 @@ class AccountControllerTest {
         AccountModel saved = savedAccount();
         assertThat(saved.companyName()).isEqualTo("New Stay");
         assertThat(saved).isEqualTo(new AccountModel(ACCOUNT_ID, "lan@gmail.com", "+84", "912345678", "VN", "New Stay", "1 Test Street",
-            "secret-hash", AuthProvider.LOCAL, Role.USER, true, ProviderType.HOTEL, null, 3));
+            "secret-hash", AuthProvider.LOCAL, Role.USER, true, ProviderType.HOTEL, null, PmsSubscriptionModel.NONE, 3));
         // The phone number stays, so the directory and the cache are not touched
         verify(directory, never()).updatePhone(any(), any(), any(), any(), any());
         verifyNoInteractions(routes);
@@ -335,7 +336,7 @@ class AccountControllerTest {
             .andExpect(jsonPath("$.version").value(4));
 
         AccountModel moved = new AccountModel(ACCOUNT_ID, "lan@gmail.com", "+61", "412345678", "AU", "Acme Stay", "1 Test Street",
-            "secret-hash", AuthProvider.LOCAL, Role.USER, true, ProviderType.HOTEL, null, 4);
+            "secret-hash", AuthProvider.LOCAL, Role.USER, true, ProviderType.HOTEL, null, PmsSubscriptionModel.NONE, 4);
         InOrder order = inOrder(shards, directory, vnTransactions, routes);
         order.verify(vnTransactions).getTransaction(any());
         order.verify(shards).delete(SHARD, ACCOUNT_ID, 3);
@@ -557,6 +558,6 @@ class AccountControllerTest {
 
     private static AccountModel storedAccount(ProviderType providerType, long version) {
         return new AccountModel(ACCOUNT_ID, "lan@gmail.com", "+84", "912345678", "VN", "Acme Stay", "1 Test Street",
-            "secret-hash", AuthProvider.LOCAL, Role.USER, true, providerType, null, version);
+            "secret-hash", AuthProvider.LOCAL, Role.USER, true, providerType, null, PmsSubscriptionModel.NONE, version);
     }
 }
