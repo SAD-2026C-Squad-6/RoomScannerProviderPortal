@@ -33,19 +33,15 @@ describe('ActivationStatus', () => {
     mockServer.events.removeAllListeners()
   })
 
-  it('offers a new link when this one expired', async () => {
+  it('offers a new link, or sign in, when this one doesn’t work', async () => {
     renderStatus('expired-token')
-    expect(await screen.findByRole('heading', { name: 'This link has expired' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'This link doesn’t work' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
     await userEvent.type(screen.getByLabelText('Email you signed up with'), 'hello@sunrise.vn')
     await userEvent.click(screen.getByRole('button', { name: 'Send a new link' }))
     expect(await screen.findByText('hello@sunrise.vn')).toBeInTheDocument()
     // The form went away, so focus moves to the message that replaced it.
     expect(screen.getByRole('status')).toHaveFocus()
-  })
-
-  it('sends a used link to sign in', async () => {
-    renderStatus('used-token')
-    expect(await screen.findByRole('heading', { name: 'Your email is probably confirmed already' })).toBeInTheDocument()
   })
 
   it('explains a link without its token', () => {
@@ -55,7 +51,7 @@ describe('ActivationStatus', () => {
 
   it('lets the host try again when the service is down', async () => {
     let down = true
-    mockServer.use(http.post('/api/v1/auth/activate', () => (down ? HttpResponse.json({ code: 'SERVICE_UNAVAILABLE', message: 'Down' }, { status: 503 }) : HttpResponse.json({ email: 'a@b.vn' }))))
+    mockServer.use(http.post('/api/v1/auth/activate', () => (down ? HttpResponse.json({ code: 'SERVICE_UNAVAILABLE', message: 'Down' }, { status: 503 }) : new HttpResponse(null, { status: 204 }))))
     renderStatus('good-token-2')
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     down = false

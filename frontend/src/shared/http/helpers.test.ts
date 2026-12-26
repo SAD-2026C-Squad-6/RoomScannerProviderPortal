@@ -43,10 +43,15 @@ describe('ApiError flags', () => {
     expect(new ApiError({ kind: 'aborted', code: ApiErrorCode.ABORTED, message: '' }).isUnavailable).toBe(false)
   })
 
-  it('flags a version conflict only when the server says VERSION_CONFLICT', () => {
+  it('flags a version conflict only when the server says so, by code or by an error on version', () => {
     expect(apiErrorFromResponse(409, { code: 'VERSION_CONFLICT', message: 'Stale.' }).isVersionConflict).toBe(true)
     expect(apiErrorFromResponse(409, undefined).isVersionConflict).toBe(false)
     expect(apiErrorFromResponse(409, undefined).isConflict).toBe(true)
+    // Account sends no code, only the field at fault.
+    const outdated = { errors: { version: { code: 'OUTDATED', message: 'This is not the latest version' } } }
+    const occupied = { errors: { phoneNumber: { code: 'OCCUPIED', message: 'Phone number has already been registered' } } }
+    expect(apiErrorFromResponse(409, outdated).isVersionConflict).toBe(true)
+    expect(apiErrorFromResponse(409, occupied).isVersionConflict).toBe(false)
   })
 })
 

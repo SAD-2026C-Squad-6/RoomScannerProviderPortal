@@ -19,6 +19,8 @@ describe('passwords (PP-REG-M01)', () => {
     expect(passwordChecks('abc').map((check) => check.met)).toEqual([false, false, false, false])
     expect(passwordChecks('Abcdefg1!').map((check) => check.met)).toEqual([true, true, true, true])
     expect(passwordChecks('ABCDEFGH1').find((check) => check.id === 'symbol')?.met).toBe(false)
+    // Account counts neither a space nor an accented letter as a symbol.
+    expect(passwordChecks('Café 2026').find((check) => check.id === 'symbol')?.met).toBe(false)
   })
 
   it.each([

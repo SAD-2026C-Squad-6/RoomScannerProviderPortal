@@ -5,6 +5,7 @@ import { paths } from '@/config/routes'
 import { AuthErrorCode, type CompleteProfileRequest, type SessionResponse, type SsoExchangeRequest, type SsoExchangeResponse } from '@/shared/contract'
 import { toFormRejection, type RejectionRules } from '@/shared/errors'
 import { http, isApiError } from '@/shared/http'
+import { toE164 } from '@/utils/validation'
 
 import { GoogleFailure } from '../errors'
 import type { AuthSession, BusinessDetails, GoogleSignInResult, GoogleSignup } from '../types'
@@ -14,7 +15,7 @@ const SIGNUP_KEY = 'rs-google-signup'
 
 function toGoogleFailure(error: unknown): unknown {
   if (!isApiError(error) || error.kind !== 'http') return error
-  if (error.code === AuthErrorCode.TICKET_EXPIRED || error.code === AuthErrorCode.TOKEN_EXPIRED || error.status === 400 || error.status === 404)
+  if (error.code === AuthErrorCode.TICKET_EXPIRED || error.status === 400 || error.status === 404)
     return new GoogleFailure('expired', { cause: error })
   return error
 }
@@ -94,7 +95,7 @@ export const googleAuthService = {
   async completeSignup(ticket: string, details: BusinessDetails): Promise<AuthSession> {
     const body: CompleteProfileRequest = {
       ticket,
-      phone: details.phone,
+      phone: toE164(details.phone.dialCode, details.phone.number),
       residenceCountry: details.countryOfResidence,
       companyName: details.companyName,
       address: details.address,

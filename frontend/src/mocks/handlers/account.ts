@@ -1,12 +1,12 @@
 import { http, HttpResponse } from 'msw'
 
 import { endpoints } from '@/config/endpoints'
-import type { PatchProfileRequest, PmsCheckoutRequest, PmsCheckoutResponse, ProviderCategory } from '@/shared/contract'
+import type { PatchProfileRequest, PmsCheckoutRequest, PmsCheckoutResponse, ProviderType } from '@/shared/contract'
 
 import { db } from '../db'
-import { apiError, latency, mockTiming, readJson, requireAuth, serviceDown } from '../respond'
+import { accountError, apiError, latency, mockTiming, readJson, requireAuth, serviceDown } from '../respond'
 
-const categories: ProviderCategory[] = ['Resort', 'Hotel', 'Motel/Hostel', 'Homestay']
+const providerTypes: ProviderType[] = ['RESORT', 'HOTEL', 'MOTEL_HOSTEL', 'HOMESTAY']
 
 export const accountHandlers = [
   http.get(endpoints.account.me, async ({ request }) => {
@@ -19,15 +19,14 @@ export const accountHandlers = [
     const blocked = requireAuth(request) ?? serviceDown('account')
     if (blocked) return blocked
     const body = await readJson<PatchProfileRequest>(request)
-    if (!body || typeof body.version !== 'number') return apiError(400, 'INVALID_REQUEST', 'Send the version you last read.', [{ field: 'version', issue: 'Required.' }])
-    if (body.version !== db.profile.version) return apiError(409, 'VERSION_CONFLICT', 'The profile changed since you opened it.')
-    const details = [
-      ...(['companyName', 'phone', 'address', 'countryOfResidence'] as const)
-        .filter((field) => field in body && !String(body[field] ?? '').trim())
-        .map((field) => ({ field, issue: 'Required.' })),
-      ...(body.providerCategory && !categories.includes(body.providerCategory) ? [{ field: 'providerCategory', issue: 'Not a provider category.' }] : []),
-    ]
-    if (details.length) return apiError(400, 'INVALID_REQUEST', 'Some details are not valid.', details)
+    if (!body || typeof body.version !== 'number') return accountError(400, 'Some fields are invalid.', { version: { code: 'REQUIRED', message: 'Required' } })
+    if (body.version !== db.profile.version)
+      return accountError(409, 'The profile was changed in the meantime. Reload it and try again.', { version: { code: 'OUTDATED', message: 'This is not the latest version' } })
+    if (body.providerType && !providerTypes.includes(body.providerType)) return accountError(400, 'The request body is not valid JSON or has a field with the wrong type.')
+    const blank = (['phoneDialCode', 'phoneNumber', 'country', 'companyName', 'address'] as const).filter((field) => field in body && !body[field]?.trim())
+    if (blank.length) return accountError(400, 'Some fields are invalid.', Object.fromEntries(blank.map((field) => [field, { code: 'REQUIRED', message: 'Required' }])))
+    if (body.phoneNumber?.startsWith('999'))
+      return accountError(409, 'The email or phone number is already registered.', { phoneNumber: { code: 'OCCUPIED', message: 'Phone number has already been registered' } })
     const { version: _version, ...changes } = body
     db.profile = { ...db.profile, ...changes, version: db.profile.version + 1 }
     return HttpResponse.json(db.profile)
@@ -41,6 +40,7 @@ export const accountHandlers = [
     if (!(file instanceof File)) return apiError(400, 'INVALID_REQUEST', 'Attach an image.', [{ field: 'file', issue: 'Required.' }])
     if (!['image/jpeg', 'image/png'].includes(file.type)) return apiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Use a JPEG or PNG.')
     if (file.size > 5 * 1024 * 1024) return apiError(413, 'PAYLOAD_TOO_LARGE', 'The image is over 5 MB.')
+    if (file.name.includes('damaged')) return accountError(400, 'Some fields are invalid.', { file: { code: 'INVALID_VALUE', message: 'The image is damaged' } })
     const logoUrl = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : `mock://logo/${file.name}`
     db.profile = { ...db.profile, logoUrl, version: db.profile.version + 1 }
     return HttpResponse.json(db.profile)

@@ -14,8 +14,9 @@ import { cx } from '@/utils/cx'
 export default function ProfilePage() {
   const profile = useProfile()
   const { user } = useAuthSession()
-  const { logout, pending: signingOut } = useLogout()
+  const { logout, pending: signingOut, error: signOutError } = useLogout()
   const [saves, setSaves] = useState(0)
+  const [justSaved, setJustSaved] = useState(false)
   const [reloads, setReloads] = useState(0)
   const [conflict, setConflict] = useState(false)
   const savedNote = useRef<HTMLDivElement>(null)
@@ -60,7 +61,7 @@ export default function ProfilePage() {
                   This profile changed elsewhere. Reload to see the latest.
                 </Notice>
               )}
-              {saves > 0 && !conflict && !reloads && (
+              {justSaved && (
                 <div ref={savedNote} tabIndex={-1} className="outline-none">
                   <StatusLine>Saved. This is what your account holds now.</StatusLine>
                 </div>
@@ -75,7 +76,9 @@ export default function ProfilePage() {
                     showStored(stored)
                     setReloads(0)
                     setSaves((count) => count + 1)
+                    setJustSaved(true)
                   }}
+                  onSubmit={() => setJustSaved(false)}
                   onConflict={() => setConflict(true)}
                 />
               )}
@@ -92,6 +95,7 @@ export default function ProfilePage() {
                     Sign out
                   </Button>
                 </div>
+                {signOutError && <StatusLine tone="error">{signOutError}</StatusLine>}
               </section>
             </div>
           </div>

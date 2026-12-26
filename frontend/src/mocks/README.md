@@ -12,14 +12,14 @@ Any email or phone with any password signs in. Some values reach the errors the 
 
 | Use | Result |
 |---|---|
-| Password starting with `wrong` | 401 `INVALID_CREDENTIALS`. The fifth failure within 60 s gives 429 `ACCOUNT_LOCKED` with `Retry-After` |
-| Identifier containing `unavailable` | 503 `AUTH_UNAVAILABLE` (sign-in service down, not wrong details) |
-| Identifier containing `inactive` | 403 `ACCOUNT_NOT_ACTIVATED` (also for an account just registered and not yet activated) |
-| Identifier containing `google` | 409 `SSO_ACCOUNT` |
+| Password starting with `wrong` | 401. The fifth failure within 60 s gives 429 without `Retry-After` (account locked) |
+| Identifier containing `unavailable` | 503 (sign-in service down, not wrong details) |
+| Identifier containing `inactive` | 403 (also for an account just registered and not yet activated) |
+| Identifier containing `busy` | 429 with `Retry-After` (the gateway's rate limit) |
 | Identifier containing `shortlived` | A 20-second access token, to watch the silent refresh |
-| Email starting with `reception` | Signed in as a receptionist |
-| Register with an email starting with `taken` | 409 `EMAIL_TAKEN` on the email field |
-| Activation token containing `expired` or `used` | 400 `TOKEN_EXPIRED` or 409 `TOKEN_USED` |
+| Register with an email starting with `taken`, or a phone number starting with `999` | 409 on that field, or on both |
+| Activation token containing `expired` | 400 (Account gives the same answer for an unknown token) |
+| Profile phone number starting with `999` | 409 on the phone field (another account has it) |
 | Google callback code containing `new` | `SIGNUP_REQUIRED`, then complete the profile. Any other code signs in |
 
 The session survives a reload (it stands in for the refresh cookie) and ends when you sign out or close the tab.
@@ -36,7 +36,7 @@ localStorage.removeItem('rs-mock-fail')                     // back to normal
 ## Profile behaviour
 
 - Saving checks `version` (409 `VERSION_CONFLICT`); a blank name, phone, address or country gives 400 with field details.
-- A logo must be JPEG or PNG (415) and at most 5 MB (413). The stored URL is a browser object URL, so it lasts until reload.
+- A logo must be JPEG or PNG (415) and at most 5 MB (413). A file name containing `damaged` answers 400. The stored URL is a browser object URL, so it lasts until reload.
 
 ## PMS plan behaviour
 

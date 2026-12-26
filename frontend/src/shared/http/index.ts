@@ -9,6 +9,7 @@
  */
 import { authPathsWithoutRefresh, credentialedPathPrefix, endpoints } from '@/config/endpoints'
 import { env } from '@/config/env'
+import { accountSettings } from '@/config/limits'
 import { sessionBridge } from '@/state'
 
 import { HttpClient } from './HttpClient'
@@ -17,6 +18,7 @@ export const http = new HttpClient({
   origin: env.gatewayUrl,
   session: sessionBridge,
   refreshPath: endpoints.auth.refresh,
+  accessTokenSeconds: accountSettings.accessTokenSeconds,
   noRefreshPaths: authPathsWithoutRefresh,
   credentialedPathPrefix,
 })

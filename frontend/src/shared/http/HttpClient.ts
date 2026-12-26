@@ -19,6 +19,8 @@ export interface HttpClientConfig {
   session: SessionPort
   /** Path of the refresh endpoint (the refresh token travels as an HttpOnly cookie). */
   refreshPath: string
+  /** How long a refreshed access token lasts; the refresh reply doesn't say. */
+  accessTokenSeconds: number
   /** Paths whose 401 means "wrong credentials", not "token expired": never refresh for them. */
   noRefreshPaths?: readonly string[]
   /** Paths that need cookies sent cross-origin (the refresh cookie). Prefix match. */
@@ -112,6 +114,7 @@ export class HttpClient {
   readonly #origin: string
   readonly #session: SessionPort
   readonly #refreshPath: string
+  readonly #accessTokenSeconds: number
   readonly #noRefreshPaths: ReadonlySet<string>
   readonly #credentialedPathPrefix?: string
   readonly #timeoutMs: number
@@ -126,6 +129,7 @@ export class HttpClient {
     this.#origin = config.origin
     this.#session = config.session
     this.#refreshPath = config.refreshPath
+    this.#accessTokenSeconds = config.accessTokenSeconds
     this.#noRefreshPaths = new Set([...(config.noRefreshPaths ?? []), config.refreshPath])
     this.#credentialedPathPrefix = config.credentialedPathPrefix
     this.#timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
@@ -224,7 +228,7 @@ export class HttpClient {
   refreshAccessToken(): Promise<RefreshResponse> {
     this.#refreshInFlight ??= (async () => {
       const { data } = await this.request<RefreshResponse>('POST', this.#refreshPath, { auth: false, retries: 0 })
-      if (typeof data?.accessToken !== 'string' || typeof data.expiresIn !== 'number') {
+      if (typeof data?.accessToken !== 'string') {
         throw new ApiError({
           kind: 'invalid-response',
           status: 200,
@@ -233,7 +237,7 @@ export class HttpClient {
           body: data,
         })
       }
-      this.#session.setAccessToken(data.accessToken, data.expiresIn)
+      this.#session.setAccessToken(data.accessToken, this.#accessTokenSeconds)
       this.#session.notify({ type: 'tokenRefreshed' })
       return data
     })().finally(() => {

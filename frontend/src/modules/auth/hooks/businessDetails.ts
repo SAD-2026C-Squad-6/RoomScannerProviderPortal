@@ -1,6 +1,6 @@
 import { dialCodes, findCountry } from '@/config/countries'
 import type { FormValidators } from '@/headless'
-import { toE164, validatePhone, validateRequired } from '@/utils/validation'
+import { phoneDigits, validatePhone, validateRequired } from '@/utils/validation'
 
 import type { BusinessDetails } from '../types'
 
@@ -32,7 +32,7 @@ export function toBusinessDetails(values: BusinessDetailsValues): BusinessDetail
   return {
     companyName: values.companyName.trim(),
     countryOfResidence: values.country!,
-    phone: toE164(findCountry(values.dialCountry)!.dialCode, values.phoneNumber),
+    phone: { dialCode: findCountry(values.dialCountry)!.dialCode, number: phoneDigits(values.phoneNumber) },
     address: values.address.trim(),
   }
 }

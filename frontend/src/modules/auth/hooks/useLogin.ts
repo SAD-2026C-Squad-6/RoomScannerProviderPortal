@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { dialCodes } from '@/config/countries'
+import { accountSettings } from '@/config/limits'
 import { useForm } from '@/headless'
+import { toSubmitFailure } from '@/shared/errors'
 import { useSessionActions, useSessionState } from '@/state'
 import { identifierKind, splitInternationalPhone } from '@/utils/validation'
 
 import { LoginFailure, type LoginFailureReason } from '../errors'
 import { authService } from '../services'
 import { useResendActivation } from './useResendActivation'
-
-/** The server locks sign-in after 5 failures within 60 s (PP-LOGIN-M02); this mirrors it for the hint. */
-const MAX_TRIES = 5
 
 interface LoginValues {
   identifier: string
@@ -19,7 +18,7 @@ interface LoginValues {
 
 export interface LoginProblem {
   reason: LoginFailureReason
-  /** For "invalid": tries left before sign-in pauses (counted here; the server decides). */
+  /** For "invalid": tries left before sign-in pauses (counted here as a hint; the server decides). */
   triesLeft?: number
   /** For "inactive": the email the link went to. */
   email?: string
@@ -33,7 +32,7 @@ function validateIdentifier(value: string): string | null {
   return trimmed.includes('@') ? null : 'Enter an email like name@business.com.'
 }
 
-/** Seconds left on a lock, counting down once a second. Call sync() when the lock is set. */
+/** Seconds left to wait, counting down once a second. Call sync() when the wait is set. */
 function useCountdown(until: number | null) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -47,16 +46,17 @@ function useCountdown(until: number | null) {
 
 /**
  * Sign-in form behaviour: validates, signs in, and turns each failure into a distinct problem
- * (wrong details, locked with a countdown, email not confirmed, Google account, service down).
+ * (wrong details, account locked, too many requests with a countdown, email not confirmed, service
+ * down).
  */
 export function useLogin() {
   const { startSession } = useSessionActions()
   const { endReason } = useSessionState()
   const [problem, setProblem] = useState<LoginProblem | null>(null)
-  const [lockedUntil, setLockedUntil] = useState<number | null>(null)
-  const failures = useRef(new Map<string, number>())
-  const { seconds: lockSeconds, sync: syncClock } = useCountdown(lockedUntil)
-  const locked = lockSeconds > 0
+  const [waitUntil, setWaitUntil] = useState<number | null>(null)
+  const failures = useRef(new Map<string, { count: number; lastAt: number }>())
+  const { seconds: waitSeconds, sync: syncClock } = useCountdown(waitUntil)
+  const waiting = waitSeconds > 0
 
   const form = useForm<LoginValues>({
     initialValues: { identifier: '', password: '' },
@@ -65,12 +65,8 @@ export function useLogin() {
       password: (value) => (value ? null : 'Enter your password.'),
     },
     onSubmit: async ({ identifier, password }) => {
-      if (locked) return
-      if (lockedUntil !== null) {
-        // The pause is over: start counting tries again.
-        failures.current.clear()
-        setLockedUntil(null)
-      }
+      if (waiting) return
+      setWaitUntil(null)
       setProblem(null)
       const trimmed = identifier.trim()
       const kind = identifierKind(trimmed)
@@ -83,25 +79,34 @@ export function useLogin() {
       } catch (error) {
         if (!(error instanceof LoginFailure)) throw error
         if (error.reason === 'invalid') {
-          const count = (failures.current.get(normalised) ?? 0) + 1
-          failures.current.set(normalised, count)
-          setProblem({ reason: 'invalid', triesLeft: Math.max(0, MAX_TRIES - count) })
-        } else if (error.reason === 'locked' || error.reason === 'rate-limited') {
+          const now = Date.now()
+          const last = failures.current.get(normalised)
+          const forgotten = !last || now - last.lastAt >= accountSettings.signInTryWindowSeconds * 1000
+          const count = forgotten ? 1 : last.count + 1
+          failures.current.set(normalised, { count, lastAt: now })
+          // An email without an account is never locked, so stop counting instead of saying "0 left".
+          const triesLeft = accountSettings.signInTries - count
+          setProblem({ reason: 'invalid', triesLeft: triesLeft > 0 ? triesLeft : undefined })
+        } else if (error.reason === 'locked') {
+          // Only this account is locked: the form stays usable for another one.
+          failures.current.delete(normalised)
+          setProblem({ reason: 'locked' })
+        } else if (error.reason === 'rate-limited') {
           syncClock()
-          setLockedUntil(Date.now() + (error.retryAfterSeconds ?? 60) * 1000)
-          setProblem({ reason: error.reason })
+          setWaitUntil(Date.now() + (error.retryAfterSeconds ?? 60) * 1000)
+          setProblem({ reason: 'rate-limited' })
         } else {
           setProblem({ reason: error.reason, email: kind === 'EMAIL' ? normalised : undefined })
         }
       }
     },
+    mapError: (error) => toSubmitFailure(error),
   })
 
-  // A lock message disappears by itself when the pause is over.
-  const lockProblem = problem?.reason === 'locked' || problem?.reason === 'rate-limited'
-  const shownProblem = lockProblem && !locked ? null : problem
+  // The "too many requests" message disappears by itself when the wait is over.
+  const shownProblem = problem?.reason === 'rate-limited' && !waiting ? null : problem
 
   const { state: resend, resend: resendActivation } = useResendActivation(problem?.email)
 
-  return { form, problem: shownProblem, locked, lockSeconds, sessionExpired: endReason === 'expired', resend, resendActivation }
+  return { form, problem: shownProblem, waiting, waitSeconds, sessionExpired: endReason === 'expired', resend, resendActivation }
 }

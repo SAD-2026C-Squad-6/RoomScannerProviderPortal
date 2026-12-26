@@ -16,7 +16,7 @@ export interface LoginFormProps {
 
 /** Sign in with email or phone and password (PP-LOGIN-S01, M02, U06). */
 export function LoginForm({ before }: LoginFormProps) {
-  const { form, problem, locked, lockSeconds, sessionExpired, resend, resendActivation } = useLogin()
+  const { form, problem, waiting, waitSeconds, sessionExpired, resend, resendActivation } = useLogin()
   const titleId = useId()
 
   return (
@@ -30,7 +30,7 @@ export function LoginForm({ before }: LoginFormProps) {
         </Notice>
       )}
       {before}
-      {problem && <LoginProblemNotice problem={problem} lockSeconds={lockSeconds} resend={resend} onResend={() => void resendActivation()} />}
+      {problem && <LoginProblemNotice problem={problem} waitSeconds={waitSeconds} resend={resend} onResend={() => void resendActivation()} />}
       <TextField
         label="Email or phone"
         size="lg"
@@ -41,7 +41,7 @@ export function LoginForm({ before }: LoginFormProps) {
         {...form.input('identifier')}
       />
       <PasswordField label="Password" size="lg" autoComplete="current-password" error={form.errors.password} {...form.input('password')} />
-      <Button type="submit" size="xl" loading={form.submitting} loadingText="Signing in…" aria-disabled={locked || undefined} disabled={locked}>
+      <Button type="submit" size="xl" loading={form.submitting} loadingText="Signing in…" aria-disabled={waiting || undefined} disabled={waiting}>
         Sign in
       </Button>
       <p className={authCardStyles.footer}>

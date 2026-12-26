@@ -25,7 +25,13 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
-        '/api': { target: gatewayUrl, changeOrigin: true },
+        '/api': {
+          target: gatewayUrl,
+          changeOrigin: true,
+          // The gateway only accepts calls from the deployed website's address and refuses this
+          // port's, so the proxy sends the gateway's own address instead.
+          headers: { origin: new URL(gatewayUrl).origin },
+        },
       },
     },
     test: {

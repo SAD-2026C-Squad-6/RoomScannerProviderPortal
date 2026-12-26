@@ -1,5 +1,5 @@
 import { endpoints } from '@/config/endpoints'
-import type { ListingRoom, ListingRoomImages, Page, RatingStatistics, RoomDetail, SearchPage, SessionResponse, SsoExchangeResponse } from '@/shared/contract'
+import type { AccessTokenResponse, ListingRoom, ListingRoomImages, Page, ProfileDto, RatingStatistics, RoomDetail, SearchPage, SessionResponse, SsoExchangeResponse } from '@/shared/contract'
 import { ApiError } from '@/shared/http/ApiError'
 import { HttpClient, type SessionPort } from '@/shared/http/HttpClient'
 
@@ -20,6 +20,7 @@ function client() {
     origin: location.origin,
     session,
     refreshPath: endpoints.auth.refresh,
+    accessTokenSeconds: 900,
     noRefreshPaths: [endpoints.auth.login, endpoints.auth.refresh, endpoints.auth.register],
     credentialedPathPrefix: '/api/v1/auth/',
     retries: 0,
@@ -39,7 +40,7 @@ async function failure(promise: Promise<unknown>): Promise<ApiError> {
 
 async function signedIn() {
   const api = client()
-  const data = await api.http.post<SessionResponse>(endpoints.auth.login, { identifierType: 'EMAIL', identifier: 'owner@sunrise.vn', password: 'any' })
+  const data = await api.http.post<AccessTokenResponse>(endpoints.auth.login, { email: 'owner@sunrise.vn', password: 'any' })
   api.setToken(data.accessToken)
   return api
 }
@@ -61,41 +62,43 @@ afterAll(() => mockServer.close())
 describe('mock auth', () => {
   it('signs in with any details and restores the session on refresh', async () => {
     const api = await signedIn()
-    const data = await api.http.post<SessionResponse>(endpoints.auth.refresh)
-    expect(data.user.email).toBe('owner@sunrise.vn')
-    expect(data.expiresIn).toBe(900)
+    expect((await api.http.get<ProfileDto>(endpoints.account.me)).email).toBe('owner@sunrise.vn')
+    resetMockDb() // as a page reload does
+    const data = await api.http.post<AccessTokenResponse>(endpoints.auth.refresh)
+    expect(data).toEqual({ accessToken: expect.any(String) })
+    api.setToken(data.accessToken)
+    expect((await api.http.get<ProfileDto>(endpoints.account.me)).email).toBe('owner@sunrise.vn')
     await api.http.post(endpoints.auth.logout)
     expect((await failure(api.http.post(endpoints.auth.refresh))).status).toBe(401)
   })
 
   it('locks sign-in after five wrong passwords in a minute (PP-LOGIN-M02)', async () => {
     const { http } = client()
-    const attempt = () => http.post(endpoints.auth.login, { identifierType: 'EMAIL', identifier: 'a@b.vn', password: 'wrong' })
-    for (let index = 0; index < 4; index += 1) expect((await failure(attempt())).code).toBe('INVALID_CREDENTIALS')
+    const attempt = () => http.post(endpoints.auth.login, { email: 'a@b.vn', password: 'wrong' })
+    for (let index = 0; index < 4; index += 1) expect((await failure(attempt())).status).toBe(401)
     const locked = await failure(attempt())
     expect(locked.status).toBe(429)
-    expect(locked.code).toBe('ACCOUNT_LOCKED')
-    expect(locked.retryAfterSeconds).toBeGreaterThan(0)
+    expect(locked.retryAfterSeconds).toBeUndefined()
   })
 
   it.each([
-    ['unavailable@b.vn', 503, 'AUTH_UNAVAILABLE'],
-    ['inactive@b.vn', 403, 'ACCOUNT_NOT_ACTIVATED'],
-    ['google@b.vn', 409, 'SSO_ACCOUNT'],
-  ])('%s → %i %s', async (identifier, status, code) => {
-    const error = await failure(client().http.post(endpoints.auth.login, { identifierType: 'EMAIL', identifier, password: 'x' }))
-    expect([error.status, error.code]).toEqual([status, code])
+    ['unavailable@b.vn', 503, undefined],
+    ['inactive@b.vn', 403, undefined],
+    ['busy@b.vn', 429, 5],
+  ])('%s → %i, wait %s', async (email, status, retryAfterSeconds) => {
+    const error = await failure(client().http.post(endpoints.auth.login, { email, password: 'x' }))
+    expect([error.status, error.retryAfterSeconds]).toEqual([status, retryAfterSeconds])
   })
 
   it('registers, refuses a taken email and needs activation first', async () => {
     const { http } = client()
-    const form = { email: 'new@host.vn', phone: '+84912345678', residenceCountry: 'VN', companyName: 'New', address: '1 Road', password: 'Valid#Pass1' }
+    const form = { email: 'new@host.vn', phoneDialCode: '+84', phoneNumber: '912345678', country: 'VN', companyName: 'New', address: '1 Road', password: 'Valid#Pass1', repeatPassword: 'Valid#Pass1' }
     expect((await http.request('POST', endpoints.auth.register, { body: form })).status).toBe(201)
-    expect((await failure(http.post(endpoints.auth.login, { identifierType: 'EMAIL', identifier: 'new@host.vn', password: 'x' }))).code).toBe('ACCOUNT_NOT_ACTIVATED')
+    expect((await failure(http.post(endpoints.auth.login, { email: 'new@host.vn', password: 'x' }))).status).toBe(403)
     const taken = await failure(http.post(endpoints.auth.register, { ...form, email: 'taken@host.vn' }))
-    expect(taken.fieldErrors.email).toMatch(/already exists/)
+    expect(taken.fieldErrors.email).toMatch(/already been registered/)
     await http.post(endpoints.auth.activate, { token: 'abc' })
-    expect((await http.post<SessionResponse>(endpoints.auth.login, { identifierType: 'EMAIL', identifier: 'new@host.vn', password: 'x' })).user.email).toBe('new@host.vn')
+    expect((await http.post<AccessTokenResponse>(endpoints.auth.login, { email: 'new@host.vn', password: 'x' })).accessToken).toBeTruthy()
   })
 
   it('asks a new Google user to complete the profile', async () => {

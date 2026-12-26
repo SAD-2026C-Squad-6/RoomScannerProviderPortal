@@ -53,17 +53,18 @@ export const endpoints = {
   ratings: '/api/v1/ratings',
 
   /**
-   * Account Service auth. NOT in the contract yet: these follow the proposal in
-   * frontend/context.md §10 until the Account contract is published. The HTTP library uses `refresh` for the 401 → refresh cycle.
+   * Account Service auth. The HTTP library uses `refresh` for the 401 → refresh cycle.
+   * Login, activate and refresh match Account; the other paths still follow the older proposal.
    */
   auth: {
-    register: '/api/v1/auth/register',
+    register: '/api/v1/auth/form-register',
     activate: '/api/v1/auth/activate',
     resendActivation: '/api/v1/auth/activation-emails',
-    login: '/api/v1/auth/login',
+    login: '/api/v1/auth/form-sign-in',
     /** Rotates the refresh token (HttpOnly cookie) and returns a new access JWE. */
     refresh: '/api/v1/auth/refresh',
-    logout: '/api/v1/auth/logout',
+    /** Ends the session: the access token stops working and the refresh cookie is deleted. Repeatable. */
+    logout: '/api/v1/auth/sign-out',
     /** Full-page navigation (not XHR) to start Google OIDC. */
     googleStart: '/api/v1/auth/sso/google',
     /** One-time code from the SSO callback → session, or SIGNUP_REQUIRED + ticket. */

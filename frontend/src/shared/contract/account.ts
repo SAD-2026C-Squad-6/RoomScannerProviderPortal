@@ -3,7 +3,7 @@
  * frontend/context.md §10.2 (and the Catalogue conventions: full /api/v1 paths, `version` in the
  * body, error envelope { code, message, details }). Reconcile when Account publishes its contract.
  */
-import type { ProviderCategory, UtcTimestamp } from './catalogue'
+import type { UtcTimestamp } from './catalogue'
 
 export type AuthMethod = 'LOCAL' | 'GOOGLE'
 export type AccountRole = 'PROVIDER' | 'RECEPTIONIST'
@@ -19,7 +19,12 @@ export interface SessionUserDto {
   pmsEntitled: boolean
 }
 
-/** Login, refresh and SSO exchange (signed in). The refresh token travels as an HttpOnly cookie. */
+/** Sign-in and refresh. The refresh token travels as an HttpOnly cookie; the user is read from the profile. */
+export interface AccessTokenResponse {
+  accessToken: string
+}
+
+/** SSO exchange (older proposal). */
 export interface SessionResponse {
   accessToken: string
   /** Seconds until the access token expires. */
@@ -27,25 +32,27 @@ export interface SessionResponse {
   user: SessionUserDto
 }
 
-export interface LoginRequest {
-  identifierType: 'EMAIL' | 'PHONE'
-  /** Email, or the phone as +<dial code><digits> (PP-REG-M03). */
-  identifier: string
+/** An email, or a phone number with its dial code (PP-LOGIN-S01). */
+export interface SignInRequest {
+  email?: string
+  /** With the plus sign, e.g. +84. */
+  phoneDialCode?: string
+  phoneNumber?: string
   password: string
 }
 
+/** Answered with an empty 201. A 409 has an error on each of `email` and `phoneNumber` that is taken. */
 export interface RegisterRequest {
   email: string
-  /** +<dial code><digits>. */
-  phone: string
-  residenceCountry: string
+  /** With the plus sign, e.g. +84. */
+  phoneDialCode: string
+  phoneNumber: string
+  /** Country of residence, ISO 3166-1 alpha-2. */
+  country: string
   companyName: string
   address: string
   password: string
-}
-
-export interface RegisterResponse {
-  email: string
+  repeatPassword: string
 }
 
 export interface ActivateRequest {
@@ -74,36 +81,41 @@ export interface CompleteProfileRequest {
 
 /** Login and auth error codes the UI tells apart (PP-LOGIN-M02, U06). */
 export const AuthErrorCode = {
-  INVALID_CREDENTIALS: 'INVALID_CREDENTIALS',
-  ACCOUNT_NOT_ACTIVATED: 'ACCOUNT_NOT_ACTIVATED',
-  ACCOUNT_LOCKED: 'ACCOUNT_LOCKED',
-  SSO_ACCOUNT: 'SSO_ACCOUNT',
-  EMAIL_TAKEN: 'EMAIL_TAKEN',
-  TOKEN_EXPIRED: 'TOKEN_EXPIRED',
-  TOKEN_USED: 'TOKEN_USED',
   TICKET_EXPIRED: 'TICKET_EXPIRED',
-  AUTH_UNAVAILABLE: 'AUTH_UNAVAILABLE',
 } as const
 
+/** The accommodation categories in Account's names; the Catalogue spells them as ProviderCategory. */
+export type ProviderType = 'RESORT' | 'HOTEL' | 'MOTEL_HOSTEL' | 'HOMESTAY'
+
+/** GET /account/me, and what Account answers after a save or a new logo. */
 export interface ProfileDto {
   id: string
   email: string
+  /** With the plus sign, e.g. +84. */
+  phoneDialCode: string
+  phoneNumber: string
+  /** ISO 3166-1 alpha-2. */
+  country: string
   companyName: string
-  phone: string
   address: string
-  countryOfResidence: string
-  providerCategory: ProviderCategory | null
+  /** Null until the provider sets it. */
+  providerType: ProviderType | null
+  /** Null until a logo is uploaded. */
   logoUrl: string | null
-  authMethod: AuthMethod
+  authProvider: AuthMethod
+  /** Sent back with a save, to notice a change made in between. */
   version: number
 }
 
+/** PATCH /account/me. A field left out keeps its stored value. */
 export interface PatchProfileRequest {
+  phoneDialCode?: string
+  phoneNumber?: string
+  country?: string
   companyName?: string
-  phone?: string
   address?: string
-  countryOfResidence?: string
-  providerCategory?: ProviderCategory
+  providerType?: ProviderType
+  /** The version the host was looking at. */
   version: number
 }
 

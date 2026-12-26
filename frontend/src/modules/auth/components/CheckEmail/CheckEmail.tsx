@@ -43,7 +43,7 @@ export function CheckEmail({ email }: CheckEmailProps) {
         </div>
       )}
       <p className={authCardStyles.footer}>
-        Wrong email? <Link to={paths.register}>Create the account again</Link> with the right one.
+        Wrong email? <Link to={paths.register}>Create the account again</Link> with the right one and a different phone number.
       </p>
     </section>
   )

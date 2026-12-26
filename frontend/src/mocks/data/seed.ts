@@ -48,12 +48,13 @@ export const profile: ProfileDto = {
   id: PROVIDER_ID,
   email: 'owner@sunrisehomestay.vn',
   companyName: 'Sunrise Homestay',
-  phone: '+84912345678',
+  phoneDialCode: '+84',
+  phoneNumber: '912345678',
   address: '12 Tran Hung Dao, Da Lat',
-  countryOfResidence: 'VN',
-  providerCategory: 'Homestay',
+  country: 'VN',
+  providerType: 'HOMESTAY',
   logoUrl: null,
-  authMethod: 'LOCAL',
+  authProvider: 'LOCAL',
   version: 1,
 }
 

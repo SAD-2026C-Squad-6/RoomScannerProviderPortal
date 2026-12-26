@@ -25,15 +25,11 @@ export function userFromProfile(profile: ProfileDto, pmsEntitled = false): AuthU
     email: profile.email,
     companyName: profile.companyName,
     role: 'PROVIDER',
-    authMethod: profile.authMethod,
-    countryOfResidence: profile.countryOfResidence,
+    authMethod: profile.authProvider,
+    countryOfResidence: profile.country,
+    logoUrl: profile.logoUrl,
     pmsEntitled,
   }
-}
-
-export function isSessionUserDto(value: unknown): value is SessionUserDto {
-  const user = value as Partial<SessionUserDto> | null
-  return typeof user?.id === 'string' && typeof user.email === 'string'
 }
 
 export function toAuthSession(dto: SessionResponse): AuthSession {

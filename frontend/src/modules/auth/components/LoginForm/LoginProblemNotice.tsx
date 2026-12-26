@@ -1,10 +1,11 @@
+import { accountSettings } from '@/config/limits'
 import { Button, Notice } from '@/ui'
 
 import type { LoginProblem, ResendState } from '../../hooks'
 
 interface Props {
   problem: LoginProblem
-  lockSeconds: number
+  waitSeconds: number
   resend: ResendState
   onResend: () => void
 }
@@ -27,25 +28,26 @@ function Countdown({ value }: { value: number }) {
 }
 
 /** One message per failure, so the host knows what happened and what to do (Sign-in errors artboard). */
-export function LoginProblemNotice({ problem, lockSeconds, resend, onResend }: Props) {
+export function LoginProblemNotice({ problem, waitSeconds, resend, onResend }: Props) {
   switch (problem.reason) {
     case 'invalid':
       return (
         <Notice tone="error">
           <strong>That email or phone and password don’t match.</strong>{' '}
-          {problem.triesLeft !== undefined && problem.triesLeft < 5 && `${problem.triesLeft} of 5 tries left before sign-in pauses.`}
+          {problem.triesLeft !== undefined && `${problem.triesLeft} of ${accountSettings.signInTries} tries left before sign-in pauses.`} Signed up with
+          Google? Use Continue with Google instead.
         </Notice>
       )
     case 'locked':
       return (
         <Notice tone="warning">
-          <strong>Too many tries.</strong> Sign-in is paused for <Countdown value={lockSeconds} /> to keep your account safe.
+          <strong>Too many tries.</strong> This account is temporarily restricted. Try again later.
         </Notice>
       )
     case 'rate-limited':
       return (
         <Notice tone="warning">
-          <strong>Too many requests.</strong> Wait <Countdown value={lockSeconds} /> and try again.
+          <strong>Too many requests.</strong> Wait <Countdown value={waitSeconds} /> and try again.
         </Notice>
       )
     case 'inactive':
@@ -62,12 +64,6 @@ export function LoginProblemNotice({ problem, lockSeconds, resend, onResend }: P
         >
           <strong>Confirm your email first.</strong> We sent a link to {problem.email ?? 'your email'} when you signed up.
           {resend === 'failed' && ' The link couldn’t be sent. Try again in a minute.'}
-        </Notice>
-      )
-    case 'sso':
-      return (
-        <Notice tone="info" role="alert">
-          <strong>This account signs in with Google.</strong> Use Continue with Google instead of a password.
         </Notice>
       )
     case 'unavailable':

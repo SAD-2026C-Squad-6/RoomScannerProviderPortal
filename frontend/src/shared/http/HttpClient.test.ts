@@ -64,6 +64,7 @@ function setup(responder: (url: string, init: RequestInit) => Response | Promise
     origin,
     session,
     refreshPath: endpoints.auth.refresh,
+    accessTokenSeconds: 900,
     noRefreshPaths: [endpoints.auth.login],
     credentialedPathPrefix: '/api/v1/auth/',
     fetch: fetchMock as unknown as typeof fetch,
@@ -365,7 +366,7 @@ describe('http client — token refresh', () => {
 
   it('refreshes once on 401 and resends with the new token', async () => {
     const { client, session, headersOf } = setup((url, init) => {
-      if (isRefresh(url)) return json({ accessToken: 'token-2', expiresIn: 900 })
+      if (isRefresh(url)) return json({ accessToken: 'token-2' })
       return new Headers(init.headers).get('Authorization') === 'Bearer token-2' ? json({ ok: true }) : unauthorized()
     })
 
@@ -381,7 +382,7 @@ describe('http client — token refresh', () => {
       if (isRefresh(url)) {
         refreshes += 1
         await new Promise((r) => setTimeout(r, 5))
-        return json({ accessToken: 'token-2', expiresIn: 900 })
+        return json({ accessToken: 'token-2' })
       }
       return new Headers(init.headers).get('Authorization') === 'Bearer token-2' ? json({ ok: true }) : unauthorized()
     })
@@ -422,20 +423,27 @@ describe('http client — token refresh', () => {
   })
 
   it('ends the session if a freshly refreshed token is rejected too', async () => {
-    const { client, session } = setup((url) => (isRefresh(url) ? json({ accessToken: 'token-2', expiresIn: 900 }) : unauthorized()))
+    const { client, session } = setup((url) => (isRefresh(url) ? json({ accessToken: 'token-2' }) : unauthorized()))
     await expect(client.get(endpoints.catalogue.rooms)).rejects.toMatchObject({ code: ApiErrorCode.SESSION_EXPIRED })
     expect(session.events.at(-1)).toEqual({ type: 'expired' })
   })
 
   it('refreshes ahead of time when the token is about to expire', async () => {
     const { client, session, headersOf, urlOf } = setup((url) =>
-      isRefresh(url) ? json({ accessToken: 'token-2', expiresIn: 900 }) : json({ ok: true }),
+      isRefresh(url) ? json({ accessToken: 'token-2' }) : json({ ok: true }),
     )
     session.setExpiring(true)
 
     await client.get(endpoints.catalogue.rooms)
     expect(urlOf(0)).toBe(endpoints.auth.refresh)
     expect(headersOf(1).get('Authorization')).toBe('Bearer token-2')
+  })
+
+  it('gives a refreshed token the configured lifetime, as the reply has none', async () => {
+    const { client, session } = setup(() => json({ accessToken: 'token-2' }))
+    const setAccessToken = vi.spyOn(session, 'setAccessToken')
+    await client.refreshAccessToken()
+    expect(setAccessToken).toHaveBeenCalledWith('token-2', 900)
   })
 
   it('rejects a refresh response without a token', async () => {
@@ -554,7 +562,7 @@ describe('http client — review regressions', () => {
 
   it('still refreshes for an anonymous call (no token sent) so a start-up session can be restored', async () => {
     const { client, session } = setup((url, init) => {
-      if (isRefresh(url)) return json({ accessToken: 'token-2', expiresIn: 900 })
+      if (isRefresh(url)) return json({ accessToken: 'token-2' })
       return new Headers(init.headers).get('Authorization') === 'Bearer token-2' ? json({ ok: true }) : unauthorized()
     })
     session.notify({ type: 'expired' }) // start with no token

@@ -10,7 +10,7 @@ import { googleAuthService } from './googleAuthService'
 
 setupMockApi()
 
-const details: BusinessDetails = { companyName: 'Lotus Stay', phone: '+66812345678', countryOfResidence: 'TH', address: '9 Nimman Rd, Chiang Mai' }
+const details: BusinessDetails = { companyName: 'Lotus Stay', phone: { dialCode: '+66', number: '812345678' }, countryOfResidence: 'TH', address: '9 Nimman Rd, Chiang Mai' }
 const failureOf = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => error)
 const mutableEnv = env as { apiMock: boolean; gatewayUrl: string }
 
@@ -62,7 +62,7 @@ describe('googleAuthService (PP-REG-U01, U02, PP-LOGIN-U01)', () => {
     await googleAuthService.exchange('code-new-2')
     const session = await googleAuthService.completeSignup('ticket-code-new-2', details)
     expect(session.user).toMatchObject({ email: 'new.host@gmail.com', authMethod: 'GOOGLE' })
-    expect(db.profile).toMatchObject({ companyName: 'Lotus Stay', countryOfResidence: 'TH' })
+    expect(db.profile).toMatchObject({ companyName: 'Lotus Stay', country: 'TH', phoneDialCode: '+66', phoneNumber: '812345678' })
     expect(googleAuthService.pendingSignup()).toBeNull()
   })
 
@@ -70,7 +70,7 @@ describe('googleAuthService (PP-REG-U01, U02, PP-LOGIN-U01)', () => {
     const expired = (await failureOf(googleAuthService.completeSignup('ticket-expired', details))) as FormRejection
     expect(expired).toBeInstanceOf(FormRejection)
     expect(expired).toMatchObject({ reason: 'expired', formMessage: 'This sign-up step expired. Continue with Google again.' })
-    const missing = (await failureOf(googleAuthService.completeSignup('ticket-ok', { ...details, phone: '', countryOfResidence: '' }))) as FormRejection
+    const missing = (await failureOf(googleAuthService.completeSignup('ticket-ok', { ...details, phone: { dialCode: '', number: '' }, countryOfResidence: '' }))) as FormRejection
     expect(missing.fields).toEqual({ phoneNumber: 'Required.', country: 'Required.' })
   })
 })

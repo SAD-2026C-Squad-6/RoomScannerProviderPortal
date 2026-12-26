@@ -4,19 +4,22 @@
  */
 import { http, HttpResponse } from 'msw'
 
+import { dialCodes } from '@/config/countries'
 import { endpoints } from '@/config/endpoints'
 import {
   AuthErrorCode,
+  type AccessTokenResponse,
   type CompleteProfileRequest,
-  type LoginRequest,
   type RegisterRequest,
   type SessionResponse,
   type SessionUserDto,
+  type SignInRequest,
   type SsoExchangeResponse,
 } from '@/shared/contract'
+import { splitInternationalPhone } from '@/utils/validation'
 
 import { db } from '../db'
-import { apiError, issueToken, latency, readJson, serviceDown } from '../respond'
+import { accountError, apiError, issueToken, latency, readJson, serviceDown } from '../respond'
 
 const SESSION_KEY = 'rs-mock-session'
 const LOCK_WINDOW_MS = 60_000
@@ -53,9 +56,9 @@ function userFor(email: string, authMethod: SessionUserDto['authMethod'] = 'LOCA
     id: db.profile.id,
     email: email || db.profile.email,
     companyName: db.profile.companyName,
-    role: email.startsWith('reception') ? 'RECEPTIONIST' : 'PROVIDER',
+    role: 'PROVIDER',
     authMethod,
-    countryOfResidence: db.profile.countryOfResidence,
+    countryOfResidence: db.profile.country,
     pmsEntitled: db.pms.status === 'ACTIVE',
   }
 }
@@ -67,46 +70,52 @@ function recentFailures(identifier: string) {
   return recent
 }
 
-function lockedResponse(failures: number[]) {
-  const retryAfter = Math.max(1, Math.ceil((failures[0]! + LOCK_WINDOW_MS - Date.now()) / 1000))
-  return apiError(429, AuthErrorCode.ACCOUNT_LOCKED, 'Too many failed attempts.', undefined, { 'Retry-After': String(retryAfter) })
+/** Like Account, without Retry-After: only the gateway's rate limit says how long to wait. */
+function lockedResponse() {
+  return accountError(429, 'Too many failed sign-ins. This account is locked for now. Please try again later')
 }
 
 export const authHandlers = [
   http.post(endpoints.auth.login, async ({ request }) => {
     await latency()
-    const body = await readJson<LoginRequest>(request)
-    const identifier = (body?.identifier ?? '').trim().toLowerCase()
-    if (!identifier || !body?.password || (body.identifierType !== 'EMAIL' && body.identifierType !== 'PHONE')) {
-      return apiError(400, 'INVALID_REQUEST', 'Enter your email or phone and password.', [
-        ...(identifier ? [] : [{ field: 'identifier', issue: 'Required.' }]),
-        ...(body?.password ? [] : [{ field: 'password', issue: 'Required.' }]),
-      ])
+    const body = await readJson<SignInRequest>(request)
+    const signInEmail = (body?.email ?? '').trim().toLowerCase()
+    const identifier = signInEmail || `${body?.phoneDialCode ?? ''}${body?.phoneNumber ?? ''}`
+    if (!identifier || !body?.password) {
+      return accountError(400, 'Some fields are invalid.', {
+        ...(identifier ? {} : { email: { code: 'INVALID_VALUE', message: 'Required.' } }),
+        ...(body?.password ? {} : { password: { code: 'INVALID_VALUE', message: 'Required.' } }),
+      })
     }
     const down = serviceDown('auth')
-    if (down || identifier.includes('unavailable')) return down ?? apiError(503, AuthErrorCode.AUTH_UNAVAILABLE, 'Sign-in is unavailable right now.')
+    if (down || identifier.includes('unavailable')) return down ?? accountError(503, 'Sign-in is temporarily unavailable. Try again shortly.')
+    if (identifier.includes('busy')) return accountError(429, 'Too many requests. Try again in 5 s.', undefined, { 'Retry-After': '5' })
 
     const failures = recentFailures(identifier)
-    if (failures.length >= MAX_FAILURES) return lockedResponse(failures)
+    if (failures.length >= MAX_FAILURES) return lockedResponse()
     if (body.password.startsWith('wrong')) {
       failures.push(Date.now())
-      if (failures.length >= MAX_FAILURES) return lockedResponse(failures)
-      return apiError(401, AuthErrorCode.INVALID_CREDENTIALS, 'Email/phone or password is incorrect.')
+      if (failures.length >= MAX_FAILURES) return lockedResponse()
+      return accountError(401, 'The email, phone number or password is incorrect')
     }
     if (identifier.includes('inactive') || db.pendingActivation.has(identifier))
-      return apiError(403, AuthErrorCode.ACCOUNT_NOT_ACTIVATED, 'Activate your account first.')
-    if (identifier.includes('google')) return apiError(409, AuthErrorCode.SSO_ACCOUNT, 'This account uses Google sign-in.')
+      return accountError(403, 'Your account is not activated yet. Please open the link in the activation email')
 
     db.failedLogins.delete(identifier)
-    const email = body.identifierType === 'EMAIL' ? identifier : db.profile.email
-    return HttpResponse.json(sessionFor(userFor(email), identifier))
+    // The profile read next is this user's.
+    db.profile = { ...db.profile, email: signInEmail || db.profile.email }
+    const reply: AccessTokenResponse = { accessToken: sessionFor(userFor(db.profile.email), identifier).accessToken }
+    return HttpResponse.json(reply)
   }),
 
   http.post(endpoints.auth.refresh, async () => {
     await latency()
     const user = storedSession()
     if (!user) return apiError(401, 'UNAUTHORIZED', 'No session.')
-    return HttpResponse.json(sessionFor(user, user.email))
+    // The mock data starts over on a reload, so make the profile read next this user's again.
+    db.profile = { ...db.profile, email: user.email, authProvider: user.authMethod }
+    const reply: AccessTokenResponse = { accessToken: sessionFor(user, user.email).accessToken }
+    return HttpResponse.json(reply)
   }),
 
   http.post(endpoints.auth.logout, async () => {
@@ -120,26 +129,26 @@ export const authHandlers = [
     const down = serviceDown('auth')
     if (down) return down
     const body = await readJson<RegisterRequest>(request)
-    const required: (keyof RegisterRequest)[] = ['email', 'phone', 'residenceCountry', 'companyName', 'address', 'password']
+    const required: (keyof RegisterRequest)[] = ['email', 'phoneDialCode', 'phoneNumber', 'country', 'companyName', 'address', 'password', 'repeatPassword']
     const missing = required.filter((field) => !String(body?.[field] ?? '').trim())
-    if (missing.length) return apiError(400, 'INVALID_REQUEST', 'Some details are missing.', missing.map((field) => ({ field, issue: 'Required.' })))
+    if (missing.length) return accountError(400, 'Some fields are invalid.', Object.fromEntries(missing.map((field) => [field, { code: 'REQUIRED', message: 'Required' }])))
     const email = body!.email!.trim().toLowerCase()
-    if (email.startsWith('taken'))
-      return apiError(409, AuthErrorCode.EMAIL_TAKEN, 'An account with this email already exists.', [
-        { field: 'email', issue: 'An account with this email already exists.' },
-      ])
+    const taken = {
+      ...(email.startsWith('taken') && { email: { code: 'OCCUPIED', message: 'Email has already been registered' } }),
+      ...(body!.phoneNumber!.startsWith('999') && { phoneNumber: { code: 'OCCUPIED', message: 'Phone number has already been registered' } }),
+    }
+    if (Object.keys(taken).length) return accountError(409, 'Some fields are already in use.', taken)
     db.pendingActivation.add(email)
-    return HttpResponse.json({ email }, { status: 201 })
+    return new HttpResponse(null, { status: 201 })
   }),
 
   http.post(endpoints.auth.activate, async ({ request }) => {
     await latency()
     const token = (await readJson<{ token: string }>(request))?.token ?? ''
-    if (!token) return apiError(400, 'INVALID_REQUEST', 'The link is missing its token.', [{ field: 'token', issue: 'Required.' }])
-    if (token.includes('expired')) return apiError(400, AuthErrorCode.TOKEN_EXPIRED, 'This link has expired.')
-    if (token.includes('used')) return apiError(409, AuthErrorCode.TOKEN_USED, 'This link was already used.')
+    if (!token || token.includes('expired'))
+      return accountError(400, 'Some fields are invalid.', { token: { code: 'INVALID_VALUE', message: 'This activation link is invalid or has expired' } })
     db.pendingActivation.clear()
-    return HttpResponse.json({ email: db.profile.email })
+    return new HttpResponse(null, { status: 204 })
   }),
 
   http.post(endpoints.auth.resendActivation, async () => {
@@ -168,7 +177,16 @@ export const authHandlers = [
     const required: (keyof CompleteProfileRequest)[] = ['phone', 'residenceCountry', 'companyName', 'address']
     const missing = required.filter((field) => !String(body[field] ?? '').trim())
     if (missing.length) return apiError(400, 'INVALID_REQUEST', 'Some details are missing.', missing.map((field) => ({ field, issue: 'Required.' })))
-    db.profile = { ...db.profile, companyName: body.companyName!, phone: body.phone!, address: body.address!, countryOfResidence: body.residenceCountry!, authMethod: 'GOOGLE' }
+    const phone = splitInternationalPhone(body.phone!, dialCodes) ?? { dialCode: '', number: body.phone! }
+    db.profile = {
+      ...db.profile,
+      companyName: body.companyName!,
+      phoneDialCode: phone.dialCode,
+      phoneNumber: phone.number,
+      address: body.address!,
+      country: body.residenceCountry!,
+      authProvider: 'GOOGLE',
+    }
     return HttpResponse.json(sessionFor(userFor('new.host@gmail.com', 'GOOGLE')), { status: 201 })
   }),
 ]

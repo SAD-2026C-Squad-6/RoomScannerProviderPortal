@@ -7,8 +7,8 @@ export interface Profile {
   /** The sign-in email: shown, not edited here. */
   email: string
   companyName: string
-  /** +<dial code><digits>. */
-  phone: string
+  /** The dial code with its plus sign, and the number after it. */
+  phone: { dialCode: string; number: string }
   address: string
   /** ISO code. */
   country: string
@@ -32,7 +32,7 @@ export interface PmsPlan {
 /** What the host can change (PP-PROFILE-S01). */
 export interface ProfileChanges {
   companyName: string
-  phone: string
+  phone: Profile['phone']
   address: string
   country: string
   category: ProviderCategory
