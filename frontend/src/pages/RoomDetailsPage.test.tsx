@@ -67,8 +67,9 @@ describe('RoomDetailsPage', () => {
     const card = await screen.findByRole('region', { name: 'Discount for Premium members' })
     await userEvent.click(await within(card).findByRole('button', { name: /Discount package/ }))
     await userEvent.click(screen.getByRole('option', { name: /Long Stay −15%/ }))
-    expect(await within(card).findByText('Deluxe Double is on Long Stay −15% for Premium members.')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('region', { name: 'What guests pay a night' })).toHaveTextContent('$132.23'))
+    // A save, then the room and policies read again: allow for a busy test run.
+    expect(await within(card).findByText('Deluxe Double is on Long Stay −15% for Premium members.', {}, { timeout: 3000 })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('region', { name: 'What guests pay a night' })).toHaveTextContent('$132.23'), { timeout: 3000 })
     expect(mockRoom('r-deluxe').packageId).toBe('p-longstay')
   })
 

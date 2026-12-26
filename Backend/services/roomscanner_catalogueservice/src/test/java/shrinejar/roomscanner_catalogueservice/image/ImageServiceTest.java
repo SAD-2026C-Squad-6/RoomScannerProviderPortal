@@ -3,24 +3,34 @@ package shrinejar.roomscanner_catalogueservice.image;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageOrderForm;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResult;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResultStatus;
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageView;
 import shrinejar.roomscanner_catalogueservice.image.helper.ImageTypes;
+import shrinejar.roomscanner_catalogueservice.image.storage.ImageLinks;
+import shrinejar.roomscanner_catalogueservice.image.storage.ImageStorage;
+import shrinejar.roomscanner_catalogueservice.image.storage.ImageStorageException;
 import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi;
 import shrinejar.roomscanner_catalogueservice.room.RoomExternalApi.RoomAccess;
 import shrinejar.roomscanner_catalogueservice.shared.dto.ImageSummary;
@@ -31,18 +41,24 @@ class ImageServiceTest {
     private static final UUID OTHER_PROVIDER = UUID.randomUUID();
     private static final UUID ROOM = UUID.randomUUID();
     private static final UUID DRAFT_ROOM = UUID.randomUUID();
-    private static final byte[] PNG = { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 1, 2, 3 };
-    private static final byte[] JPEG = { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2 };
+    private static final byte[] PNG = TestImages.png(20, 10);
+    private static final byte[] JPEG = TestImages.jpeg(20, 10);
+    private static final int MAX_BYTES = 2000;
     private static final byte[] GIF = { 'G', 'I', 'F', '8', '9', 'a', 1, 2 };
 
     private ImageRepository imageRepository;
     private RoomExternalApi roomExternalApi;
+    private ImageStorage imageStorage;
+    private ApplicationEventPublisher events;
     private ImageService imageService;
 
     @BeforeEach
     void setUp() {
         imageRepository = mock(ImageRepository.class);
         roomExternalApi = mock(RoomExternalApi.class);
+        imageStorage = mock(ImageStorage.class);
+        events = mock(ApplicationEventPublisher.class);
+        when(imageStorage.linksFor(any(), any())).thenAnswer(call -> new ImageLinks(call.getArgument(0) + "-t", call.getArgument(0) + "-f"));
         when(roomExternalApi.accessFor(ROOM, PROVIDER)).thenReturn(RoomAccess.ACTIVE);
         when(roomExternalApi.lockForChange(ROOM, PROVIDER)).thenReturn(RoomAccess.ACTIVE);
         when(roomExternalApi.accessFor(ROOM, OTHER_PROVIDER)).thenReturn(RoomAccess.MISSING);
@@ -51,13 +67,13 @@ class ImageServiceTest {
         when(roomExternalApi.lockForChange(DRAFT_ROOM, PROVIDER)).thenReturn(RoomAccess.NOT_ACTIVE);
         when(roomExternalApi.currentVersion(ROOM)).thenReturn(Optional.of(4));
         when(roomExternalApi.raiseVersion(ROOM)).thenReturn(5);
-        imageService = new ImageService(imageRepository, roomExternalApi, 20, 3);   // tiny limits for the tests
+        imageService = new ImageService(imageRepository, roomExternalApi, imageStorage, events, MAX_BYTES, 3);   // tiny limits for the tests
 
-        when(imageRepository.findMeta(any())).thenAnswer(inv -> Optional.of(view(inv.getArgument(0), ROOM, 1)));
+        when(imageRepository.findById(any())).thenAnswer(inv -> Optional.of(view(inv.getArgument(0), ROOM, 1)));
     }
 
     private static ImageView view(UUID imageId, UUID roomId, int position) {
-        return new ImageView(imageId, roomId, ImageTypes.PNG, position);
+        return new ImageView(imageId, roomId, roomId + "/" + imageId, ImageTypes.PNG, position);
     }
 
     @Test
@@ -76,8 +92,41 @@ class ImageServiceTest {
 
         assertThat(result.status()).isEqualTo(ImageResultStatus.SUCCESS);
         verify(roomExternalApi).lockForChange(ROOM, PROVIDER);   // not accessFor: an archive must wait (R8)
-        verify(imageRepository).insert(any(), eq(ROOM), eq(JPEG), eq(ImageTypes.JPEG), eq(3));   // positions start at 1
+        ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
+        InOrder order = inOrder(imageStorage, imageRepository);
+        order.verify(imageStorage).store(key.capture(), argThat(files -> files.contentType().equals(ImageTypes.JPEG)));   // the files first (R12)
+        order.verify(imageRepository).insert(any(), eq(ROOM), eq(key.getValue()), eq(ImageTypes.JPEG), eq(3));   // positions start at 1
+        assertThat(key.getValue()).startsWith(ROOM + "/");
         assertThat(result.images().version()).isEqualTo(5);
+    }
+
+    @Test
+    void savesNothingWhenTheStorageIsDown() {
+        doThrow(new ImageStorageException("down", null)).when(imageStorage).store(any(), any());
+
+        assertThat(imageService.upload(PROVIDER, ROOM, PNG).status()).isEqualTo(ImageResultStatus.STORAGE_UNAVAILABLE);
+
+        verify(imageRepository, never()).insert(any(), any(), any(), any(), anyInt());
+        verify(roomExternalApi, never()).raiseVersion(any());
+    }
+
+    // The room was active when the upload began, but archived by the time it is locked
+    @Test
+    void refusesAnUploadToARoomArchivedMeanwhile() {
+        when(roomExternalApi.lockForChange(ROOM, PROVIDER)).thenReturn(RoomAccess.NOT_ACTIVE);
+
+        assertThat(imageService.upload(PROVIDER, ROOM, PNG).status()).isEqualTo(ImageResultStatus.STATE_CONFLICT);
+        verify(imageStorage, never()).store(any(), any());
+    }
+
+    @Test
+    void repliesCarryTheTwoLinksOfTheStorage() {
+        UUID imageId = UUID.randomUUID();
+        when(imageRepository.findByRoom(ROOM)).thenReturn(List.of(view(imageId, ROOM, 1)));
+
+        ImageSummary image = imageService.list(PROVIDER, ROOM).images().images().get(0);
+        assertThat(image.thumbnailUrl()).isEqualTo(ROOM + "/" + imageId + "-t");
+        assertThat(image.fullUrl()).isEqualTo(ROOM + "/" + imageId + "-f");
     }
 
     @Test
@@ -86,10 +135,13 @@ class ImageServiceTest {
         assertThat(imageService.upload(PROVIDER, ROOM, new byte[0]).status()).isEqualTo(ImageResultStatus.NO_FILE);
         assertThat(imageService.upload(PROVIDER, ROOM, null).status()).isEqualTo(ImageResultStatus.NO_FILE);
 
-        byte[] big = new byte[21];
+        assertThat(imageService.upload(PROVIDER, ROOM, Arrays.copyOf(PNG, 20)).status()).isEqualTo(ImageResultStatus.UNSUPPORTED_FILE);   // damaged
+
+        byte[] big = new byte[MAX_BYTES + 1];
         System.arraycopy(PNG, 0, big, 0, PNG.length);
         assertThat(imageService.upload(PROVIDER, ROOM, big).status()).isEqualTo(ImageResultStatus.FILE_TOO_LARGE);
 
+        verify(imageStorage, never()).store(any(), any());
         verify(imageRepository, never()).insert(any(), any(), any(), any(), anyInt());
     }
 
@@ -100,6 +152,7 @@ class ImageServiceTest {
         ImageResult result = imageService.upload(PROVIDER, ROOM, PNG);
 
         assertThat(result.status()).isEqualTo(ImageResultStatus.LIMIT_REACHED);
+        verify(imageStorage, never()).store(any(), any());
         verify(imageRepository, never()).insert(any(), any(), any(), any(), anyInt());
     }
 
@@ -147,15 +200,18 @@ class ImageServiceTest {
     @Test
     void deleteRefusesAnImageOfAnotherRoomAndClosesGaps() {
         UUID otherRoomsImage = UUID.randomUUID();
-        when(imageRepository.findMeta(otherRoomsImage)).thenReturn(Optional.of(view(otherRoomsImage, UUID.randomUUID(), 1)));
+        when(imageRepository.findById(otherRoomsImage)).thenReturn(Optional.of(view(otherRoomsImage, UUID.randomUUID(), 1)));
         assertThat(imageService.delete(PROVIDER, ROOM, otherRoomsImage).status()).isEqualTo(ImageResultStatus.NOT_FOUND);
         verify(imageRepository, never()).delete(any());
+        verify(events, never()).publishEvent(any(Object.class));
 
         UUID first = UUID.randomUUID();
         UUID last = UUID.randomUUID();
         when(imageRepository.findByRoom(ROOM)).thenReturn(List.of(view(last, ROOM, 3)));   // after deleting the middle one
         assertThat(imageService.delete(PROVIDER, ROOM, first).status()).isEqualTo(ImageResultStatus.SUCCESS);
         verify(imageRepository).delete(first);
+        verify(events).publishEvent(new ImageDeletedEvent(ROOM + "/" + first));   // its files go after the commit
+        verify(imageStorage, never()).delete(any());
         verify(imageRepository).updatePosition(last, 1);
     }
 

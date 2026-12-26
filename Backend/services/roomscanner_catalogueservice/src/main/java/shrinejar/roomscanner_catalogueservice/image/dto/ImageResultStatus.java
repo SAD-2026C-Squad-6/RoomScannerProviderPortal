@@ -9,5 +9,6 @@ public enum ImageResultStatus {
     STATE_CONFLICT,     // the room is not ACTIVE, or was changed since the client read it
     LIMIT_REACHED,      // already 10 images
     FILE_TOO_LARGE,     // over 5 MB
-    UNSUPPORTED_FILE    // not JPEG or PNG by its content
+    UNSUPPORTED_FILE,   // not a JPEG or PNG picture by its content
+    STORAGE_UNAVAILABLE // the image provider did not take the file; nothing was saved
 }

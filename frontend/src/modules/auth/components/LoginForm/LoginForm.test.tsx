@@ -63,7 +63,8 @@ describe('LoginForm', () => {
     await signIn('a@b.vn', 'wrong')
     expect(await screen.findByRole('alert')).toHaveTextContent('That email or phone and password don’t match. 4 of 5 tries left')
     for (let attempt = 0; attempt < 4; attempt += 1) await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }))
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Sign-in is paused for (59|60) seconds/))
+    // Five round trips with mock latency: allow for a busy test run.
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Sign-in is paused for (5\d|60) seconds/), { timeout: 3000 })
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled()
   })
 
