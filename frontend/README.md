@@ -7,7 +7,7 @@ Architecture, requirements and design decisions: [`context.md`](context.md).
 ## Commands
 
 ```bash
-cp .env.example .env.local   # optional, defaults work with a local gateway on :8080
+cp .env.example .env         # then set VITE_GOOGLE_CLIENT_ID for Google sign-in; the rest works with a local gateway on :8080
 npm install
 npm run dev            # http://localhost:5173, /api proxied to the gateway
 npm run dev:mock       # same, against the mock backend in src/mocks (no gateway needed)
@@ -21,7 +21,7 @@ npm run build
 ## Docker
 
 ```bash
-docker build -t pp-frontend --build-arg VITE_GATEWAY_URL=https://<gateway> .
+docker build -t pp-frontend --build-arg VITE_GATEWAY_URL=https://<gateway> --build-arg VITE_GOOGLE_CLIENT_ID=<client id> .
 docker run -p 3000:80 pp-frontend
 ```
 

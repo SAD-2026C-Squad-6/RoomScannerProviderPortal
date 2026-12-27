@@ -55,7 +55,7 @@ export function LoginProblemNotice({ problem, waitSeconds, resend, onResend }: P
         <Notice
           tone="warning"
           actions={
-            problem.email && (
+            problem.identifier && (
               <Button variant="secondary" size="sm" onClick={onResend} loading={resend === 'sending'} loadingText="Sending…" disabled={resend === 'sent'}>
                 {resend === 'sent' ? 'Link sent' : 'Send the link again'}
               </Button>

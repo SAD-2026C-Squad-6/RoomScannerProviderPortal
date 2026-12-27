@@ -165,6 +165,19 @@ describe('authService.activate (PP-REG-S03)', () => {
 })
 
 describe('authService.resendActivation and logout', () => {
+  it('asks for a new link by email or by phone', async () => {
+    const sent: unknown[] = []
+    mockServer.use(
+      http.post(endpoints.auth.resendActivation, async ({ request }) => {
+        sent.push(await request.json())
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    await authService.resendActivation('owner@example.com')
+    await authService.resendActivation('+84912345678')
+    expect(sent).toEqual([{ email: 'owner@example.com' }, { phoneDialCode: '+84', phoneNumber: '912345678' }])
+  })
+
   it('sends a new link and ends the session', async () => {
     await expect(authService.resendActivation('owner@example.com')).resolves.toBeUndefined()
     signInForNextRender()

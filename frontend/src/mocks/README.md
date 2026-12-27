@@ -20,7 +20,8 @@ Any email or phone with any password signs in. Some values reach the errors the 
 | Register with an email starting with `taken`, or a phone number starting with `999` | 409 on that field, or on both |
 | Activation token containing `expired` | 400 (Account gives the same answer for an unknown token) |
 | Profile phone number starting with `999` | 409 on the phone field (another account has it) |
-| Google callback code containing `new` | `SIGNUP_REQUIRED`, then complete the profile. Any other code signs in |
+| Google callback code containing `new` | `REGISTRATION_REQUIRED`, then complete the profile. `taken` gives 409, `expired` gives 400. Any other code signs in |
+| Google sign-up with a phone number starting with `999` | 409 on the phone field |
 
 The session survives a reload (it stands in for the refresh cookie) and ends when you sign out or close the tab.
 

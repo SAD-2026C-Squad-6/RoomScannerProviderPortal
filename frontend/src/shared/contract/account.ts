@@ -1,35 +1,14 @@
 /**
- * Account Service DTOs: NOT in a published contract yet. These follow the proposal in
- * frontend/context.md §10.2 (and the Catalogue conventions: full /api/v1 paths, `version` in the
- * body, error envelope { code, message, details }). Reconcile when Account publishes its contract.
+ * Account Service DTOs, as in Backend/docs/InternalAPIListings.md (the PMS subscription isn't listed
+ * there; it follows Account's code). Errors are Problem Details with `errors` by field.
  */
 import type { UtcTimestamp } from './catalogue'
 
 export type AuthMethod = 'LOCAL' | 'GOOGLE'
-export type AccountRole = 'PROVIDER' | 'RECEPTIONIST'
-
-export interface SessionUserDto {
-  id: string
-  email: string
-  companyName: string
-  role: AccountRole
-  authMethod: AuthMethod
-  /** ISO 3166-1 alpha-2. */
-  countryOfResidence: string
-  pmsEntitled: boolean
-}
 
 /** Sign-in and refresh. The refresh token travels as an HttpOnly cookie; the user is read from the profile. */
 export interface AccessTokenResponse {
   accessToken: string
-}
-
-/** SSO exchange (older proposal). */
-export interface SessionResponse {
-  accessToken: string
-  /** Seconds until the access token expires. */
-  expiresIn: number
-  user: SessionUserDto
 }
 
 /** An email, or a phone number with its dial code (PP-LOGIN-S01). */
@@ -59,30 +38,34 @@ export interface ActivateRequest {
   token: string
 }
 
+/** The email, or the phone number with its dial code, as at sign-in. The answer is the same whether or not an email goes out. */
 export interface ResendActivationRequest {
-  email: string
+  email?: string
+  phoneDialCode?: string
+  phoneNumber?: string
 }
 
-export interface SsoExchangeRequest {
-  code: string
+export interface SsoSignInRequest {
+  /** The one-time code Google added to the return address. */
+  token: string
 }
 
-export type SsoExchangeResponse =
-  | ({ status: 'SIGNED_IN' } & SessionResponse)
-  | { status: 'SIGNUP_REQUIRED'; ticket: string; email: string; expiresAt: UtcTimestamp }
+/** A known Google account is signed in; a new one gets a registration token, good for 10 minutes. */
+export type SsoSignInResponse =
+  | { status: 'LOGGED_IN'; accessToken: string }
+  | { status: 'REGISTRATION_REQUIRED'; registrationToken: string; email: string }
 
-export interface CompleteProfileRequest {
-  ticket: string
-  phone: string
-  residenceCountry: string
+/** The details Google doesn't give. Answered with an empty 201; the host then signs in with Google. */
+export interface SsoRegisterRequest {
+  registrationToken: string
+  /** With the plus sign, e.g. +84. */
+  phoneDialCode: string
+  phoneNumber: string
+  /** Country of residence, ISO 3166-1 alpha-2. */
+  country: string
   companyName: string
   address: string
 }
-
-/** Login and auth error codes the UI tells apart (PP-LOGIN-M02, U06). */
-export const AuthErrorCode = {
-  TICKET_EXPIRED: 'TICKET_EXPIRED',
-} as const
 
 /** The accommodation categories in Account's names; the Catalogue spells them as ProviderCategory. */
 export type ProviderType = 'RESORT' | 'HOTEL' | 'MOTEL_HOSTEL' | 'HOMESTAY'
@@ -121,6 +104,7 @@ export interface PatchProfileRequest {
 
 export type PmsStatus = 'NONE' | 'ACTIVE' | 'EXPIRED'
 
+/** The dates are null until the first payment. The price is in cents. */
 export interface PmsSubscriptionDto {
   status: PmsStatus
   periodStart: UtcTimestamp | null

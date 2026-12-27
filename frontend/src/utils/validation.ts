@@ -63,11 +63,6 @@ export function validatePhone(dialCode: string | null | undefined, number: strin
   return digits.length <= 12 ? null : 'Enter up to 12 digits, without the country code.'
 }
 
-/** The phone as Google sign-up sends it: +<dial code><digits>. */
-export function toE164(dialCode: string, number: string): string {
-  return `${dialCode}${phoneDigits(number).replace(/^0+/, '')}`
-}
-
 export function validateRequired(value: string, message: string): string | null {
   return value.trim() ? null : message
 }

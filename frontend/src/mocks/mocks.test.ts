@@ -1,5 +1,5 @@
 import { endpoints } from '@/config/endpoints'
-import type { AccessTokenResponse, ListingRoom, ListingRoomImages, Page, ProfileDto, RatingStatistics, RoomDetail, SearchPage, SessionResponse, SsoExchangeResponse } from '@/shared/contract'
+import type { AccessTokenResponse, ListingRoom, ListingRoomImages, Page, ProfileDto, RatingStatistics, RoomDetail, SearchPage, SsoSignInResponse } from '@/shared/contract'
 import { ApiError } from '@/shared/http/ApiError'
 import { HttpClient, type SessionPort } from '@/shared/http/HttpClient'
 
@@ -101,19 +101,20 @@ describe('mock auth', () => {
     expect((await http.post<AccessTokenResponse>(endpoints.auth.login, { email: 'new@host.vn', password: 'x' })).accessToken).toBeTruthy()
   })
 
-  it('asks a new Google user to complete the profile', async () => {
+  it('asks a new Google user to complete the profile, without signing in', async () => {
     const { http } = client()
-    const data = await http.post<SsoExchangeResponse>(endpoints.auth.googleExchange, { code: 'mock-new' })
-    expect(data.status).toBe('SIGNUP_REQUIRED')
-    if (data.status !== 'SIGNUP_REQUIRED') return
-    const done = await http.post<SessionResponse>(endpoints.auth.completeProfile, {
-      ticket: data.ticket,
-      phone: '+84912345678',
-      residenceCountry: 'VN',
+    const data = await http.post<SsoSignInResponse>(endpoints.auth.googleSignIn, { token: 'mock-new' })
+    expect(data.status).toBe('REGISTRATION_REQUIRED')
+    if (data.status !== 'REGISTRATION_REQUIRED') return
+    await http.post(endpoints.auth.googleRegister, {
+      registrationToken: data.registrationToken,
+      phoneDialCode: '+84',
+      phoneNumber: '912345678',
+      country: 'VN',
       companyName: 'Hill Stay',
       address: '2 Road',
     })
-    expect(done.user.authMethod).toBe('GOOGLE')
+    expect((await failure(http.post(endpoints.auth.refresh))).status).toBe(401)
   })
 })
 

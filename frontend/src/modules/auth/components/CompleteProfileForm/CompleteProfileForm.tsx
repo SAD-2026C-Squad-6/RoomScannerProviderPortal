@@ -5,7 +5,8 @@ import { paths } from '@/config/routes'
 import { FormErrorSummary } from '@/headless'
 import { Button, buttonStyles, GoogleIcon, PageMessage } from '@/ui'
 
-import { useCompleteGoogleSignup } from '../../hooks'
+import { useCompleteGoogleSignup, useGoogleSignInLink } from '../../hooks'
+import { readReturnTo } from '../../returnTo'
 import { authCardStyles } from '../authCard.styles'
 import { BusinessDetailsFields } from '../BusinessDetailsFields'
 
@@ -14,9 +15,10 @@ export interface CompleteProfileFormProps {
   onCancel: () => void
 }
 
-/** "Finish setting up" after a first Google sign-in: the details Google doesn't give, no password (PP-REG-U02). */
+/** "Finish setting up" after a first Google sign-in: the details Google doesn't give, no password, then signing in (PP-REG-U02). */
 export function CompleteProfileForm({ onCancel }: CompleteProfileFormProps) {
-  const { form, email, setCountry, cancel } = useCompleteGoogleSignup()
+  const { form, email, registered, setCountry, cancel } = useCompleteGoogleSignup()
+  const signIn = useGoogleSignInLink('sign-in', readReturnTo())
   const titleId = useId()
 
   if (!email)
@@ -32,6 +34,26 @@ export function CompleteProfileForm({ onCancel }: CompleteProfileFormProps) {
         }
       >
         It runs out after 10 minutes, or when the tab is closed. Sign up with Google again to carry on.
+      </PageMessage>
+    )
+
+  if (registered)
+    return (
+      <PageMessage
+        titleAs="h2"
+        eyebrow="Google sign-up"
+        title="Your account is ready"
+        tone="success"
+        focusTitle
+        actions={
+          <a href={signIn.href} onClick={signIn.onClick} className={buttonStyles({ size: 'lg' })}>
+            Continue with Google
+          </a>
+        }
+      >
+        <p className="m-0">
+          Continue with Google once more to sign in. Choose <strong>{email}</strong> when Google asks.
+        </p>
       </PageMessage>
     )
 

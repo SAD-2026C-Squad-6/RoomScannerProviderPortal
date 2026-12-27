@@ -2,10 +2,10 @@
 import { dialCodes } from '@/config/countries'
 import { endpoints } from '@/config/endpoints'
 import { accountSettings } from '@/config/limits'
-import type { AccessTokenResponse, ActivateRequest, RegisterRequest, ProfileDto, SignInRequest } from '@/shared/contract'
+import type { AccessTokenResponse, ActivateRequest, RegisterRequest, ResendActivationRequest, ProfileDto, SignInRequest } from '@/shared/contract'
 import { FormRejection, toFormRejection, type RejectionRules } from '@/shared/errors'
 import { http, isApiError } from '@/shared/http'
-import { splitInternationalPhone } from '@/utils/validation'
+import { identifierKind, splitInternationalPhone } from '@/utils/validation'
 
 import { ActivationFailure, LoginFailure, type LoginFailureReason } from '../errors'
 import type { AuthSession, LoginCredentials, Registration } from '../types'
@@ -129,8 +129,14 @@ export const authService = {
     return pending
   },
 
-  async resendActivation(email: string): Promise<void> {
-    await http.post(endpoints.auth.resendActivation, { email })
+  /**
+   * Asks for a new activation link by email or phone (+<dial code><digits>). Account answers the
+   * same when it sends nothing: no such account, already confirmed, or asked too often.
+   */
+  async resendActivation(identifier: string): Promise<void> {
+    const phone = identifierKind(identifier) === 'PHONE' ? splitInternationalPhone(identifier, dialCodes) : null
+    const body: ResendActivationRequest = phone ? { phoneDialCode: phone.dialCode, phoneNumber: phone.number } : { email: identifier }
+    await http.post(endpoints.auth.resendActivation, body)
   },
 
   /** Revokes the access and refresh tokens (PP-LOGIN-M03). Signing out twice is safe, so a passing failure is retried. */

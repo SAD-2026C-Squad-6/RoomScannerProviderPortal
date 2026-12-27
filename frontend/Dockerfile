@@ -12,6 +12,9 @@ COPY . .
 # Empty = same origin as the SPA.
 ARG VITE_GATEWAY_URL=
 ENV VITE_GATEWAY_URL=$VITE_GATEWAY_URL
+# The Google client ID, the same as Account's. Public, so it is safe in the bundle.
+ARG VITE_GOOGLE_CLIENT_ID=
+ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
 RUN npm run build
 
 # Stage 2: serve the static files with Nginx (Machine 3, DEP-U03)

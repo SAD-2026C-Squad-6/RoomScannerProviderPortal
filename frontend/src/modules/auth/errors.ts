@@ -33,9 +33,10 @@ export class ActivationFailure extends Error {
 
 /** Why coming back from Google didn't sign the host in (PP-REG-U01, LOGIN-U01). */
 export type GoogleFailureReason =
-  | 'expired' // the code or sign-up ticket ran out: start again
+  | 'expired' // the code ran out or was used before: start again
   | 'cancelled' // the host backed out on Google's page
   | 'invalid' // the return address is missing its code
+  | 'email-taken' // an account with a password already uses this email
 
 export class GoogleFailure extends Error {
   readonly reason: GoogleFailureReason

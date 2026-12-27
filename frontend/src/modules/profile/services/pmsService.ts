@@ -1,6 +1,5 @@
 /**
- * PMS plan calls (PP-PMS-S01). Account has no published contract yet (context.md §10.2): its
- * names stay here and in the contract types.
+ * PMS plan calls (PP-PMS-S01). Account's names stay here and in the contract types.
  */
 import { endpoints } from '@/config/endpoints'
 import type { PmsCheckoutRequest, PmsCheckoutResponse, PmsSubscriptionDto } from '@/shared/contract'

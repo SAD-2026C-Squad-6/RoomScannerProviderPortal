@@ -42,9 +42,9 @@ export interface BusinessDetails {
   address: string
 }
 
-/** A Google account with no host account yet: finish sign-up before the ticket runs out (PP-REG-U02). */
+/** A Google account with no host account yet: finish sign-up before the token runs out (PP-REG-U02). */
 export interface GoogleSignup {
-  ticket: string
+  registrationToken: string
   email: string
   /** Epoch milliseconds. */
   expiresAt: number

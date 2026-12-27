@@ -4,19 +4,16 @@
  */
 import { http, HttpResponse } from 'msw'
 
-import { dialCodes } from '@/config/countries'
 import { endpoints } from '@/config/endpoints'
-import {
-  AuthErrorCode,
-  type AccessTokenResponse,
-  type CompleteProfileRequest,
-  type RegisterRequest,
-  type SessionResponse,
-  type SessionUserDto,
-  type SignInRequest,
-  type SsoExchangeResponse,
+import type {
+  AccessTokenResponse,
+  AuthMethod,
+  RegisterRequest,
+  SignInRequest,
+  SsoRegisterRequest,
+  SsoSignInRequest,
+  SsoSignInResponse,
 } from '@/shared/contract'
-import { splitInternationalPhone } from '@/utils/validation'
 
 import { db } from '../db'
 import { accountError, apiError, issueToken, latency, readJson, serviceDown } from '../respond'
@@ -25,8 +22,14 @@ const SESSION_KEY = 'rs-mock-session'
 const LOCK_WINDOW_MS = 60_000
 const MAX_FAILURES = 5
 
+/** Who is signed in; the website reads the rest from the profile. */
+interface MockUser {
+  email: string
+  authMethod: AuthMethod
+}
+
 /** Stands in for the HttpOnly refresh cookie: survives a reload, not a closed tab. */
-function storeSession(user: SessionUserDto | null) {
+function storeSession(user: MockUser | null) {
   try {
     if (user) globalThis.sessionStorage?.setItem(SESSION_KEY, JSON.stringify(user))
     else globalThis.sessionStorage?.removeItem(SESSION_KEY)
@@ -35,32 +38,20 @@ function storeSession(user: SessionUserDto | null) {
   }
 }
 
-function storedSession(): SessionUserDto | null {
+function storedSession(): MockUser | null {
   try {
     const raw = globalThis.sessionStorage?.getItem(SESSION_KEY)
-    return raw ? (JSON.parse(raw) as SessionUserDto) : null
+    return raw ? (JSON.parse(raw) as MockUser) : null
   } catch {
     return null
   }
 }
 
-function sessionFor(user: SessionUserDto, identifier = ''): SessionResponse {
+function startSession(user: MockUser, identifier = ''): AccessTokenResponse {
   // "shortlived" in the identifier: a 20 s token, to watch silent refresh work (PP-LOGIN, US-0611).
   const expiresIn = identifier.includes('shortlived') ? 20 : 900
   storeSession(user)
-  return { accessToken: issueToken(expiresIn), expiresIn, user }
-}
-
-function userFor(email: string, authMethod: SessionUserDto['authMethod'] = 'LOCAL'): SessionUserDto {
-  return {
-    id: db.profile.id,
-    email: email || db.profile.email,
-    companyName: db.profile.companyName,
-    role: 'PROVIDER',
-    authMethod,
-    countryOfResidence: db.profile.country,
-    pmsEntitled: db.pms.status === 'ACTIVE',
-  }
+  return { accessToken: issueToken(expiresIn) }
 }
 
 function recentFailures(identifier: string) {
@@ -103,9 +94,8 @@ export const authHandlers = [
 
     db.failedLogins.delete(identifier)
     // The profile read next is this user's.
-    db.profile = { ...db.profile, email: signInEmail || db.profile.email }
-    const reply: AccessTokenResponse = { accessToken: sessionFor(userFor(db.profile.email), identifier).accessToken }
-    return HttpResponse.json(reply)
+    db.profile = { ...db.profile, email: signInEmail || db.profile.email, authProvider: 'LOCAL' }
+    return HttpResponse.json(startSession({ email: db.profile.email, authMethod: 'LOCAL' }, identifier))
   }),
 
   http.post(endpoints.auth.refresh, async () => {
@@ -114,8 +104,7 @@ export const authHandlers = [
     if (!user) return apiError(401, 'UNAUTHORIZED', 'No session.')
     // The mock data starts over on a reload, so make the profile read next this user's again.
     db.profile = { ...db.profile, email: user.email, authProvider: user.authMethod }
-    const reply: AccessTokenResponse = { accessToken: sessionFor(user, user.email).accessToken }
-    return HttpResponse.json(reply)
+    return HttpResponse.json(startSession(user, user.email))
   }),
 
   http.post(endpoints.auth.logout, async () => {
@@ -153,41 +142,43 @@ export const authHandlers = [
 
   http.post(endpoints.auth.resendActivation, async () => {
     await latency()
-    return new HttpResponse(null, { status: 202 })
+    return new HttpResponse(null, { status: 204 })
   }),
 
-  // Google: the browser goes to /auth/sso/callback?code=… itself in mock mode (a service worker
+  // Google: the browser goes to /auth/google/callback?code=… itself in mock mode (a service worker
   // can't answer a full-page navigation). "new" in the code starts the complete-profile step.
-  http.post(endpoints.auth.googleExchange, async ({ request }) => {
+  http.post(endpoints.auth.googleSignIn, async ({ request }) => {
     await latency()
-    const code = (await readJson<{ code: string }>(request))?.code ?? ''
-    if (!code || code.includes('expired')) return apiError(400, AuthErrorCode.TICKET_EXPIRED, 'The Google sign-in expired. Try again.')
+    const code = (await readJson<SsoSignInRequest>(request))?.token ?? ''
+    if (!code || code.includes('expired'))
+      return accountError(400, 'Some fields are invalid.', { token: { code: 'INVALID_VALUE', message: 'Google sign-in failed. Please try again' } })
+    if (code.includes('taken'))
+      return accountError(409, 'Some fields are already in use.', { email: { code: 'OCCUPIED', message: 'Email has already been registered' } })
     if (code.includes('new')) {
-      const body: SsoExchangeResponse = { status: 'SIGNUP_REQUIRED', ticket: `ticket-${code}`, email: 'new.host@gmail.com', expiresAt: new Date(Date.now() + 600_000).toISOString() }
-      return HttpResponse.json(body)
+      const reply: SsoSignInResponse = { status: 'REGISTRATION_REQUIRED', registrationToken: `token-${code}`, email: 'new.host@gmail.com' }
+      return HttpResponse.json(reply)
     }
-    const body: SsoExchangeResponse = { status: 'SIGNED_IN', ...sessionFor(userFor('owner.google@gmail.com', 'GOOGLE')) }
-    return HttpResponse.json(body)
+    // The profile read next is this user's.
+    db.profile = { ...db.profile, email: 'owner.google@gmail.com', authProvider: 'GOOGLE' }
+    const reply: SsoSignInResponse = { status: 'LOGGED_IN', ...startSession({ email: db.profile.email, authMethod: 'GOOGLE' }) }
+    return HttpResponse.json(reply)
   }),
 
-  http.post(endpoints.auth.completeProfile, async ({ request }) => {
+  // Like Account: creates the account and signs nobody in.
+  http.post(endpoints.auth.googleRegister, async ({ request }) => {
     await latency()
-    const body = await readJson<CompleteProfileRequest>(request)
-    if (!body?.ticket || body.ticket.includes('expired')) return apiError(400, AuthErrorCode.TICKET_EXPIRED, 'The sign-up step expired. Continue with Google again.')
-    const required: (keyof CompleteProfileRequest)[] = ['phone', 'residenceCountry', 'companyName', 'address']
-    const missing = required.filter((field) => !String(body[field] ?? '').trim())
-    if (missing.length) return apiError(400, 'INVALID_REQUEST', 'Some details are missing.', missing.map((field) => ({ field, issue: 'Required.' })))
-    const phone = splitInternationalPhone(body.phone!, dialCodes) ?? { dialCode: '', number: body.phone! }
-    db.profile = {
-      ...db.profile,
-      companyName: body.companyName!,
-      phoneDialCode: phone.dialCode,
-      phoneNumber: phone.number,
-      address: body.address!,
-      country: body.residenceCountry!,
-      authProvider: 'GOOGLE',
+    const body = await readJson<SsoRegisterRequest>(request)
+    const required: (keyof SsoRegisterRequest)[] = ['registrationToken', 'phoneDialCode', 'phoneNumber', 'country', 'companyName', 'address']
+    const missing = required.filter((field) => !String(body?.[field] ?? '').trim())
+    if (missing.length) return accountError(400, 'Some fields are invalid.', Object.fromEntries(missing.map((field) => [field, { code: 'REQUIRED', message: 'Required' }])))
+    if (body!.registrationToken!.includes('expired'))
+      return accountError(400, 'Some fields are invalid.', { registrationToken: { code: 'INVALID_VALUE', message: 'Your sign-up has expired. Sign in with Google again' } })
+    const taken = {
+      ...(body!.registrationToken!.includes('late') && { email: { code: 'OCCUPIED', message: 'Email has already been registered' } }),
+      ...(body!.phoneNumber!.startsWith('999') && { phoneNumber: { code: 'OCCUPIED', message: 'Phone number has already been registered' } }),
     }
-    return HttpResponse.json(sessionFor(userFor('new.host@gmail.com', 'GOOGLE')), { status: 201 })
+    if (Object.keys(taken).length) return accountError(409, 'The email or phone number is already registered.', taken)
+    return new HttpResponse(null, { status: 201 })
   }),
 ]
 

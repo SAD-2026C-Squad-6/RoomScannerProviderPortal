@@ -20,8 +20,10 @@ export interface LoginProblem {
   reason: LoginFailureReason
   /** For "invalid": tries left before sign-in pauses (counted here as a hint; the server decides). */
   triesLeft?: number
-  /** For "inactive": the email the link went to. */
+  /** For "inactive": the email the link went to, when the host signed in with it. */
   email?: string
+  /** For "inactive": the email or phone to send the link again for. */
+  identifier?: string
 }
 
 function validateIdentifier(value: string): string | null {
@@ -96,7 +98,7 @@ export function useLogin() {
           setWaitUntil(Date.now() + (error.retryAfterSeconds ?? 60) * 1000)
           setProblem({ reason: 'rate-limited' })
         } else {
-          setProblem({ reason: error.reason, email: kind === 'EMAIL' ? normalised : undefined })
+          setProblem({ reason: error.reason, email: kind === 'EMAIL' ? normalised : undefined, identifier: normalised })
         }
       }
     },
@@ -106,7 +108,7 @@ export function useLogin() {
   // The "too many requests" message disappears by itself when the wait is over.
   const shownProblem = problem?.reason === 'rate-limited' && !waiting ? null : problem
 
-  const { state: resend, resend: resendActivation } = useResendActivation(problem?.email)
+  const { state: resend, resend: resendActivation } = useResendActivation(problem?.identifier)
 
   return { form, problem: shownProblem, waiting, waitSeconds, sessionExpired: endReason === 'expired', resend, resendActivation }
 }

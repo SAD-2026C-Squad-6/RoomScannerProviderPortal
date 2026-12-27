@@ -54,23 +54,20 @@ export const endpoints = {
 
   /**
    * Account Service auth. The HTTP library uses `refresh` for the 401 → refresh cycle.
-   * Login, activate and refresh match Account; the other paths still follow the older proposal.
    */
   auth: {
     register: '/api/v1/auth/form-register',
     activate: '/api/v1/auth/activate',
-    resendActivation: '/api/v1/auth/activation-emails',
+    resendActivation: '/api/v1/auth/resend-activation',
     login: '/api/v1/auth/form-sign-in',
     /** Rotates the refresh token (HttpOnly cookie) and returns a new access JWE. */
     refresh: '/api/v1/auth/refresh',
     /** Ends the session: the access token stops working and the refresh cookie is deleted. Repeatable. */
     logout: '/api/v1/auth/sign-out',
-    /** Full-page navigation (not XHR) to start Google OIDC. */
-    googleStart: '/api/v1/auth/sso/google',
-    /** One-time code from the SSO callback → session, or SIGNUP_REQUIRED + ticket. */
-    googleExchange: '/api/v1/auth/sso/exchange',
-    /** Finish SSO sign-up with the missing non-password fields. */
-    completeProfile: '/api/v1/auth/sso/complete',
+    /** Google's one-time code → access token, or REGISTRATION_REQUIRED + registration token for a new host. */
+    googleSignIn: '/api/v1/auth/sso-sign-in',
+    /** Finishes a Google sign-up with the details Google doesn't give. Doesn't sign the host in. */
+    googleRegister: '/api/v1/auth/sso-register',
   },
 
   /**
@@ -115,7 +112,7 @@ export const endpoints = {
     roomPolicy: (roomId: string) => `/api/v1/rooms/${id(roomId)}/discount`,
   },
 
-  /** Account Service profile and PMS subscription. Proposed (context.md §10.2), not in a contract yet. */
+  /** Account Service profile and PMS subscription. */
   account: {
     /** GET → ProfileDto · PATCH PatchProfileRequest (with version) → ProfileDto. */
     me: '/api/v1/account/me',
@@ -134,7 +131,8 @@ export const authPathsWithoutRefresh: readonly string[] = [
   endpoints.auth.register,
   endpoints.auth.refresh,
   endpoints.auth.logout,
-  endpoints.auth.googleExchange,
+  endpoints.auth.googleSignIn,
+  endpoints.auth.googleRegister,
 ]
 
 /** Paths that need the refresh cookie sent cross-origin (prefix match). */
@@ -158,3 +156,6 @@ export const requestPolicies = {
   /** Uploads up to 5 MB need longer than the default 15 s on slow links. */
   imageUpload: { timeoutMs: 60_000 },
 } as const
+
+/** Google's own sign-in page. The website opens it directly; Account only redeems the code it gives back. */
+export const googleSignInPage = 'https://accounts.google.com/o/oauth2/v2/auth'

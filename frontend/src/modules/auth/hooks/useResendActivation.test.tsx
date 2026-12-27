@@ -18,6 +18,16 @@ describe('useResendActivation (PP-REG-S03)', () => {
     expect(result.current.state).toBe('sent')
   })
 
+  it('starts over for another account', async () => {
+    const { result, rerender } = renderHook(({ identifier }) => useResendActivation(identifier), { initialProps: { identifier: 'owner@example.com' } })
+    await act(async () => {
+      await result.current.resend()
+    })
+    expect(result.current.state).toBe('sent')
+    rerender({ identifier: '+84912345678' })
+    expect(result.current.state).toBe('idle')
+  })
+
   it('does nothing without an email', async () => {
     const { result } = renderHook(() => useResendActivation(null))
     await act(async () => {

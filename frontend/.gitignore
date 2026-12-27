@@ -1,0 +1,8 @@
+node_modules
+dist
+coverage
+
+# Settings of this machine. .env.example and .env.mock are shared.
+.env
+.env.local
+.env.*.local

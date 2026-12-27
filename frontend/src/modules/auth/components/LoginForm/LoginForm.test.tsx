@@ -130,6 +130,15 @@ describe('LoginForm', () => {
     expect(await screen.findByRole('button', { name: 'Link sent' })).toBeDisabled()
   })
 
+  it('offers it after signing in with a phone number too', async () => {
+    mockServer.use(http.post(endpoints.auth.login, () => HttpResponse.json({ detail: 'Your account is not activated yet.' }, { status: 403 })))
+    renderForm()
+    await signIn('+84 912 345 678', 'x')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Confirm your email first. We sent a link to your email')
+    await userEvent.click(screen.getByRole('button', { name: 'Send the link again' }))
+    expect(await screen.findByRole('button', { name: 'Link sent' })).toBeDisabled()
+  })
+
   it('reminds Google accounts to use Google, as the server doesn’t tell them apart', async () => {
     renderForm()
     await signIn('a@b.vn', 'wrong')

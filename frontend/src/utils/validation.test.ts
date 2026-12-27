@@ -4,7 +4,6 @@ import {
   passwordChecks,
   phoneDigits,
   splitInternationalPhone,
-  toE164,
   validateEmail,
   validatePassword,
   validatePhone,
@@ -79,9 +78,8 @@ describe('phones (PP-REG-M03)', () => {
     expect(validatePhone(dialCode, number, codes)).toBe(message)
   })
 
-  it('normalises to +<code><digits>', () => {
+  it('keeps only the digits', () => {
     expect(phoneDigits('(091) 234-5678')).toBe('0912345678')
-    expect(toE164('+84', '0912 345 678')).toBe('+84912345678')
   })
 })
 
