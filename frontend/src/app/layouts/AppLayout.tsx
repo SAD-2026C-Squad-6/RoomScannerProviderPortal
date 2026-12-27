@@ -19,10 +19,17 @@ export function PageFallback() {
 
 function SignedInShell() {
   const { user } = useAuthSession()
-  const { logout, pending } = useLogout()
+  const { logout, pending, error } = useLogout()
   const pendingBookings = usePendingBookingCount()
   return (
-    <AppShell businessName={user?.companyName ?? 'Your business'} counts={{ pendingBookings }} onSignOut={() => void logout()} signingOut={pending}>
+    <AppShell
+      businessName={user?.companyName ?? 'Your business'}
+      logoUrl={user?.logoUrl}
+      counts={{ pendingBookings }}
+      onSignOut={() => void logout()}
+      signingOut={pending}
+      signOutError={error}
+    >
       <Suspense fallback={<PageFallback />}>
         <Outlet />
       </Suspense>

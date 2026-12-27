@@ -116,7 +116,7 @@ export class ApiError extends Error {
   /** The data changed since it was read: reload, then let the user redo the change. */
   get isVersionConflict() {
     if (this.code === ApiErrorCode.VERSION_CONFLICT) return true
-    return this.code === ApiErrorCode.STATE_CONFLICT && this.issues.some((issue) => issue.field === 'version')
+    return this.isConflict && this.issues.some((issue) => issue.field === 'version')
   }
 
   /** The latest data the server sent with a conflict (Problem Details `current`). */
@@ -145,7 +145,7 @@ const fallbackByStatus: Record<number, { code: string; message: string }> = {
   401: { code: ApiErrorCode.UNAUTHORIZED, message: 'Please sign in again.' },
   403: { code: ApiErrorCode.FORBIDDEN, message: 'You do not have permission to do that.' },
   404: { code: ApiErrorCode.NOT_FOUND, message: 'We could not find that.' },
-  // Only the server's VERSION_CONFLICT code means a stale version; a bare 409 stays generic.
+  // A stale version has the VERSION_CONFLICT code or an error on `version`; a bare 409 stays generic.
   409: { code: ApiErrorCode.CONFLICT, message: 'This changed while you were working. Reload and try again.' },
   413: { code: ApiErrorCode.PAYLOAD_TOO_LARGE, message: 'The file is too large.' },
   415: { code: ApiErrorCode.UNSUPPORTED_MEDIA_TYPE, message: 'That file type is not supported.' },

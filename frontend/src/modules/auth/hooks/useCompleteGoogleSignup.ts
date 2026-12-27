@@ -2,19 +2,18 @@ import { useState } from 'react'
 
 import { useForm } from '@/headless'
 import { FormRejection, toSubmitFailure } from '@/shared/errors'
-import { useSessionActions } from '@/state'
 
 import { googleAuthService } from '../services'
 import { businessDetailsValidators, countryPatch, emptyBusinessDetails, toBusinessDetails, type BusinessDetailsValues } from './businessDetails'
 
 /**
  * Finish a Google sign-up with the details Google doesn't give (PP-REG-U02). No password and no
- * email check: Google vouches for the email.
+ * email check: Google vouches for the email. The host then continues with Google once more to sign in.
  */
 export function useCompleteGoogleSignup() {
-  const { startSession } = useSessionActions()
   const [signup] = useState(() => googleAuthService.pendingSignup())
   const [expired, setExpired] = useState(false)
+  const [registered, setRegistered] = useState(false)
 
   const form = useForm<BusinessDetailsValues>({
     initialValues: emptyBusinessDetails,
@@ -23,7 +22,8 @@ export function useCompleteGoogleSignup() {
     onSubmit: async (values) => {
       if (!signup) return
       try {
-        startSession(await googleAuthService.completeSignup(signup.ticket, toBusinessDetails(values)))
+        await googleAuthService.completeSignup(signup.registrationToken, toBusinessDetails(values))
+        setRegistered(true)
       } catch (error) {
         if (error instanceof FormRejection && error.reason === 'expired') setExpired(true)
         throw error
@@ -35,8 +35,10 @@ export function useCompleteGoogleSignup() {
   const { values, setValues } = form
   return {
     form,
-    /** Null when there is no sign-up waiting on this tab (opened directly, or the ticket ran out). */
+    /** Null when there is no sign-up waiting on this tab (opened directly, or the token ran out). */
     email: signup && !expired ? signup.email : null,
+    /** The account exists; what is left is signing in with Google. */
+    registered,
     setCountry: (country: string | null) => setValues(countryPatch(values, country)),
     cancel: () => googleAuthService.cancelSignup(),
   }

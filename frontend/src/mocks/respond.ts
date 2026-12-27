@@ -9,6 +9,11 @@ export function apiError(status: number, code: string, message: string, details?
   return HttpResponse.json<ApiErrorBody>({ code, message, ...(details?.length ? { details } : {}) }, { status, headers })
 }
 
+/** The Account Service's error shape: Problem Details with messages per field and no top-level code. */
+export function accountError(status: number, detail: string, errors?: Record<string, { code: string; message: string }>, headers?: Record<string, string>) {
+  return HttpResponse.json({ status, detail, ...(errors ? { errors } : {}) }, { status, headers })
+}
+
 export const notFound = () => apiError(404, 'NOT_FOUND', 'We could not find that.')
 
 /** A mock access token: "mock.<expiry ms>". Expired tokens get 401 so the client refreshes. */

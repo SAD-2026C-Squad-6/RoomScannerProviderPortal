@@ -2,7 +2,7 @@
  * The mock backend's state: a fresh copy of the seed, changed by handlers and reset between
  * tests (resetMockDb) or by reloading the page.
  */
-import type { ArchivedRoom, BookingDetailDto, DiscountPackageDto, ListingBranch, PmsSubscriptionDto, ProfileDto } from '@/shared/contract'
+import type { ArchivedRoom, BookingDetailDto, DiscountPackageDto, ListingBranch, PmsSubscriptionDto, ProfileDto, ProviderCategory, ProviderType } from '@/shared/contract'
 
 import { seedBookings } from './data/bookings'
 import { discountPackages } from './data/discounts'
@@ -48,3 +48,8 @@ export function newId(prefix: string): string {
   db.nextId += 1
   return `${prefix}-${Date.now().toString(36)}-${db.nextId}`
 }
+
+const categoryOf: Record<ProviderType, ProviderCategory> = { RESORT: 'Resort', HOTEL: 'Hotel', MOTEL_HOSTEL: 'Motel/Hostel', HOMESTAY: 'Homestay' }
+
+/** The host's type of place in the Catalogue's words. */
+export const hostCategory = () => categoryOf[db.profile.providerType ?? 'HOMESTAY']

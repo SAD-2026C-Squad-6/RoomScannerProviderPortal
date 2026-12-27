@@ -6,7 +6,7 @@ export class ProfileConflict extends Error {
   }
 }
 
-export type LogoRejectionReason = 'type' | 'size'
+export type LogoRejectionReason = 'type' | 'size' | 'damaged'
 
 /** Account refused the logo file. */
 export class LogoRejection extends Error {

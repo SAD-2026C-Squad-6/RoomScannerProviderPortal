@@ -11,7 +11,7 @@ REST endpoints the Provider Portal's services offer to the provider web app. Eac
 
 ### Register with a form
 
-`POST /api/v1/auth/form-register`
+`POST /api/v1/auth/form/register`
 
 Creates a provider account with an email and a password. The account starts not activated, and the service emails an activation link to the address (see [Activate an account](#activate-an-account)). Until the account is activated, password sign-in answers `403`.
 
@@ -153,7 +153,7 @@ The error body is the same as for form register. Example `400`:
 
 ### Ask for the activation email again
 
-`POST /api/v1/auth/resend-activation`
+`POST /api/v1/auth/activate/resend`
 
 Emails a new activation link to an account that registered with the form and is not activated yet. The email goes to the address the account has, so the user can identify the account by its email or by its phone number, as at sign-in.
 
@@ -211,7 +211,7 @@ The error body is the same as for form register. Example `400`:
 
 ### Sign in with a password
 
-`POST /api/v1/auth/form-sign-in`
+`POST /api/v1/auth/form/signin`
 
 Signs in a provider who registered with the form. Google accounts have no password and sign in with Google.
 
@@ -330,7 +330,7 @@ Example `429`:
 
 ### Sign in with Google
 
-`POST /api/v1/auth/sso-sign-in`
+`POST /api/v1/auth/sso/google/signin`
 
 Signs in a provider with a Google account. A new Google user gets a registration token for the sign-up form instead.
 
@@ -369,7 +369,7 @@ Signs in a provider with a Google account. A new Google user gets a registration
 | Field | Type | Meaning |
 |---|---|---|
 | `status` | `string` | `LOGGED_IN` or `REGISTRATION_REQUIRED` |
-| `registrationToken` | `string` or `null` | Only for a new user. Send it to `/sso-register` within 10 minutes |
+| `registrationToken` | `string` or `null` | Only for a new user. Send it to `/sso/google/register` within 10 minutes |
 | `accessToken` | `string` or `null` | Only after a login. Valid for 15 minutes |
 | `email` | `string` or `null` | Only for a new user. The Google email, to show in the sign-up form |
 
@@ -441,9 +441,9 @@ Example `503`:
 
 ### Register with Google
 
-`POST /api/v1/auth/sso-register`
+`POST /api/v1/auth/sso/google/register`
 
-Creates an account for a new Google user. Call it after `/sso-sign-in` answered `REGISTRATION_REQUIRED`. The account has no password, and its email comes from Google, so do not send one.
+Creates an account for a new Google user. Call it after `/sso/google/signin` answered `REGISTRATION_REQUIRED`. The account has no password, and its email comes from Google, so do not send one.
 
 **Request body** (`application/json`)
 
@@ -451,7 +451,7 @@ Every field is a required `string`.
 
 | Field | Rule |
 |---|---|
-| `registrationToken` | From `/sso-sign-in`. Valid for 10 minutes and for one account |
+| `registrationToken` | From `/sso/google/signin`. Valid for 10 minutes and for one account |
 | `phoneDialCode` | `+` and 1 to 4 digits, such as `+84` |
 | `phoneNumber` | 1 to 12 digits, a real number for that dialing code. The leading `0` is optional |
 | `country` | Country of residence, a two-letter ISO code such as `VN` |
@@ -574,7 +574,7 @@ Example `401`:
 
 ### Sign out
 
-`POST /api/v1/auth/sign-out`
+`POST /api/v1/auth/signout`
 
 Signs the provider out on this device. The access token stops working at once, the refresh cookie can no longer be used, and the browser deletes it. Other devices stay signed in.
 
@@ -614,7 +614,7 @@ Access tokens made earlier in the same session, before the last refresh, are not
 Example request:
 
 ```http
-POST /api/v1/auth/sign-out HTTP/1.1
+POST /api/v1/auth/signout HTTP/1.1
 Authorization: Bearer eyJjdHkiOiJKV1QiLCJlbmMi...
 Cookie: refresh-token=...
 ```
@@ -624,6 +624,391 @@ The cookie in a `204` answer:
 ```http
 Set-Cookie: refresh-token=; Path=/api/v1/auth; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Secure; HttpOnly; SameSite=Strict
 ```
+
+### Read the profile
+
+`GET /api/v1/account/me`
+
+Returns the signed-in provider's own profile.
+
+**Request**
+
+No body.
+
+| Where | Value | Rule |
+|---|---|---|
+| `Authorization` header | `Bearer <access token>` | Required |
+
+**Who is calling:** this call and the four after it need a signed-in provider. The API Gateway checks the access token and passes the provider's ID on to the Account Service in the header `X-Provider-Id`. It drops an `X-Provider-Id` that the client sends itself. Only when calling the Account Service directly, for example in a local test, send that header yourself.
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `200 OK` | The profile was found | The profile |
+| `401 Unauthorized` | The access token is missing, invalid, expired or signed out | Error without `errors` |
+| `404 Not Found` | The account no longer exists | Error without `errors` |
+| `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+| `503 Service Unavailable` | A database or Redis cannot be reached or did not answer in time. Sending the request again later is safe | Error without `errors` |
+
+**The profile** (`200`, `application/json`)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | `string` | The provider's ID |
+| `email` | `string` | Cannot be changed |
+| `phoneDialCode` | `string` | Such as `+84` |
+| `phoneNumber` | `string` | Without the leading `0` |
+| `country` | `string` | A two-letter ISO code such as `VN` |
+| `companyName` | `string` | |
+| `address` | `string` | |
+| `providerType` | `string` or `null` | `RESORT`, `HOTEL`, `MOTEL_HOSTEL` or `HOMESTAY`. `null` until the provider chooses one |
+| `logoUrl` | `string` or `null` | Address of the logo. `null` until one is uploaded |
+| `authProvider` | `string` | `LOCAL` when registered with the form, `GOOGLE` when registered with Google |
+| `version` | `number` | Send it back with an edit (see [Edit the profile](#edit-the-profile)) |
+
+Example `200`:
+
+```json
+{
+  "id": "9daf4ec4-f022-5c60-857c-7075316d9512",
+  "email": "lan@example.com",
+  "phoneDialCode": "+84",
+  "phoneNumber": "912345678",
+  "country": "VN",
+  "companyName": "Lan Homestay",
+  "address": "12 Le Loi, District 1",
+  "providerType": null,
+  "logoUrl": null,
+  "authProvider": "LOCAL",
+  "version": 1
+}
+```
+
+Example `401`:
+
+```json
+{
+  "title": "Unauthorized",
+  "status": 401,
+  "detail": "Please sign in again."
+}
+```
+
+Example `404`:
+
+```json
+{
+  "title": "Not Found",
+  "status": 404,
+  "detail": "This account no longer exists"
+}
+```
+
+### Edit the profile
+
+`PATCH /api/v1/account/me`
+
+Changes the signed-in provider's profile. Send only the fields that change. The `Authorization` header is the same as in [Read the profile](#read-the-profile).
+
+**Request body** (`application/json`)
+
+| Field | Type | Rule |
+|---|---|---|
+| `version` | `number` | Required. The `version` of the profile the provider was looking at |
+| `phoneDialCode` | `string` | Optional. Same rule as in [Register with a form](#register-with-a-form) |
+| `phoneNumber` | `string` | Optional. Same rule as in registration |
+| `country` | `string` | Optional. Same rule as in registration |
+| `companyName` | `string` | Optional. Same rule as in registration |
+| `address` | `string` | Optional. Same rule as in registration |
+| `providerType` | `string` | Optional. `RESORT`, `HOTEL`, `MOTEL_HOSTEL` or `HOMESTAY` |
+
+- A field that is left out or `null` keeps its value, so a field cannot be emptied, and a chosen `providerType` can only be replaced by another one.
+- Any other field is ignored. The email cannot be changed, and the logo has [its own call](#upload-the-logo).
+- A new phone number works for sign-in at once, and the old one stops working.
+
+```json
+{
+  "companyName": "Lan Homestay",
+  "providerType": "HOMESTAY",
+  "version": 1
+}
+```
+
+**The version**
+
+Every saved change raises `version` by 1: an edit, a new logo and a PMS payment. If the profile was changed since the provider loaded it, the answer is `409` with `version` in `errors`, and nothing is saved. Read the profile again, show it, and let the provider try again. When the request changes nothing, the answer is `200` with the same `version`.
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `200 OK` | The profile was saved, or nothing changed | The whole profile, as in [Read the profile](#read-the-profile), with the new `version` |
+| `400 Bad Request` | A field is invalid, or `version` is missing | Error with `errors` |
+| `400 Bad Request` | The body is not valid JSON, a field has the wrong type, or `providerType` is not one of the four values | Error without `errors` |
+| `401 Unauthorized` | The access token is missing, invalid, expired or signed out | Error without `errors` |
+| `404 Not Found` | The account no longer exists | Error without `errors` |
+| `409 Conflict` | The profile was changed in the meantime (`version`), or another account has the phone number (`phoneNumber`) | Error with `errors` |
+| `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+| `503 Service Unavailable` | A database or Redis cannot be reached or did not answer in time. Sending the request again later is safe | Error without `errors` |
+
+The error body is the same as in registration, with one more code: `OUTDATED`, for `version`.
+
+Example `400`:
+
+```json
+{
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Some fields are invalid.",
+  "errors": {
+    "phoneNumber": {
+      "code": "INVALID_VALUE",
+      "message": "Not a valid phone number for this dialing code"
+    }
+  }
+}
+```
+
+Example `409`, the profile was changed in the meantime:
+
+```json
+{
+  "title": "Conflict",
+  "status": 409,
+  "detail": "The profile was changed in the meantime. Reload it and try again.",
+  "errors": {
+    "version": {
+      "code": "OUTDATED",
+      "message": "This is not the latest version"
+    }
+  }
+}
+```
+
+Example `409`, the phone number is taken:
+
+```json
+{
+  "title": "Conflict",
+  "status": 409,
+  "detail": "The email or phone number is already registered.",
+  "errors": {
+    "phoneNumber": {
+      "code": "OCCUPIED",
+      "message": "Phone number has already been registered"
+    }
+  }
+}
+```
+
+### Upload the logo
+
+`PUT /api/v1/account/me/logo`
+
+Sets or replaces the signed-in provider's logo. The `Authorization` header is the same as in [Read the profile](#read-the-profile).
+
+**Request body** (`multipart/form-data`)
+
+| Part | Rule |
+|---|---|
+| `file` | Required. A JPEG or PNG image of at most 5 MB. The content decides the type, not the file name |
+
+The logo is kept in Cloudinary as WebP. It is made to fit in 256 × 256 pixels, keeps its shape, and a small image is not enlarged. Every upload gets a new address, so browsers never show the old logo. The old image is deleted.
+
+No `version` is needed, but the upload raises it. Use the `version` of the answer for the next edit.
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `200 OK` | The logo was saved | The whole profile, as in [Read the profile](#read-the-profile), with the new `logoUrl` and `version` |
+| `400 Bad Request` | The file is empty (`REQUIRED`) or damaged (`INVALID_VALUE`) | Error with `errors` |
+| `400 Bad Request` | There is no part named `file` | Error without `errors` |
+| `401 Unauthorized` | The access token is missing, invalid, expired or signed out | Error without `errors` |
+| `404 Not Found` | The account no longer exists | Error without `errors` |
+| `409 Conflict` | The profile was changed during the upload (`version`). The new logo was not saved | Error with `errors` |
+| `413 Content Too Large` | The file is over 5 MB | Error without `errors` |
+| `415 Unsupported Media Type` | The file is not a JPEG or PNG image | Error without `errors` |
+| `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+| `503 Service Unavailable` | Cloudinary, a database or Redis cannot be reached or did not answer in time, or Cloudinary is not set up. Sending the request again later is safe | Error without `errors` |
+
+Example `400`:
+
+```json
+{
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Some fields are invalid.",
+  "errors": {
+    "file": {
+      "code": "INVALID_VALUE",
+      "message": "The image is damaged"
+    }
+  }
+}
+```
+
+Example `415`:
+
+```json
+{
+  "title": "Unsupported Media Type",
+  "status": 415,
+  "detail": "The logo must be a JPEG or PNG image"
+}
+```
+
+### Read the PMS subscription
+
+`GET /api/v1/account/me/subscription`
+
+Returns the state and the price of the signed-in provider's PMS subscription.
+
+**Request**
+
+No body. The `Authorization` header is the same as in [Read the profile](#read-the-profile).
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `200 OK` | Always for an existing account, also when it never paid | The subscription |
+| `401 Unauthorized` | The access token is missing, invalid, expired or signed out | Error without `errors` |
+| `404 Not Found` | The account no longer exists | Error without `errors` |
+| `500 Internal Server Error` | Something failed on the server | Error without `errors` |
+| `503 Service Unavailable` | A database or Redis cannot be reached or did not answer in time. Sending the request again later is safe | Error without `errors` |
+
+**Response body** (`200`, `application/json`)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | `string` | `NONE`: never paid. `ACTIVE`: paid and not over yet. `EXPIRED`: the paid time is over |
+| `periodStart` | `string` or `null` | When the paid time started, in UTC. `null` until the first payment |
+| `periodEnd` | `string` or `null` | When the paid time ends, in UTC. `null` until the first payment |
+| `price.amount` | `number` | Price of one year in whole cents, so `20000` is $200.00 |
+| `price.currency` | `string` | `USD` |
+
+Example `200`:
+
+```json
+{
+  "status": "ACTIVE",
+  "periodStart": "2026-12-27T07:59:35Z",
+  "periodEnd": "2027-12-27T07:59:35Z",
+  "price": {
+    "amount": 20000,
+    "currency": "USD"
+  }
+}
+```
+
+### Buy the PMS subscription
+
+`POST /api/v1/account/me/subscription/checkout`
+
+Creates a Stripe payment page for one year of the PMS subscription. It is one payment, and nothing renews by itself. The `Authorization` header is the same as in [Read the profile](#read-the-profile).
+
+**Request body** (`application/json`)
+
+| Field | Type | Rule |
+|---|---|---|
+| `returnUrl` | `string` | Required. The page that Stripe sends the provider back to. It must be a page of the Provider Portal: same scheme, host and port as the service's `FRONTEND_URL` |
+
+```json
+{
+  "returnUrl": "http://localhost/profile"
+}
+```
+
+**The frontend must:**
+
+- open `checkoutUrl` in the same tab. The provider pays there and never types a card number in the portal;
+- read `status` in the address when the provider comes back. Stripe returns to `returnUrl` with `status=success` or `status=cancelled` added;
+- not take `status=success` as proof of the payment. The subscription starts only when [Stripe's message](#receive-stripes-payment-message) arrives, which can be a moment later. Read the subscription again until it is `ACTIVE`.
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `200 OK` | The payment page is ready | `checkoutUrl` |
+| `400 Bad Request` | `returnUrl` is missing (`REQUIRED`) or not a page of the portal (`INVALID_VALUE`) | Error with `errors` |
+| `400 Bad Request` | The body is not valid JSON or a field has the wrong type | Error without `errors` |
+| `401 Unauthorized` | The access token is missing, invalid, expired or signed out | Error without `errors` |
+| `404 Not Found` | The account no longer exists | Error without `errors` |
+| `409 Conflict` | The subscription is already active | Error without `errors` |
+| `500 Internal Server Error` | Something failed on the server, or Stripe refused the request | Error without `errors` |
+| `503 Service Unavailable` | Stripe, a database or Redis cannot be reached or did not answer in time, or Stripe is not set up. Sending the request again later is safe | Error without `errors` |
+
+**Response body** (`200`, `application/json`)
+
+| Field | Type | Meaning |
+|---|---|---|
+| `checkoutUrl` | `string` | Address of Stripe's payment page |
+
+Example `200`:
+
+```json
+{
+  "checkoutUrl": "https://checkout.stripe.com/c/pay/cs_test_..."
+}
+```
+
+Example `400`:
+
+```json
+{
+  "title": "Bad Request",
+  "status": 400,
+  "detail": "Some fields are invalid.",
+  "errors": {
+    "returnUrl": {
+      "code": "INVALID_VALUE",
+      "message": "Must be a page of the Provider Portal"
+    }
+  }
+}
+```
+
+Example `409`:
+
+```json
+{
+  "title": "Conflict",
+  "status": 409,
+  "detail": "The PMS subscription is already active"
+}
+```
+
+### Receive Stripe's payment message
+
+`POST /api/v1/account/stripe/webhook`
+
+Stripe calls this endpoint after a payment. **The frontend never calls it.** It needs no access token, because the signature proves that the message comes from Stripe.
+
+**Request**
+
+| Where | Value | Rule |
+|---|---|---|
+| `Stripe-Signature` header | Stripe's signature of the body | Required. Checked with `STRIPE_WEBHOOK_SECRET`, and refused when it is more than 5 minutes old |
+| Body | Stripe's event, as JSON | Must arrive exactly as Stripe sent it, because the signature covers every byte |
+
+**What happens**
+
+- A paid checkout of the PMS subscription (`checkout.session.completed` or `checkout.session.async_payment_succeeded`) adds one year. The year starts at the payment, or at the end of the current paid time if that is later.
+- Each payment counts once. Stripe can send the same message again, and a repeated one changes nothing.
+- Any other genuine message is answered with `200` and ignored: another event, an unpaid checkout, a payment for something else, or an amount that is not the price.
+
+**Responses**
+
+| Status | When | Body |
+|---|---|---|
+| `200 OK` | The payment was counted, was already counted, or the message is not about a PMS payment | Empty |
+| `400 Bad Request` | The signature is missing, wrong or too old | Error without `errors` |
+| `500 Internal Server Error` | The payment could not be added, for example because the account no longer exists. Stripe sends the message again later | Error without `errors` |
+| `503 Service Unavailable` | A database cannot be reached or did not answer in time, or `STRIPE_WEBHOOK_SECRET` is not set. Stripe sends the message again later | Error without `errors` |
+
+**To test on your own computer**, where Stripe cannot reach the service, start the Stripe CLI container, which passes the messages on: `docker compose --profile stripe up -d`.
 
 ---
 

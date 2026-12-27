@@ -15,7 +15,7 @@ export function SendNewLinkForm() {
   if (sentTo)
     return (
       <p ref={sent} tabIndex={-1} role="status" className="m-0 text-body leading-normal outline-none">
-        We sent a new link to <strong>{sentTo}</strong>. It can take a few minutes; check your spam folder too.
+        If <strong>{sentTo}</strong> has an account waiting to be confirmed, a new link is on its way. It can take a few minutes; check your spam folder too.
       </p>
     )
   return (

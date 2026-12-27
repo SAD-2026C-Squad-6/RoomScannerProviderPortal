@@ -10,6 +10,8 @@ export interface GoogleCallbackProps {
   code: string | null
   /** Google's ?error=, e.g. access_denied when the host backed out. */
   providerError: string | null
+  /** The random value the website gave Google when the sign-in started. */
+  returnedState: string | null
 }
 
 const tryAgain = (
@@ -19,8 +21,8 @@ const tryAgain = (
 )
 
 /** The page Google returns to: signs the host in, or moves on to finish a new account. */
-export function GoogleCallback({ code, providerError }: GoogleCallbackProps) {
-  const { state, returnTo, error, retry, retrying } = useGoogleCallback(code, providerError)
+export function GoogleCallback({ code, providerError, returnedState }: GoogleCallbackProps) {
+  const { state, returnTo, error, retry, retrying } = useGoogleCallback(code, providerError, returnedState)
   switch (state) {
     case 'working':
       return (
@@ -45,6 +47,12 @@ export function GoogleCallback({ code, providerError }: GoogleCallbackProps) {
       return (
         <PageMessage titleAs="h1" eyebrow="Google sign-in" title="That Google sign-in didn’t finish" actions={tryAgain}>
           It took too long or the page was opened twice. Start again from sign in.
+        </PageMessage>
+      )
+    case 'email-taken':
+      return (
+        <PageMessage titleAs="h1" eyebrow="Google sign-in" title="This email already has an account" actions={tryAgain}>
+          It was created with a password. Sign in with your email or phone and password instead.
         </PageMessage>
       )
     default:

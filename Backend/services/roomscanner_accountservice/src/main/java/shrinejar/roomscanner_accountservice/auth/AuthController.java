@@ -37,7 +37,7 @@ class AuthController {
         this.authInternalApi = authInternalApi;
     }
 
-    @PostMapping("/form-register")
+    @PostMapping("/form/register")
     ResponseEntity<Void> formRegister(@RequestBody AccountRegisterForm registerForm) {
         authInternalApi.formRegister(registerForm);
         return ResponseEntity.status(HttpStatus.CREATED).build();
@@ -49,13 +49,13 @@ class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/resend-activation")
+    @PostMapping("/activate/resend")
     ResponseEntity<Void> resendActivation(@RequestBody ResendActivationRequest request) {
         authInternalApi.resendActivation(request);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/form-sign-in")
+    @PostMapping("/form/signin")
     ResponseEntity<FormSignInResponse> formSignIn(@RequestBody FormSignInRequest request) {
         TokenPair tokens = authInternalApi.formSignIn(request);
 
@@ -80,7 +80,7 @@ class AuthController {
      * @return {@code status} tells which case it is: {@code LOGGED_IN} (with {@code accessToken})
      *         or {@code REGISTRATION_REQUIRED} (with {@code registrationToken}). The other token is null.
      */
-    @PostMapping("/sso-sign-in")
+    @PostMapping("/sso/google/signin")
     ResponseEntity<Map<String, Object>> ssoSignIn(@RequestBody SSOSignInRequest request) {
         SSOSignInResult result = authInternalApi.ssoSignIn(request);
 
@@ -100,7 +100,7 @@ class AuthController {
         return builder.body(responseBody);
     }
 
-    @PostMapping("/sso-register")
+    @PostMapping("/sso/google/register")
     ResponseEntity<Void> ssoRegister(@RequestBody SSORegisterForm registerForm) {
         authInternalApi.ssoRegister(registerForm);
         return ResponseEntity.status(HttpStatus.CREATED).build();
@@ -117,7 +117,7 @@ class AuthController {
 
     // The API Gateway revokes the access token before it forwards this request, so only the cookie is used here.
     // It is optional, so signing out works a second time too
-    @PostMapping("/sign-out")
+    @PostMapping("/signout")
     ResponseEntity<Void> signOut(@CookieValue(name = REFRESH_COOKIE_NAME, required = false) String refreshToken) {
         authInternalApi.signOut(refreshToken);
 

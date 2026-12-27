@@ -4,7 +4,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { profileNavigation, type NavItem } from '@/config/navigation'
 import { paths } from '@/config/routes'
 import { Drawer } from '@/headless'
-import { Button, MoreIcon } from '@/ui'
+import { Button, MoreIcon, StatusLine } from '@/ui'
 
 import { NavIconFor } from './navIcons'
 import { shellStyles } from './shell.styles'
@@ -15,13 +15,14 @@ interface BottomNavProps {
   counts: NavCounts
   onSignOut: () => void
   signingOut: boolean
+  signOutError: string | null
 }
 
 /**
  * Phones: the four most used pages in a bottom bar within thumb reach, and the rest under More
  * (a drawer), so every page stays two taps away.
  */
-export function BottomNav({ items, counts, onSignOut, signingOut }: BottomNavProps) {
+export function BottomNav({ items, counts, onSignOut, signingOut, signOutError }: BottomNavProps) {
   const [moreOpen, setMoreOpen] = useState(false)
   const { pathname } = useLocation()
   const primary = items.filter((item) => item.primaryOnMobile)
@@ -68,9 +69,12 @@ export function BottomNav({ items, counts, onSignOut, signingOut }: BottomNavPro
         onClose={() => setMoreOpen(false)}
         title="More"
         footer={
-          <Button variant="secondary" size="lg" className="w-full" loading={signingOut} loadingText="Signing out…" onClick={onSignOut}>
-            Sign out
-          </Button>
+          <div className="flex w-full flex-col gap-3">
+            {signOutError && <StatusLine tone="error">{signOutError}</StatusLine>}
+            <Button variant="secondary" size="lg" className="w-full" loading={signingOut} loadingText="Signing out…" onClick={onSignOut}>
+              Sign out
+            </Button>
+          </div>
         }
       >
         <ul className={shellStyles.moreList}>

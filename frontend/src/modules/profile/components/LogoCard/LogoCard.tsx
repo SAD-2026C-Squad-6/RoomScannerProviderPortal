@@ -45,7 +45,7 @@ export function LogoCard({ profile, onUploaded }: LogoCardProps) {
           )}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <p className="m-0 text-meta text-ink-3">JPEG or PNG, up to 5 MB. We resize it to fit 512 × 512 and compress it, so it loads fast for guests.</p>
+          <p className="m-0 text-meta text-ink-3">JPEG or PNG, up to 5 MB. We compress it, so it loads fast for guests.</p>
           <div className="flex flex-wrap gap-2">
             {/* Before its label, so the label can show the input's keyboard focus (peer). */}
             <input

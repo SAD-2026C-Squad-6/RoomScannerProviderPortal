@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { imageLimits } from '@/config/limits'
 import { checkImages } from '@/headless'
+import { useUpdateSessionUser } from '@/modules/auth'
 import { invalidateQueries } from '@/shared/hooks'
 
-import { LogoRejection } from '../errors'
+import { LogoRejection, type LogoRejectionReason } from '../errors'
 import { profileService } from '../services'
 import type { Profile } from '../types'
 import { profileKeys } from './keys'
@@ -13,11 +14,19 @@ export type LogoUploadState = 'idle' | 'previewing' | 'uploading' | 'done'
 
 const logoLimits = { ...imageLimits, maxCount: 1 }
 
+const refusals: Record<LogoRejectionReason, string> = {
+  type: 'isn’t a JPEG or PNG.',
+  size: 'is over 5 MB.',
+  damaged: 'is damaged or incomplete. Choose another file.',
+}
+
 /**
  * Pick a logo, preview it, then upload it (PP-PROFILE-M01). Type and size are checked before
- * sending; Account resizes and compresses it and the returned URL is what's shown afterwards.
+ * sending; Account resizes and compresses it and the returned URL is what's shown afterwards,
+ * in the header too.
  */
 export function useLogoUpload({ onUploaded }: { onUploaded: (profile: Profile) => void }) {
+  const updateSessionUser = useUpdateSessionUser()
   const [state, setState] = useState<LogoUploadState>('idle')
   const [picked, setPicked] = useState<{ file: File; preview: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -59,15 +68,16 @@ export function useLogoUpload({ onUploaded }: { onUploaded: (profile: Profile) =
     try {
       const profile = await profileService.uploadLogo(file)
       invalidateQueries(profileKeys.me)
+      updateSessionUser({ logoUrl: profile.logoUrl })
       choose(null)
       setState('done')
       onUploaded(profile)
     } catch (failure) {
       setState('previewing')
-      if (failure instanceof LogoRejection) setError(failure.reason === 'type' ? `${file.name} isn’t a JPEG or PNG.` : `${file.name} is over 5 MB.`)
+      if (failure instanceof LogoRejection) setError(`${file.name} ${refusals[failure.reason]}`)
       else setError('The logo couldn’t be uploaded. Check your connection and try again.')
     }
-  }, [file, onUploaded, choose])
+  }, [file, onUploaded, choose, updateSessionUser])
 
   return { state, file, preview: picked?.preview ?? null, error, pick, cancel, upload }
 }

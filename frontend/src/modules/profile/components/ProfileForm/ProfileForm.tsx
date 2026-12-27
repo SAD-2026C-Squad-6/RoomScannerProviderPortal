@@ -11,6 +11,8 @@ import type { Profile, ProviderCategory } from '../../types'
 
 export interface ProfileFormProps {
   profile: Profile
+  /** A new save is tried: the page takes down the last "Saved". */
+  onSubmit: () => void
   /** What Account stored; the page shows it (PP-PROFILE-U01). */
   onSaved: (profile: Profile) => void
   /** Someone saved the profile elsewhere: offer a reload. */
@@ -29,7 +31,7 @@ const categories: { value: ProviderCategory; label: string }[] = [
  * and address. The sign-in email is shown, not edited. A new country asks first, because Account
  * moves the record (U02).
  */
-export function ProfileForm({ profile, onSaved, onConflict }: ProfileFormProps) {
+export function ProfileForm({ profile, onSubmit, onSaved, onConflict }: ProfileFormProps) {
   const titleId = useId()
   const form = useProfileForm({ profile, onSaved, onConflict })
   const countryChanged = form.values.country !== profile.country
@@ -37,6 +39,7 @@ export function ProfileForm({ profile, onSaved, onConflict }: ProfileFormProps) 
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    onSubmit()
     if (countryChanged) moveConfirm.ask()
     else void form.handleSubmit()
   }

@@ -4,7 +4,6 @@ import {
   passwordChecks,
   phoneDigits,
   splitInternationalPhone,
-  toE164,
   validateEmail,
   validatePassword,
   validatePhone,
@@ -19,6 +18,8 @@ describe('passwords (PP-REG-M01)', () => {
     expect(passwordChecks('abc').map((check) => check.met)).toEqual([false, false, false, false])
     expect(passwordChecks('Abcdefg1!').map((check) => check.met)).toEqual([true, true, true, true])
     expect(passwordChecks('ABCDEFGH1').find((check) => check.id === 'symbol')?.met).toBe(false)
+    // Account counts neither a space nor an accented letter as a symbol.
+    expect(passwordChecks('Café 2026').find((check) => check.id === 'symbol')?.met).toBe(false)
   })
 
   it.each([
@@ -77,9 +78,8 @@ describe('phones (PP-REG-M03)', () => {
     expect(validatePhone(dialCode, number, codes)).toBe(message)
   })
 
-  it('normalises to +<code><digits>', () => {
+  it('keeps only the digits', () => {
     expect(phoneDigits('(091) 234-5678')).toBe('0912345678')
-    expect(toE164('+84', '0912 345 678')).toBe('+84912345678')
   })
 })
 

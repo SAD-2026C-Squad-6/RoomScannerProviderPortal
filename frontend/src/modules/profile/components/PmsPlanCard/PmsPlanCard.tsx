@@ -63,7 +63,7 @@ export function PmsPlanCard() {
               <p className="m-0 text-meta text-ink-3">You pay on the payment provider’s page (test mode), then come back here.</p>
             </div>
           )}
-          {error && <StatusLine tone="error">{error.message}</StatusLine>}
+          {error && <StatusLine tone="error">The payment page couldn’t be opened. You haven’t been charged. Try again in a minute.</StatusLine>}
         </>
       )}
     </section>

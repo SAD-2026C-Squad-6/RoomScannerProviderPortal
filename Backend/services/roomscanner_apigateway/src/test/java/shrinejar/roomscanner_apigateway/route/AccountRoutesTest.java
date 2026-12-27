@@ -76,8 +76,8 @@ class AccountRoutesTest {
 
     @Test
     void forwardsEveryAuthPathWithItsBodyAndCookies() throws Exception {
-        for (String name : List.of("form-register", "activate", "resend-activation", "sso-register", "refresh",
-                "form-sign-in", "sso-sign-in", "sign-out")) {
+        for (String name : List.of("form/register", "activate", "activate/resend", "sso/google/register", "refresh",
+                "form/signin", "sso/google/signin", "signout")) {
             received.clear();
             HttpResponse<String> reply = send("POST", AUTH + "/" + name);
 
@@ -89,7 +89,7 @@ class AccountRoutesTest {
 
     @Test
     void forwardsNothingElse() throws Exception {
-        assertEquals(404, send("GET", AUTH + "/form-sign-in").statusCode());
+        assertEquals(404, send("GET", AUTH + "/form/signin").statusCode());
         assertEquals(404, send("POST", AUTH + "/anything-else").statusCode());
         assertEquals(404, send("POST", AUTH + "/refresh/more").statusCode());
         assertEquals(404, send("POST", PROFILE).statusCode());
@@ -101,7 +101,7 @@ class AccountRoutesTest {
         when(accessTokenReader.readBearerToken("Bearer good"))
                 .thenReturn(Optional.of(new AccessToken("token-1", "account-1", Instant.now().plusSeconds(600))));
 
-        assertEquals(200, send("POST", AUTH + "/sign-out").statusCode());
+        assertEquals(200, send("POST", AUTH + "/signout").statusCode());
 
         verify(revokedTokenRepository).saveRevokedToken(eq("token-1"), eq("account-1"), any(Duration.class));
         assertEquals(1, received.size());
@@ -154,7 +154,7 @@ class AccountRoutesTest {
 
     @Test
     void theSubscriptionNeedsASignedInProvider() throws Exception {
-        String subscription = PROFILE + "/pms-subscription";
+        String subscription = PROFILE + "/subscription";
         when(accessTokenReader.readBearerToken("Bearer good")).thenReturn(Optional.empty());
         assertEquals(401, send("GET", subscription).statusCode());
         assertEquals(401, send("POST", subscription + "/checkout").statusCode());
@@ -176,7 +176,7 @@ class AccountRoutesTest {
     @Test
     void stripeReachesAccountWithoutATokenAndUnchanged() throws Exception {
         String body = "{ \"name\" :\"Nhà nghỉ\",\n  \"a\": 1.0 }";
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/account/stripe-webhook"))
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/account/stripe/webhook"))
                 .header("Content-Type", "application/json; charset=utf-8")
                 .header("Stripe-Signature", "t=1,v1=a,v0=b")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
@@ -184,20 +184,20 @@ class AccountRoutesTest {
         HttpResponse<String> reply = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
 
         assertEquals(200, reply.statusCode());
-        assertEquals(List.of("POST /api/v1/account/stripe-webhook " + body + " null"), received);
+        assertEquals(List.of("POST /api/v1/account/stripe/webhook " + body + " null"), received);
         assertEquals("t=1,v1=a,v0=b", receivedSignature);
-        assertEquals(404, send("GET", "/api/v1/account/stripe-webhook").statusCode());
+        assertEquals(404, send("GET", "/api/v1/account/stripe/webhook").statusCode());
     }
 
     @Test
     void bothSignInPathsShareOneBreaker() throws Exception {
         signInStatus = 503;
         for (int i = 0; i < 5; i++) {
-            assertEquals(503, send("POST", AUTH + "/sso-sign-in").statusCode());
+            assertEquals(503, send("POST", AUTH + "/sso/google/signin").statusCode());
         }
 
         assertEquals(CircuitBreaker.State.OPEN, breakers.circuitBreaker("login").getState());
-        assertEquals(503, send("POST", AUTH + "/form-sign-in").statusCode());
+        assertEquals(503, send("POST", AUTH + "/form/signin").statusCode());
         assertEquals(5, received.size());   // the last request never reached Account
     }
 
@@ -223,7 +223,7 @@ class AccountRoutesTest {
                 receivedProviderId = exchange.getRequestHeaders().getFirst("X-Provider-Id");
                 receivedSignature = exchange.getRequestHeaders().getFirst("Stripe-Signature");
                 exchange.getResponseHeaders().add("Set-Cookie", "refresh-token=new");
-                exchange.sendResponseHeaders(path.endsWith("-sign-in") ? signInStatus : 200, -1);
+                exchange.sendResponseHeaders(path.endsWith("/signin") ? signInStatus : 200, -1);
                 exchange.close();
             });
             server.start();

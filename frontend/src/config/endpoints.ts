@@ -53,23 +53,21 @@ export const endpoints = {
   ratings: '/api/v1/ratings',
 
   /**
-   * Account Service auth. NOT in the contract yet: these follow the proposal in
-   * frontend/context.md §10 until the Account contract is published. The HTTP library uses `refresh` for the 401 → refresh cycle.
+   * Account Service auth. The HTTP library uses `refresh` for the 401 → refresh cycle.
    */
   auth: {
-    register: '/api/v1/auth/register',
+    register: '/api/v1/auth/form/register',
     activate: '/api/v1/auth/activate',
-    resendActivation: '/api/v1/auth/activation-emails',
-    login: '/api/v1/auth/login',
+    resendActivation: '/api/v1/auth/activate/resend',
+    login: '/api/v1/auth/form/signin',
     /** Rotates the refresh token (HttpOnly cookie) and returns a new access JWE. */
     refresh: '/api/v1/auth/refresh',
-    logout: '/api/v1/auth/logout',
-    /** Full-page navigation (not XHR) to start Google OIDC. */
-    googleStart: '/api/v1/auth/sso/google',
-    /** One-time code from the SSO callback → session, or SIGNUP_REQUIRED + ticket. */
-    googleExchange: '/api/v1/auth/sso/exchange',
-    /** Finish SSO sign-up with the missing non-password fields. */
-    completeProfile: '/api/v1/auth/sso/complete',
+    /** Ends the session: the access token stops working and the refresh cookie is deleted. Repeatable. */
+    logout: '/api/v1/auth/signout',
+    /** Google's one-time code → access token, or REGISTRATION_REQUIRED + registration token for a new host. */
+    googleSignIn: '/api/v1/auth/sso/google/signin',
+    /** Finishes a Google sign-up with the details Google doesn't give. Doesn't sign the host in. */
+    googleRegister: '/api/v1/auth/sso/google/register',
   },
 
   /**
@@ -114,16 +112,16 @@ export const endpoints = {
     roomPolicy: (roomId: string) => `/api/v1/rooms/${id(roomId)}/discount`,
   },
 
-  /** Account Service profile and PMS subscription. Proposed (context.md §10.2), not in a contract yet. */
+  /** Account Service profile and PMS subscription. */
   account: {
     /** GET → ProfileDto · PATCH PatchProfileRequest (with version) → ProfileDto. */
     me: '/api/v1/account/me',
     /** PUT multipart `file` → ProfileDto (server resizes and compresses). */
     logo: '/api/v1/account/me/logo',
     /** GET → PmsSubscriptionDto. */
-    pmsSubscription: '/api/v1/account/me/pms-subscription',
+    pmsSubscription: '/api/v1/account/me/subscription',
     /** POST PmsCheckoutRequest → { checkoutUrl } (Stripe Checkout). 409 when already active. */
-    pmsCheckout: '/api/v1/account/me/pms-subscription/checkout',
+    pmsCheckout: '/api/v1/account/me/subscription/checkout',
   },
 } as const
 
@@ -133,7 +131,8 @@ export const authPathsWithoutRefresh: readonly string[] = [
   endpoints.auth.register,
   endpoints.auth.refresh,
   endpoints.auth.logout,
-  endpoints.auth.googleExchange,
+  endpoints.auth.googleSignIn,
+  endpoints.auth.googleRegister,
 ]
 
 /** Paths that need the refresh cookie sent cross-origin (prefix match). */
@@ -157,3 +156,6 @@ export const requestPolicies = {
   /** Uploads up to 5 MB need longer than the default 15 s on slow links. */
   imageUpload: { timeoutMs: 60_000 },
 } as const
+
+/** Google's own sign-in page. The website opens it directly; Account only redeems the code it gives back. */
+export const googleSignInPage = 'https://accounts.google.com/o/oauth2/v2/auth'

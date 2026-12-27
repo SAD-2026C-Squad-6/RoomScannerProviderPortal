@@ -4,22 +4,27 @@ import { useSessionActions } from '@/state'
 
 import { authService } from '../services'
 
-/** Signs out on the server, then locally even if the server call fails (context §6.2). */
+/**
+ * Signs out on the server, then locally. If the server can't end the session, the host stays
+ * signed in and is told: the refresh cookie would sign them back in on the next reload.
+ */
 export function useLogout() {
   const { endSession } = useSessionActions()
   const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const logout = useCallback(async () => {
     setPending(true)
+    setError(null)
     try {
       await authService.logout()
+      endSession('logout')
     } catch {
-      // The local session ends regardless; the refresh cookie expires on its own.
+      setError('Couldn’t sign you out. Try again.')
     } finally {
       setPending(false)
-      endSession('logout')
     }
   }, [endSession])
 
-  return { logout, pending }
+  return { logout, pending, error }
 }

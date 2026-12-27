@@ -13,6 +13,8 @@ export interface SessionUser {
   role: UserRole
   authMethod: AuthMethod
   countryOfResidence: string
+  /** Shown in the header; the initials stand in without one. */
+  logoUrl?: string | null
   /** True while the PMS subscription is active (PP-PMS-S01/S02). */
   pmsEntitled: boolean
 }

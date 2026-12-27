@@ -17,5 +17,7 @@ export const env = {
    * https://gateway.example.com.
    */
   gatewayUrl: ((import.meta.env.VITE_GATEWAY_URL as string | undefined) ?? '').replace(/\/+$/, ''),
+  /** The client ID Google gave the project; Account uses the same one. Public: it shows in the address of Google's page. */
+  googleClientId: (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ?? '',
   apiMock: API_MOCK,
 } as const

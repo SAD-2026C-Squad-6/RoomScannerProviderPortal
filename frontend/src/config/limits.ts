@@ -26,3 +26,13 @@ export const discountLimits = {
   minPercent: 1,
   maxPercent: 50,
 } as const
+
+/** Account Service settings that its replies leave out (application.properties, app.auth.*). */
+export const accountSettings = {
+  accessTokenSeconds: 15 * 60,
+  /** How long a new Google host has to finish signing up. */
+  googleSignupSeconds: 10 * 60,
+  /** This many wrong passwords in a row lock the account; a pause this long forgets them. */
+  signInTries: 5,
+  signInTryWindowSeconds: 60,
+} as const

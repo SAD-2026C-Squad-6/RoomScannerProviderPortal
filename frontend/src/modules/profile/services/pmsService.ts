@@ -1,10 +1,9 @@
 /**
- * PMS plan calls (PP-PMS-S01). Account has no published contract yet (context.md §10.2): its
- * names stay here and in the contract types.
+ * PMS plan calls (PP-PMS-S01). Account's names stay here and in the contract types.
  */
 import { endpoints } from '@/config/endpoints'
 import type { PmsCheckoutRequest, PmsCheckoutResponse, PmsSubscriptionDto } from '@/shared/contract'
-import { ApiErrorCode, http, isApiError } from '@/shared/http'
+import { http, isApiError } from '@/shared/http'
 
 import { PmsAlreadyActive } from '../errors'
 import type { PmsPlan, PmsPlanStatus } from '../types'
@@ -25,15 +24,15 @@ export const pmsService = {
   },
 
   /**
-   * Opens a payment-sandbox checkout and returns where to send the host. The plan turns active
-   * only once Account hears from the payment provider, so the return page polls getPlan.
+   * Creates Stripe's payment page and returns its address. The plan turns active only once
+   * Account hears from Stripe, so the return page polls getPlan.
    */
   async startCheckout(returnUrl: string): Promise<string> {
     const body: PmsCheckoutRequest = { returnUrl }
     try {
       return (await http.post<PmsCheckoutResponse>(endpoints.account.pmsCheckout, body)).checkoutUrl
     } catch (error) {
-      if (isApiError(error) && (error.status === 409 || error.code === ApiErrorCode.CONFLICT)) throw new PmsAlreadyActive({ cause: error })
+      if (isApiError(error) && error.isConflict) throw new PmsAlreadyActive({ cause: error })
       throw error
     }
   },

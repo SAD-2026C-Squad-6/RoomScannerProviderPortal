@@ -16,7 +16,7 @@ import type {
 } from '@/shared/contract'
 
 import { makeImage, referenceData, type MockRoom } from '../data/seed'
-import { db, newId } from '../db'
+import { db, hostCategory, newId } from '../db'
 import { apiError, invalidPaging, latency, mockTiming, notFound, nowIso, paginate, readJson, requireAuth, serviceDown } from '../respond'
 
 const ROOM_TYPES: RoomType[] = ['BUNK', 'SINGLE_TWIN', 'DOUBLE']
@@ -97,7 +97,7 @@ export const catalogueHandlers = [
       cityName: city!.name,
       countryCode: city!.countryCode,
       timeZone: city!.timeZone,
-      providerCategory: db.profile.providerCategory ?? 'Homestay',
+      providerCategory: hostCategory(),
       version: 1,
       createdAt: now,
       updatedAt: now,
@@ -148,7 +148,7 @@ export const catalogueHandlers = [
       images: [],
       status: 'DRAFT',
       statusReason: null,
-      providerCategory: db.profile.providerCategory ?? 'Homestay',
+      providerCategory: hostCategory(),
       version: 1,
       createdAt: now,
       updatedAt: now,

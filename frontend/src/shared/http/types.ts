@@ -47,9 +47,7 @@ export interface CursorQuery {
   limit?: number
 }
 
-/** Refresh response. Extra fields (e.g. the user) pass through for the auth service. */
+/** Refresh response. The next refresh token travels as an HttpOnly cookie. */
 export interface RefreshResponse {
   accessToken: string
-  expiresIn: number
-  [key: string]: unknown
 }

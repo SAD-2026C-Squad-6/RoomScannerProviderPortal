@@ -13,7 +13,8 @@ const passwordTests: ReadonlyArray<[PasswordCheck['id'], string, (value: string)
   ['length', 'At least 8 characters', (value) => value.length >= 8],
   ['uppercase', 'One capital letter', (value) => /[A-Z]/.test(value)],
   ['number', 'One number', (value) => /\d/.test(value)],
-  ['symbol', 'One symbol, like ! or #', (value) => /[^A-Za-z0-9]/.test(value)],
+  // As Account counts them: a space or a letter like é is not a symbol.
+  ['symbol', 'One symbol, like ! or #', (value) => /[^\p{L}\p{Nd}\s]/u.test(value)],
 ]
 
 /** PP-REG-M01, one result per rule, for the live checklist under the password field. */
@@ -60,11 +61,6 @@ export function validatePhone(dialCode: string | null | undefined, number: strin
   if (!digits) return 'Enter your phone number.'
   if (!/^\d+$/.test(digits)) return 'Use digits only.'
   return digits.length <= 12 ? null : 'Enter up to 12 digits, without the country code.'
-}
-
-/** The one representation used for registration and phone sign-in: +<dial code><digits>. */
-export function toE164(dialCode: string, number: string): string {
-  return `${dialCode}${phoneDigits(number).replace(/^0+/, '')}`
 }
 
 export function validateRequired(value: string, message: string): string | null {

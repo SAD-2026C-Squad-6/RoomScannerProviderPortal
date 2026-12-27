@@ -37,14 +37,13 @@ export function useRegister({ onRegistered }: UseRegisterOptions) {
     onSubmit: async (values) => {
       setTakenEmail(null)
       const email = values.email.trim()
-      let registeredEmail: string
       try {
-        registeredEmail = await authService.register({ ...toBusinessDetails(values), email, password: values.password })
+        await authService.register({ ...toBusinessDetails(values), email, password: values.password, repeatPassword: values.repeatPassword })
       } catch (error) {
         if (error instanceof FormRejection && error.reason === 'email-taken') setTakenEmail(email.toLowerCase())
         throw error
       }
-      onRegistered(registeredEmail)
+      onRegistered(email)
     },
     mapError: (error) => toSubmitFailure(error, { subject: 'account' }),
   })

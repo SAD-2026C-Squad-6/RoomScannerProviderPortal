@@ -21,7 +21,8 @@ export const paths = {
   register: '/register',
   registerCheckEmail: '/register/check-email',
   activate: '/activate',
-  ssoCallback: '/auth/sso/callback',
+  /** Where Google comes back to. Account's GOOGLE_REDIRECT_URI and the Google Console must have the same path. */
+  ssoCallback: '/auth/google/callback',
   completeProfile: '/auth/complete-profile',
 } as const
 

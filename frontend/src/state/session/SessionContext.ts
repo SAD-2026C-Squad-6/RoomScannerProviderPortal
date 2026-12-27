@@ -7,7 +7,7 @@ export interface SessionActions {
   startSession: (grant: SessionGrant) => void
   /** At start-up, when the silent refresh finds no valid refresh cookie. */
   markRestoreFailed: () => void
-  /** Clears the token and user. Call after the logout request (or when it fails). */
+  /** Clears the token and user. Call once the server has ended the session. */
   endSession: (reason?: SessionEndReason) => void
   /** Keeps the session in step with profile edits or a PMS entitlement change. */
   updateUser: (changes: Partial<Omit<SessionUser, 'id'>>) => void

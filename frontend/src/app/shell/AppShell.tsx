@@ -17,6 +17,7 @@ export interface AppShellProps {
   counts?: NavCounts
   onSignOut: () => void
   signingOut?: boolean
+  signOutError?: string | null
   children: ReactNode
 }
 
@@ -24,7 +25,7 @@ export interface AppShellProps {
  * The signed-in layout from the design: logo, pill navigation and the business account link on
  * top; a bottom bar on phones. Content goes in <main id="main">, reachable by the skip link.
  */
-export function AppShell({ businessName, logoUrl, counts = {}, onSignOut, signingOut = false, children }: AppShellProps) {
+export function AppShell({ businessName, logoUrl, counts = {}, onSignOut, signingOut = false, signOutError = null, children }: AppShellProps) {
   return (
     <div className={shellStyles.page}>
       <a href="#main" className={shellStyles.skip}>
@@ -46,7 +47,7 @@ export function AppShell({ businessName, logoUrl, counts = {}, onSignOut, signin
           {children}
         </main>
       </div>
-      <BottomNav items={mainNavigation} counts={counts} onSignOut={onSignOut} signingOut={signingOut} />
+      <BottomNav items={mainNavigation} counts={counts} onSignOut={onSignOut} signingOut={signingOut} signOutError={signOutError} />
     </div>
   )
 }

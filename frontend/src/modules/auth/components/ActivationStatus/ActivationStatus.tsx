@@ -37,26 +37,14 @@ export function ActivationStatus({ token }: ActivationStatusProps) {
           Sign in with your email or phone and password to set up your rooms.
         </PageMessage>
       )
-    case 'used':
-      return (
-        <PageMessage titleAs="h1" eyebrow="Link already used" title="Your email is probably confirmed already" actions={signIn}>
-          Each link works once. Try signing in; if it says to confirm your email first, send a new link from there.
-        </PageMessage>
-      )
-    case 'expired':
-      return (
-        <PageMessage titleAs="h1" eyebrow="Link expired" title="This link has expired">
-          <p className="m-0 mb-4">Links stop working after a while to keep your account safe. Get a new one below.</p>
-          <SendNewLinkForm />
-        </PageMessage>
-      )
     case 'invalid':
       return (
-        <PageMessage titleAs="h1" eyebrow="Link not recognised" title="This link doesn’t work">
-          <p className="m-0 mb-4">
-            It may have been cut short. Open the link from the email again, or copy all of it into the address bar. You can also get a new one.
-          </p>
+        <PageMessage titleAs="h1" eyebrow="Link not accepted" title="This link doesn’t work">
+          <p className="m-0 mb-4">It may have expired, or been cut short. Open the link from the email again, or get a new one below.</p>
           <SendNewLinkForm />
+          <p className="mt-4 mb-0">
+            Confirmed your email already? <Link to={paths.login}>Sign in</Link>
+          </p>
         </PageMessage>
       )
     default:

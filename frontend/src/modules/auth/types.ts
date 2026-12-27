@@ -6,6 +6,7 @@ export interface AuthUser {
   role: 'PROVIDER' | 'RECEPTIONIST'
   authMethod: 'LOCAL' | 'GOOGLE'
   countryOfResidence: string
+  logoUrl?: string | null
   pmsEntitled: boolean
 }
 
@@ -28,6 +29,7 @@ export interface LoginCredentials {
 export interface Registration extends BusinessDetails {
   email: string
   password: string
+  repeatPassword: string
 }
 
 /** Business details asked at sign-up and, for Google accounts, after the first Google sign-in. */
@@ -35,14 +37,14 @@ export interface BusinessDetails {
   companyName: string
   /** ISO code (PP-REG-S04). */
   countryOfResidence: string
-  /** +<dial code><digits>. */
-  phone: string
+  /** The dial code has the plus sign, e.g. +84. */
+  phone: { dialCode: string; number: string }
   address: string
 }
 
-/** A Google account with no host account yet: finish sign-up before the ticket runs out (PP-REG-U02). */
+/** A Google account with no host account yet: finish sign-up before the token runs out (PP-REG-U02). */
 export interface GoogleSignup {
-  ticket: string
+  registrationToken: string
   email: string
   /** Epoch milliseconds. */
   expiresAt: number
