@@ -1334,6 +1334,7 @@ A reply has the same fields, repeats the request's `correlationId` and adds `ok`
 | Operation | Request `data` | Reply `data` |
 |---|---|---|
 | `catalogue.search` | City, dates and filters, below | One page of `providers`, below |
+| `catalogue.provider.get` | The same plus `providerId`, below | The provider's free `rooms`, below |
 | `catalogue.cities.list` | None | `cities`: every city a branch can be in, each with `cityId`, `name`, `countryCode` (`AU` or `VN`) and `timeZone` |
 
 ```json
@@ -1381,6 +1382,37 @@ Anything else gets `INVALID_REQUEST` with every wrong field in `details`. A sear
 - Prices and quantities are `null` when the read model cannot tell them. CP shows "check availability".
 - Providers come best match first, then by name. `lowestPricePerNight`, `highestPricePerNight`, `quantityAvailable` and `hasMore` are additions CP may ignore.
 - CP's reviews are not in the reply: CP already has them.
+
+**`catalogue.provider.get`: one provider's free rooms**
+
+The request takes the fields of `catalogue.search` plus `providerId`, which is required. All matching rooms come in one reply, so `cursor` and `pageSize` are ignored and `nextCursor` is always `null`.
+
+```json
+{
+  "rooms": [{
+    "roomId": "5f0c8a1e-0000-4000-8000-000000000011",
+    "branchId": "5f0c8a1e-0000-4000-8000-000000000021",
+    "branchName": "Riverside",
+    "branchAddress": "1 Le Loi, District 1",
+    "cityId": "VN-HCM",
+    "cityName": "Ho Chi Minh City",
+    "name": "River view",
+    "roomType": "DOUBLE",
+    "capacity": 2,
+    "amenities": ["FREE_WIFI", "PETS_ALLOWED"],
+    "images": ["https://res.cloudinary.com/demo/image/upload/rooms/river-view.jpg"],
+    "quantityAvailable": 2,
+    "pricePerNight": { "amount": 9000, "currency": "USD" },
+    "premiumDiscount": { "packageId": "4f1d2c3b-0000-4000-8000-000000000010", "name": "Spring Premium 10%", "type": "PERCENT", "value": 10, "currency": null, "effectiveUntil": null }
+  }],
+  "nextCursor": null
+}
+```
+
+- Rooms come best match first, then the cheapest. `images` are in display order, the cover first.
+- An unknown provider, or one with no room on sale at all, gets `NOT_FOUND`. A provider with nothing free for the dates, or nothing that matches, gets an empty list.
+- `premiumDiscount` is `null` without a package. It is for display only: Booking and payment works out what a premium customer pays.
+- CP can only open the images when `IMAGE_STORAGE=cloudinary`. With `local`, the addresses point at the Catalogue itself.
 
 ### Prices and free rooms: Booking and payment's read model
 

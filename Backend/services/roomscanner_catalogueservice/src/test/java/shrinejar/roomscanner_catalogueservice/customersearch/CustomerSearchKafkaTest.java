@@ -38,6 +38,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import shrinejar.roomscanner_catalogueservice.shared.event.Topics;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * CP's searches end to end: asked on a real Kafka, matched in a real PostgreSQL, priced from a real Redis that is
@@ -249,5 +250,75 @@ class CustomerSearchKafkaTest {
         assertThat(reply.get("error").get("code").stringValue()).isEqualTo("INVALID_REQUEST");
         assertThat(reply.get("error").get("details").valueStream().map(detail -> detail.get("field").stringValue()))
             .containsExactly("cityId", "checkIn", "pageSize");
+    }
+
+    // ---------- K3: catalogue.provider.get ----------
+
+    private static JsonNode rooms(UUID providerId, String moreFields) throws Exception {
+        return ask("catalogue.provider.get", "\"providerId\": \"" + providerId + "\", " + stay() + moreFields);
+    }
+
+    private static List<String> roomIds(JsonNode reply) {
+        assertThat(reply.get("ok").booleanValue()).as(reply.toString()).isTrue();
+        return reply.get("data").get("rooms").valueStream().map(room -> room.get("roomId").stringValue()).toList();
+    }
+
+    @Test
+    void showsAProvidersFreeRoomsWithEverythingItsPageNeeds() throws Exception {
+        UUID rex = provider("Rex", "HOTEL");
+        UUID room = onSale(room(rex, "ACTIVE", "DOUBLE", "PETS_ALLOWED", "FREE_WIFI"), 9000, 3, 2, 3);
+        redis.opsForValue().set("price:v1:" + room, """
+            {"pricePerNight": {"amount": 9000, "currency": "USD"}, "baseQuantity": 5, "asOf": "2026-12-24T09:00:00Z",
+             "discount": {"packageId": "4f1d2c3b-0000-4000-8000-000000000010", "name": "Spring Premium 10%", "type": "PERCENT",
+                          "value": 10, "currency": null, "effectiveUntil": null}}""");
+        for (int position = 2; position >= 1; position--) {
+            db.sql("""
+                INSERT INTO room_image (image_id, room_id, storage_key, content_type, position)
+                VALUES (gen_random_uuid(), ?, ?, 'image/jpeg', ?)
+                """).params(room, "photo-" + position, position).update();
+        }
+        UUID branch = db.sql("SELECT branch_id FROM room_identity WHERE room_id = ?").param(room).query(UUID.class).single();
+
+        JsonNode reply = rooms(rex, "");
+
+        assertThat(roomIds(reply)).containsExactly(room.toString());
+        JsonNode shown = reply.get("data").get("rooms").get(0);
+        assertThat(shown.get("images").valueStream().map(JsonNode::stringValue))   // full web addresses with Cloudinary
+            .containsExactly("/api/v1/catalogue/images/photo-1/full", "/api/v1/catalogue/images/photo-2/full");
+        assertThat(((ObjectNode) shown).without("images")).isEqualTo(JSON.readTree("""
+            {"roomId": "%s", "branchId": "%s", "branchName": "Riverside", "branchAddress": "1 Le Loi", "cityId": "VN-HCM",
+             "cityName": "Ho Chi Minh City", "name": "River view", "roomType": "DOUBLE", "capacity": 2,
+             "amenities": ["FREE_WIFI", "PETS_ALLOWED"], "quantityAvailable": 2, "pricePerNight": {"amount": 9000, "currency": "USD"},
+             "premiumDiscount": {"packageId": "4f1d2c3b-0000-4000-8000-000000000010", "name": "Spring Premium 10%%", "type": "PERCENT",
+                                 "value": 10, "currency": null, "effectiveUntil": null}}""".formatted(room, branch)));
+        assertThat(reply.get("data").get("nextCursor").isNull()).isTrue();
+    }
+
+    @Test
+    void keepsOnlyThatProvidersFreeRoomsTheCheapestFirst() throws Exception {
+        UUID rex = provider("Rex", "HOTEL");
+        UUID dear = onSale(room(rex, "ACTIVE", "DOUBLE"), 9000, 1, 1, 1);
+        UUID cheap = onSale(room(rex, "ACTIVE", "DOUBLE"), 4000, 1, 1, 1);
+        onSale(room(rex, "ACTIVE", "DOUBLE"), 1000, 1, 0, 1);
+        onSale(room(rex, "DRAFT", "DOUBLE"), 1000, 1, 1, 1);
+        onSale(room(provider("Another", "HOTEL"), "ACTIVE", "DOUBLE"), 1000, 1, 1, 1);
+
+        assertThat(roomIds(rooms(rex, ""))).containsExactly(cheap.toString(), dear.toString());
+        assertThat(roomIds(rooms(rex, ", \"roomTypes\": [\"BUNK\"]"))).isEmpty();
+    }
+
+    @Test
+    void tellsAnUnknownProviderFromOneWithNothingFree() throws Exception {
+        UUID full = provider("Full", "HOTEL");
+        onSale(room(full, "ACTIVE", "DOUBLE"), 1000, 0, 0, 0);
+        UUID nothingOnSale = provider("Not ready", "HOTEL");
+        room(nothingOnSale, "DRAFT", "DOUBLE");
+
+        assertThat(roomIds(rooms(full, ""))).isEmpty();
+        for (UUID providerId : List.of(nothingOnSale, UUID.randomUUID())) {
+            JsonNode reply = rooms(providerId, "");
+            assertThat(reply.get("ok").booleanValue()).isFalse();
+            assertThat(reply.get("error").get("code").stringValue()).isEqualTo("NOT_FOUND");
+        }
     }
 }

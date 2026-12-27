@@ -22,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import shrinejar.roomscanner_catalogueservice.city.CityExternalApi;
 import shrinejar.roomscanner_catalogueservice.customersearch.dto.ProviderPosition;
 import shrinejar.roomscanner_catalogueservice.customersearch.dto.ProviderSearch;
+import shrinejar.roomscanner_catalogueservice.customersearch.dto.RoomSearch;
 import shrinejar.roomscanner_catalogueservice.partner.PartnerError;
 import shrinejar.roomscanner_catalogueservice.partner.PartnerException;
 import shrinejar.roomscanner_catalogueservice.readmodel.dto.Stay;
@@ -124,6 +125,28 @@ class SearchRequestReaderTest {
         """)
     void checksTheStay(String checkIn, String checkOut, String problem) {
         assertThat(problems(smallest().put("checkIn", checkIn).put("checkOut", checkOut))).containsExactly(problem);
+    }
+
+    @Test
+    void aProvidersRoomsTakeTheSameFieldsPlusTheProvider() {
+        UUID providerId = UUID.randomUUID();
+
+        // CP may send the paging fields; there are no pages, so they are not looked at
+        RoomSearch search = reader.roomSearch(smallest().put("providerId", providerId.toString()).put("cursor", "x").put("pageSize", 999)
+            .set("roomTypes", JSON.readTree("[\"BUNK\"]")));
+
+        assertThat(search).isEqualTo(new RoomSearch(
+            new SearchQuery("VN-HCM", providerId, null, Set.of(), Set.of(RoomType.BUNK), Set.of()),
+            new Stay(TODAY, LocalDate.of(2027, 1, 18))));
+    }
+
+    @Test
+    void aProvidersRoomsNeedAValidProvider() {
+        PartnerException missing = catchThrowableOfType(PartnerException.class, () -> reader.roomSearch(smallest()));
+        PartnerException wrong = catchThrowableOfType(PartnerException.class, () -> reader.roomSearch(smallest().put("providerId", "rex")));
+
+        assertThat(missing.error().details()).containsExactly(new PartnerError.Detail("providerId", "Is required"));
+        assertThat(wrong.error().details()).containsExactly(new PartnerError.Detail("providerId", "Must be a UUID"));
     }
 
     @Test
