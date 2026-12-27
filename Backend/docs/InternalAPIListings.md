@@ -11,7 +11,7 @@ REST endpoints the Provider Portal's services offer to the provider web app. Eac
 
 ### Register with a form
 
-`POST /api/v1/auth/form-register`
+`POST /api/v1/auth/form/register`
 
 Creates a provider account with an email and a password. The account starts not activated, and the service emails an activation link to the address (see [Activate an account](#activate-an-account)). Until the account is activated, password sign-in answers `403`.
 
@@ -153,7 +153,7 @@ The error body is the same as for form register. Example `400`:
 
 ### Ask for the activation email again
 
-`POST /api/v1/auth/resend-activation`
+`POST /api/v1/auth/activate/resend`
 
 Emails a new activation link to an account that registered with the form and is not activated yet. The email goes to the address the account has, so the user can identify the account by its email or by its phone number, as at sign-in.
 
@@ -211,7 +211,7 @@ The error body is the same as for form register. Example `400`:
 
 ### Sign in with a password
 
-`POST /api/v1/auth/form-sign-in`
+`POST /api/v1/auth/form/signin`
 
 Signs in a provider who registered with the form. Google accounts have no password and sign in with Google.
 
@@ -330,7 +330,7 @@ Example `429`:
 
 ### Sign in with Google
 
-`POST /api/v1/auth/sso-sign-in`
+`POST /api/v1/auth/sso/google/signin`
 
 Signs in a provider with a Google account. A new Google user gets a registration token for the sign-up form instead.
 
@@ -369,7 +369,7 @@ Signs in a provider with a Google account. A new Google user gets a registration
 | Field | Type | Meaning |
 |---|---|---|
 | `status` | `string` | `LOGGED_IN` or `REGISTRATION_REQUIRED` |
-| `registrationToken` | `string` or `null` | Only for a new user. Send it to `/sso-register` within 10 minutes |
+| `registrationToken` | `string` or `null` | Only for a new user. Send it to `/sso/google/register` within 10 minutes |
 | `accessToken` | `string` or `null` | Only after a login. Valid for 15 minutes |
 | `email` | `string` or `null` | Only for a new user. The Google email, to show in the sign-up form |
 
@@ -441,9 +441,9 @@ Example `503`:
 
 ### Register with Google
 
-`POST /api/v1/auth/sso-register`
+`POST /api/v1/auth/sso/google/register`
 
-Creates an account for a new Google user. Call it after `/sso-sign-in` answered `REGISTRATION_REQUIRED`. The account has no password, and its email comes from Google, so do not send one.
+Creates an account for a new Google user. Call it after `/sso/google/signin` answered `REGISTRATION_REQUIRED`. The account has no password, and its email comes from Google, so do not send one.
 
 **Request body** (`application/json`)
 
@@ -451,7 +451,7 @@ Every field is a required `string`.
 
 | Field | Rule |
 |---|---|
-| `registrationToken` | From `/sso-sign-in`. Valid for 10 minutes and for one account |
+| `registrationToken` | From `/sso/google/signin`. Valid for 10 minutes and for one account |
 | `phoneDialCode` | `+` and 1 to 4 digits, such as `+84` |
 | `phoneNumber` | 1 to 12 digits, a real number for that dialing code. The leading `0` is optional |
 | `country` | Country of residence, a two-letter ISO code such as `VN` |
@@ -574,7 +574,7 @@ Example `401`:
 
 ### Sign out
 
-`POST /api/v1/auth/sign-out`
+`POST /api/v1/auth/signout`
 
 Signs the provider out on this device. The access token stops working at once, the refresh cookie can no longer be used, and the browser deletes it. Other devices stay signed in.
 
@@ -614,7 +614,7 @@ Access tokens made earlier in the same session, before the last refresh, are not
 Example request:
 
 ```http
-POST /api/v1/auth/sign-out HTTP/1.1
+POST /api/v1/auth/signout HTTP/1.1
 Authorization: Bearer eyJjdHkiOiJKV1QiLCJlbmMi...
 Cookie: refresh-token=...
 ```
@@ -861,7 +861,7 @@ Example `415`:
 
 ### Read the PMS subscription
 
-`GET /api/v1/account/me/pms-subscription`
+`GET /api/v1/account/me/subscription`
 
 Returns the state and the price of the signed-in provider's PMS subscription.
 
@@ -905,7 +905,7 @@ Example `200`:
 
 ### Buy the PMS subscription
 
-`POST /api/v1/account/me/pms-subscription/checkout`
+`POST /api/v1/account/me/subscription/checkout`
 
 Creates a Stripe payment page for one year of the PMS subscription. It is one payment, and nothing renews by itself. The `Authorization` header is the same as in [Read the profile](#read-the-profile).
 
@@ -982,7 +982,7 @@ Example `409`:
 
 ### Receive Stripe's payment message
 
-`POST /api/v1/account/stripe-webhook`
+`POST /api/v1/account/stripe/webhook`
 
 Stripe calls this endpoint after a payment. **The frontend never calls it.** It needs no access token, because the signature proves that the message comes from Stripe.
 

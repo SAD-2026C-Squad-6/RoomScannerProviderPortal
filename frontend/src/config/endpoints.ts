@@ -56,18 +56,18 @@ export const endpoints = {
    * Account Service auth. The HTTP library uses `refresh` for the 401 → refresh cycle.
    */
   auth: {
-    register: '/api/v1/auth/form-register',
+    register: '/api/v1/auth/form/register',
     activate: '/api/v1/auth/activate',
-    resendActivation: '/api/v1/auth/resend-activation',
-    login: '/api/v1/auth/form-sign-in',
+    resendActivation: '/api/v1/auth/activate/resend',
+    login: '/api/v1/auth/form/signin',
     /** Rotates the refresh token (HttpOnly cookie) and returns a new access JWE. */
     refresh: '/api/v1/auth/refresh',
     /** Ends the session: the access token stops working and the refresh cookie is deleted. Repeatable. */
-    logout: '/api/v1/auth/sign-out',
+    logout: '/api/v1/auth/signout',
     /** Google's one-time code → access token, or REGISTRATION_REQUIRED + registration token for a new host. */
-    googleSignIn: '/api/v1/auth/sso-sign-in',
+    googleSignIn: '/api/v1/auth/sso/google/signin',
     /** Finishes a Google sign-up with the details Google doesn't give. Doesn't sign the host in. */
-    googleRegister: '/api/v1/auth/sso-register',
+    googleRegister: '/api/v1/auth/sso/google/register',
   },
 
   /**
@@ -119,9 +119,9 @@ export const endpoints = {
     /** PUT multipart `file` → ProfileDto (server resizes and compresses). */
     logo: '/api/v1/account/me/logo',
     /** GET → PmsSubscriptionDto. */
-    pmsSubscription: '/api/v1/account/me/pms-subscription',
+    pmsSubscription: '/api/v1/account/me/subscription',
     /** POST PmsCheckoutRequest → { checkoutUrl } (Stripe Checkout). 409 when already active. */
-    pmsCheckout: '/api/v1/account/me/pms-subscription/checkout',
+    pmsCheckout: '/api/v1/account/me/subscription/checkout',
   },
 } as const
 

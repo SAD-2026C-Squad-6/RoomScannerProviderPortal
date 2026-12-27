@@ -62,7 +62,7 @@ describe('Google sign-in', () => {
   it('signs a returning host in once and goes back where they were (LOGIN-U01)', async () => {
     let exchanges = 0
     mockServer.events.on('request:start', ({ request }) => {
-      if (request.url.endsWith('/auth/sso-sign-in')) exchanges += 1
+      if (request.url.endsWith('/auth/sso/google/signin')) exchanges += 1
     })
     rememberReturnTo('/rooms')
     renderCallback('?code=returning-1&state=mine')
@@ -86,7 +86,7 @@ describe('Google sign-in', () => {
   it('does not use a code from a sign-in this tab didn’t start', async () => {
     let exchanges = 0
     mockServer.events.on('request:start', ({ request }) => {
-      if (request.url.endsWith('/auth/sso-sign-in')) exchanges += 1
+      if (request.url.endsWith('/auth/sso/google/signin')) exchanges += 1
     })
     renderCallback('?code=returning-2&state=theirs')
     expect(await screen.findByRole('heading', { name: 'That Google sign-in didn’t finish' })).toBeInTheDocument()

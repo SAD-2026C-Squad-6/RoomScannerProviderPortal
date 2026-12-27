@@ -187,7 +187,7 @@ describe('authService.resendActivation and logout', () => {
 
   it('tries signing out again after a passing failure', async () => {
     const answers = [503, 204]
-    mockServer.use(http.post('/api/v1/auth/sign-out', () => new HttpResponse(null, { status: answers.shift() })))
+    mockServer.use(http.post('/api/v1/auth/signout', () => new HttpResponse(null, { status: answers.shift() })))
     await expect(authService.logout()).resolves.toBeUndefined()
     expect(answers).toEqual([])
   })

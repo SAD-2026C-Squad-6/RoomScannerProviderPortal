@@ -42,7 +42,7 @@ describe('CompleteProfileForm', () => {
   it('asks only for business details, no password, then for Google once more (PP-REG-U02)', async () => {
     let sent: unknown
     mockServer.events.on('request:start', async ({ request }) => {
-      if (request.url.endsWith('/auth/sso-register')) sent = await request.clone().json()
+      if (request.url.endsWith('/auth/sso/google/register')) sent = await request.clone().json()
     })
     rememberReturnTo('/rooms')
     renderForm('token-1')

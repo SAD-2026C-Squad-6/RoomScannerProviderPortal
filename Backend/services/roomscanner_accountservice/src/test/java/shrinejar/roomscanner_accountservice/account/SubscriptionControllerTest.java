@@ -45,9 +45,9 @@ import shrinejar.roomscanner_accountservice.shared.enums.Role;
 /** The endpoints with the real controller, service and exception handler; Stripe and the databases are faked. */
 class SubscriptionControllerTest {
 
-    private static final String SUBSCRIPTION = "/api/v1/account/me/pms-subscription";
-    private static final String CHECKOUT = "/api/v1/account/me/pms-subscription/checkout";
-    private static final String WEBHOOK = "/api/v1/account/stripe-webhook";
+    private static final String SUBSCRIPTION = "/api/v1/account/me/subscription";
+    private static final String CHECKOUT = "/api/v1/account/me/subscription/checkout";
+    private static final String WEBHOOK = "/api/v1/account/stripe/webhook";
     private static final String RETURN_URL = "http://localhost:3000/profile/pms/return";
     private static final UUID ACCOUNT_ID = UUID.randomUUID();
     private static final short VN = 1;

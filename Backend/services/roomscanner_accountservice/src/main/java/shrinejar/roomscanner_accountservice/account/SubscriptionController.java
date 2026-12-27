@@ -26,12 +26,12 @@ class SubscriptionController {
         this.subscriptionInternalApi = subscriptionInternalApi;
     }
 
-    @GetMapping("/me/pms-subscription")
+    @GetMapping("/me/subscription")
     PmsSubscriptionResponse getSubscription(@RequestHeader(PROVIDER_ID_HEADER) UUID accountId) {
         return subscriptionInternalApi.getSubscription(accountId);
     }
 
-    @PostMapping("/me/pms-subscription/checkout")
+    @PostMapping("/me/subscription/checkout")
     CheckoutResponse startCheckout(@RequestHeader(PROVIDER_ID_HEADER) UUID accountId, @RequestBody CheckoutRequest request) {
         return subscriptionInternalApi.startCheckout(accountId, request);
     }
@@ -40,7 +40,7 @@ class SubscriptionController {
      * Called by Stripe, not by a signed-in provider. The body stays as bytes, because the signature covers it
      * exactly as it was sent.
      */
-    @PostMapping("/stripe-webhook")
+    @PostMapping("/stripe/webhook")
     void handleStripeEvent(@RequestHeader("Stripe-Signature") String signature, @RequestBody byte[] body) {
         subscriptionInternalApi.handleStripeEvent(body, signature);
     }

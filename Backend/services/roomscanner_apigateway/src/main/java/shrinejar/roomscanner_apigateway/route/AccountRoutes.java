@@ -25,10 +25,10 @@ class AccountRoutes {
     @Bean
     RouterFunction<ServerResponse> buildAccountRoute() {
         return route("account")
-                .POST(AUTH + "/form-register", http())
+                .POST(AUTH + "/form/register", http())
                 .POST(AUTH + "/activate", http())
-                .POST(AUTH + "/resend-activation", http())
-                .POST(AUTH + "/sso-register", http())
+                .POST(AUTH + "/activate/resend", http())
+                .POST(AUTH + "/sso/google/register", http())
                 .POST(AUTH + "/refresh", http())
                 .filter(lb(SERVICE))
                 .build();
@@ -38,8 +38,8 @@ class AccountRoutes {
     @Bean
     RouterFunction<ServerResponse> buildSignInRoute() {
         return route("sign-in")
-                .POST(AUTH + "/form-sign-in", http())
-                .POST(AUTH + "/sso-sign-in", http())
+                .POST(AUTH + "/form/signin", http())
+                .POST(AUTH + "/sso/google/signin", http())
                 .filter(buildLoginBreaker())
                 .filter(lb(SERVICE))
                 .build();
@@ -48,7 +48,7 @@ class AccountRoutes {
     @Bean
     RouterFunction<ServerResponse> buildSignOutRoute(SignOutFilter signOutFilter) {
         return route("sign-out")
-                .POST(AUTH + "/sign-out", http())
+                .POST(AUTH + "/signout", http())
                 .filter(signOutFilter)
                 .filter(lb(SERVICE))
                 .build();
@@ -58,7 +58,7 @@ class AccountRoutes {
     @Bean
     RouterFunction<ServerResponse> buildStripeRoute() {
         return route("stripe")
-                .POST(ACCOUNT + "/stripe-webhook", http())
+                .POST(ACCOUNT + "/stripe/webhook", http())
                 .filter(lb(SERVICE))
                 .build();
     }
@@ -70,8 +70,8 @@ class AccountRoutes {
                 .GET(ACCOUNT + "/me", http())
                 .PATCH(ACCOUNT + "/me", http())
                 .PUT(ACCOUNT + "/me/logo", http())
-                .GET(ACCOUNT + "/me/pms-subscription", http())
-                .POST(ACCOUNT + "/me/pms-subscription/checkout", http())
+                .GET(ACCOUNT + "/me/subscription", http())
+                .POST(ACCOUNT + "/me/subscription/checkout", http())
                 .filter(tokenCheckFilter)
                 .filter(lb(SERVICE))
                 .build();

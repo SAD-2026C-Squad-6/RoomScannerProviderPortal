@@ -35,7 +35,7 @@ describe('RegisterForm', () => {
   it('sends exactly the fields Account expects (PP-REG-S01, M03)', async () => {
     let sent: unknown
     mockServer.events.on('request:start', async ({ request }) => {
-      if (request.url.endsWith('/auth/form-register')) sent = await request.clone().json()
+      if (request.url.endsWith('/auth/form/register')) sent = await request.clone().json()
     })
     const onRegistered = renderForm()
     await fillIn()

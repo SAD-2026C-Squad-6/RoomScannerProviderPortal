@@ -81,7 +81,7 @@ class AuthControllerTest {
     private static final ActivationProperties ACTIVATION_SETTINGS =
         new ActivationProperties("https://pp.test/activate", Duration.ofHours(24), Duration.ofSeconds(60), 5, Duration.ofHours(24));
 
-    private static final String URL = "/api/v1/auth/form-register";
+    private static final String URL = "/api/v1/auth/form/register";
 
     private static final GoogleIdentity LAN = new GoogleIdentity("sub-lan", "lan@gmail.com");
 
@@ -235,7 +235,7 @@ class AuthControllerTest {
         when(googleClient.redeemSSOToken("good-token")).thenReturn(Optional.of(LAN));
         when(tokenIssuer.issueRegistrationToken(LAN)).thenReturn("ticket");
 
-        postJson("sso-sign-in", Map.of("token", "good-token"))
+        postJson("sso/google/signin", Map.of("token", "good-token"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("REGISTRATION_REQUIRED"))
             .andExpect(jsonPath("$.registrationToken").value("ticket"))
@@ -257,7 +257,7 @@ class AuthControllerTest {
         when(tokenIssuer.issueAccessToken(accountId, "sub-lan")).thenReturn("access-token");
         when(tokenIssuer.issueRefreshToken(new RefreshSession(accountId, "sub-lan"))).thenReturn("refresh-token");
 
-        postJson("sso-sign-in", Map.of("token", "good-token"))
+        postJson("sso/google/signin", Map.of("token", "good-token"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("LOGGED_IN"))
             .andExpect(jsonPath("$.accessToken").value("access-token"))
@@ -276,7 +276,7 @@ class AuthControllerTest {
 
     @Test
     void ssoSignInWithoutATokenDoesNotAskGoogle() throws Exception {
-        postJson("sso-sign-in", Map.of())
+        postJson("sso/google/signin", Map.of())
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors.token.code").value("REQUIRED"));
 
@@ -286,7 +286,7 @@ class AuthControllerTest {
 
     @Test
     void ssoSignInWithARejectedTokenIssuesNoToken() throws Exception {
-        postJson("sso-sign-in", Map.of("token", "used-token"))
+        postJson("sso/google/signin", Map.of("token", "used-token"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors.token.code").value("INVALID_VALUE"));
 
@@ -298,7 +298,7 @@ class AuthControllerTest {
         when(googleClient.redeemSSOToken("good-token")).thenReturn(Optional.of(LAN));
         doThrow(taken("email")).when(accountApi).checkAccountIdentifierAvailability(any(), any(), any(), any());
 
-        postJson("sso-sign-in", Map.of("token", "good-token")).andExpect(status().isConflict());
+        postJson("sso/google/signin", Map.of("token", "good-token")).andExpect(status().isConflict());
 
         verifyNoInteractions(tokenCache, tokenIssuer);
     }
@@ -338,7 +338,7 @@ class AuthControllerTest {
         verifyNoInteractions(tokenIssuer, accountApi);
     }
 
-    // ---------- resend-activation ----------
+    // ---------- activate/resend ----------
 
     @Test
     void resendActivationEmailsANewLink() throws Exception {
@@ -348,7 +348,7 @@ class AuthControllerTest {
         when(resendCache.addResend(account.id(), Duration.ofHours(24))).thenReturn(5L);
         when(tokenIssuer.issueActivationToken(account.id(), Duration.ofHours(24))).thenReturn("new");
 
-        postJson("resend-activation", Map.of("email", " Minh@Gmail.com "))
+        postJson("activate/resend", Map.of("email", " Minh@Gmail.com "))
             .andExpect(status().isNoContent())
             .andExpect(content().string(""));
 
@@ -363,7 +363,7 @@ class AuthControllerTest {
         when(resendCache.claimResendWait(any(), any())).thenReturn(true);
         when(tokenIssuer.issueActivationToken(any(), any())).thenReturn("new");
 
-        postJson("resend-activation", Map.of("phoneDialCode", "+84", "phoneNumber", "0912345678"))
+        postJson("activate/resend", Map.of("phoneDialCode", "+84", "phoneNumber", "0912345678"))
             .andExpect(status().isNoContent());
 
         verify(gmailClient).sendActivationEmail(account.id(), "minh@gmail.com", "https://pp.test/activate?token=new");
@@ -377,7 +377,7 @@ class AuthControllerTest {
         when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(localAccount(true)));
 
         for (String email : List.of("nobody@gmail.com", "lan@gmail.com", "minh@gmail.com")) {
-            postJson("resend-activation", Map.of("email", email))
+            postJson("activate/resend", Map.of("email", email))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
         }
@@ -389,7 +389,7 @@ class AuthControllerTest {
     void resendActivationSendsNothingWhileTheAccountIsWaiting() throws Exception {
         when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(localAccount(false)));
 
-        postJson("resend-activation", Map.of("email", "minh@gmail.com")).andExpect(status().isNoContent());
+        postJson("activate/resend", Map.of("email", "minh@gmail.com")).andExpect(status().isNoContent());
 
         // A request during the wait does not count towards the limit
         verify(resendCache, never()).addResend(any(), any());
@@ -403,21 +403,21 @@ class AuthControllerTest {
         when(resendCache.claimResendWait(any(), any())).thenReturn(true);
         when(resendCache.addResend(account.id(), Duration.ofHours(24))).thenReturn(6L);
 
-        postJson("resend-activation", Map.of("email", "minh@gmail.com")).andExpect(status().isNoContent());
+        postJson("activate/resend", Map.of("email", "minh@gmail.com")).andExpect(status().isNoContent());
 
         verifyNoInteractions(tokenIssuer, gmailClient);
     }
 
     @Test
     void resendActivationReportsMissingAndInvalidFields() throws Exception {
-        postJson("resend-activation", Map.of())
+        postJson("activate/resend", Map.of())
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors", aMapWithSize(1)))
             .andExpect(jsonPath("$.errors.email.code").value("REQUIRED"));
-        postJson("resend-activation", Map.of("email", "not-an-email"))
+        postJson("activate/resend", Map.of("email", "not-an-email"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors.email.code").value("INVALID_FORMAT"));
-        postJson("resend-activation", Map.of("phoneNumber", "0912345678"))
+        postJson("activate/resend", Map.of("phoneNumber", "0912345678"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors", aMapWithSize(1)))
             .andExpect(jsonPath("$.errors.phoneDialCode.code").value("REQUIRED"));
@@ -432,12 +432,12 @@ class AuthControllerTest {
         when(resendCache.claimResendWait(any(), any())).thenReturn(true);
         when(tokenIssuer.issueActivationToken(any(), any())).thenThrow(new QueryTimeoutException("Redis is down"));
 
-        postJson("resend-activation", Map.of("email", "minh@gmail.com")).andExpect(status().isServiceUnavailable());
+        postJson("activate/resend", Map.of("email", "minh@gmail.com")).andExpect(status().isServiceUnavailable());
 
         verifyNoInteractions(gmailClient);
     }
 
-    // ---------- form-sign-in ----------
+    // ---------- form/signin ----------
 
     // A database or Redis that cannot be reached is an outage, not a wrong password, and not a bug
     @ParameterizedTest
@@ -445,7 +445,7 @@ class AuthControllerTest {
     void signInAnswersUnavailableDuringAnOutage(DataAccessException outage) throws Exception {
         when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenThrow(outage);
 
-        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+        postJson("form/signin", Map.of("email", "minh@gmail.com", "password", PASSWORD))
             .andExpect(status().isServiceUnavailable())
             .andExpect(jsonPath("$.detail").value("The service is temporarily unavailable. Please try again later."))
             .andExpect(jsonPath("$.errors").doesNotExist())
@@ -465,7 +465,7 @@ class AuthControllerTest {
     void signInAnswersServerErrorForOtherDatabaseFailures(DataAccessException failure) throws Exception {
         when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenThrow(failure);
 
-        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+        postJson("form/signin", Map.of("email", "minh@gmail.com", "password", PASSWORD))
             .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.detail").value("Internal server error occurred. Please try again later."));
     }
@@ -484,7 +484,7 @@ class AuthControllerTest {
         when(tokenIssuer.issueAccessToken(account.id(), null)).thenReturn("access");
         when(tokenIssuer.issueRefreshToken(new RefreshSession(account.id(), null))).thenReturn("refresh");
 
-        postJson("form-sign-in", Map.of("email", " Minh@Gmail.com ", "password", PASSWORD))
+        postJson("form/signin", Map.of("email", " Minh@Gmail.com ", "password", PASSWORD))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", aMapWithSize(1)))
             .andExpect(jsonPath("$.accessToken").value("access"))
@@ -503,23 +503,23 @@ class AuthControllerTest {
         when(tokenIssuer.issueAccessToken(account.id(), null)).thenReturn("access");
         when(tokenIssuer.issueRefreshToken(new RefreshSession(account.id(), null))).thenReturn("refresh");
 
-        postJson("form-sign-in", Map.of("phoneDialCode", "+84", "phoneNumber", phoneNumber, "password", PASSWORD))
+        postJson("form/signin", Map.of("phoneDialCode", "+84", "phoneNumber", phoneNumber, "password", PASSWORD))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.accessToken").value("access"));
     }
 
     @Test
     void formSignInReportsMissingAndInvalidFields() throws Exception {
-        postJson("form-sign-in", Map.of())
+        postJson("form/signin", Map.of())
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors", aMapWithSize(2)))
             .andExpect(jsonPath("$.errors.email.code").value("REQUIRED"))
             .andExpect(jsonPath("$.errors.password.code").value("REQUIRED"));
-        postJson("form-sign-in", Map.of("email", "not-an-email", "password", "x"))
+        postJson("form/signin", Map.of("email", "not-an-email", "password", "x"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors", aMapWithSize(1)))
             .andExpect(jsonPath("$.errors.email.code").value("INVALID_FORMAT"));
-        postJson("form-sign-in", Map.of("phoneNumber", "0912345678", "password", "x"))
+        postJson("form/signin", Map.of("phoneNumber", "0912345678", "password", "x"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors", aMapWithSize(1)))
             .andExpect(jsonPath("$.errors.phoneDialCode.code").value("REQUIRED"));
@@ -536,7 +536,7 @@ class AuthControllerTest {
         when(attemptCache.addAttempt(local.id(), Duration.ofSeconds(60))).thenReturn(4L);
 
         for (String email : List.of("nobody@gmail.com", "lan@gmail.com", "minh@gmail.com")) {
-            postJson("form-sign-in", Map.of("email", email, "password", "Wrong#Pass1"))
+            postJson("form/signin", Map.of("email", email, "password", "Wrong#Pass1"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value("The email, phone number or password is incorrect"))
                 .andExpect(cookie().doesNotExist(REFRESH_COOKIE));
@@ -553,7 +553,7 @@ class AuthControllerTest {
         when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
         when(attemptCache.addAttempt(account.id(), Duration.ofSeconds(60))).thenReturn(5L);
 
-        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", "Wrong#Pass1"))
+        postJson("form/signin", Map.of("email", "minh@gmail.com", "password", "Wrong#Pass1"))
             .andExpect(status().isTooManyRequests());
 
         verify(attemptCache).saveLock(account.id(), Duration.ofMinutes(15));
@@ -565,7 +565,7 @@ class AuthControllerTest {
         when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
         when(attemptCache.isLocked(account.id())).thenReturn(true);
 
-        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+        postJson("form/signin", Map.of("email", "minh@gmail.com", "password", PASSWORD))
             .andExpect(status().isTooManyRequests());
 
         // Trying again during the lock does not count, so it does not make the lock longer
@@ -580,7 +580,7 @@ class AuthControllerTest {
         when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
         when(attemptCache.addAttempt(account.id(), Duration.ofSeconds(60))).thenReturn(6L);
 
-        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+        postJson("form/signin", Map.of("email", "minh@gmail.com", "password", PASSWORD))
             .andExpect(status().isTooManyRequests());
 
         verify(passwordEncoder, never()).matches(any(), any());
@@ -591,11 +591,11 @@ class AuthControllerTest {
         LoginAccount account = localAccount(false);
         when(accountApi.findLoginAccountByEmail("minh@gmail.com")).thenReturn(Optional.of(account));
 
-        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", PASSWORD))
+        postJson("form/signin", Map.of("email", "minh@gmail.com", "password", PASSWORD))
             .andExpect(status().isForbidden())
             .andExpect(cookie().doesNotExist(REFRESH_COOKIE));
         // With a wrong password, nothing tells that the account is not activated
-        postJson("form-sign-in", Map.of("email", "minh@gmail.com", "password", "Wrong#Pass1"))
+        postJson("form/signin", Map.of("email", "minh@gmail.com", "password", "Wrong#Pass1"))
             .andExpect(status().isUnauthorized());
 
         verifyNoInteractions(tokenIssuer);
@@ -693,7 +693,7 @@ class AuthControllerTest {
 
     @Test
     void signOutEndsTheSessionAndDeletesTheCookie() throws Exception {
-        mvc.perform(post("/api/v1/auth/sign-out")
+        mvc.perform(post("/api/v1/auth/signout")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer the-access")
                 .cookie(new Cookie(REFRESH_COOKIE, "the-refresh")))
             .andExpect(status().isNoContent())
@@ -708,10 +708,10 @@ class AuthControllerTest {
     // For example when the user signs out a second time
     @Test
     void signOutWithoutACookieStillSucceeds() throws Exception {
-        mvc.perform(post("/api/v1/auth/sign-out"))
+        mvc.perform(post("/api/v1/auth/signout"))
             .andExpect(status().isNoContent())
             .andExpectAll(refreshCookieIsDeleted());
-        mvc.perform(post("/api/v1/auth/sign-out").cookie(new Cookie(REFRESH_COOKIE, "")))
+        mvc.perform(post("/api/v1/auth/signout").cookie(new Cookie(REFRESH_COOKIE, "")))
             .andExpect(status().isNoContent())
             .andExpectAll(refreshCookieIsDeleted());
 
@@ -723,7 +723,7 @@ class AuthControllerTest {
     void signOutFailsAndKeepsTheCookieWhenTheSessionCannotBeEnded() throws Exception {
         doThrow(new QueryTimeoutException("Redis is down")).when(tokenIssuer).revokeRefreshToken("the-refresh");
 
-        mvc.perform(post("/api/v1/auth/sign-out").cookie(new Cookie(REFRESH_COOKIE, "the-refresh")))
+        mvc.perform(post("/api/v1/auth/signout").cookie(new Cookie(REFRESH_COOKIE, "the-refresh")))
             .andExpect(status().isServiceUnavailable())
             .andExpect(cookie().doesNotExist(REFRESH_COOKIE));
     }
@@ -762,7 +762,7 @@ class AuthControllerTest {
         form.put("email", "someone.else@gmail.com");
         form.put("password", "Sample#Pass1");
 
-        postJson("sso-register", form).andExpect(status().isCreated()).andExpect(content().string(""));
+        postJson("sso/google/register", form).andExpect(status().isCreated()).andExpect(content().string(""));
 
         assertThat(createdAccount()).isEqualTo(new NewAccountRequest(
             "lan@gmail.com", "+84", "912345678", "VN", "Lan Stay", "1 Test Street",
@@ -774,7 +774,7 @@ class AuthControllerTest {
 
     @Test
     void ssoRegisterWithAnUnknownTokenCreatesNothing() throws Exception {
-        postJson("sso-register", validSSOForm())
+        postJson("sso/google/register", validSSOForm())
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors.registrationToken.code").value("INVALID_VALUE"));
 
@@ -788,7 +788,7 @@ class AuthControllerTest {
         form.put("phoneNumber", "123");
         form.remove("address");
 
-        postJson("sso-register", form)
+        postJson("sso/google/register", form)
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors", aMapWithSize(2)))
             .andExpect(jsonPath("$.errors.phoneNumber.code").value("INVALID_VALUE"))
@@ -803,7 +803,7 @@ class AuthControllerTest {
         when(tokenCache.findSignUp("ticket")).thenReturn(Optional.of(LAN));
         doThrow(taken("phoneNumber")).when(accountApi).checkAccountIdentifierAvailability(any(), any(), any(), any());
 
-        postJson("sso-register", validSSOForm()).andExpect(status().isConflict());
+        postJson("sso/google/register", validSSOForm()).andExpect(status().isConflict());
 
         verify(accountApi, never()).createAccount(any());
         verify(tokenCache, never()).deleteSignUp(anyString());
@@ -814,7 +814,7 @@ class AuthControllerTest {
         when(tokenCache.findSignUp("ticket")).thenReturn(Optional.of(LAN));
         doThrow(taken("email")).when(accountApi).createAccount(any());
 
-        postJson("sso-register", validSSOForm()).andExpect(status().isConflict());
+        postJson("sso/google/register", validSSOForm()).andExpect(status().isConflict());
 
         verify(tokenCache, never()).deleteSignUp(anyString());
     }
@@ -824,7 +824,7 @@ class AuthControllerTest {
         when(tokenCache.findSignUp("ticket")).thenReturn(Optional.of(LAN));
         doThrow(new QueryTimeoutException("Redis command timed out")).when(tokenCache).deleteSignUp("ticket");
 
-        postJson("sso-register", validSSOForm()).andExpect(status().isCreated()).andExpect(content().string(""));
+        postJson("sso/google/register", validSSOForm()).andExpect(status().isCreated()).andExpect(content().string(""));
     }
 
     @ParameterizedTest
@@ -834,7 +834,7 @@ class AuthControllerTest {
         Map<String, String> form = validSSOForm();
         form.put("registrationToken", token);
 
-        postJson("sso-register", form)
+        postJson("sso/google/register", form)
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors.registrationToken.code").value("REQUIRED"));
 
