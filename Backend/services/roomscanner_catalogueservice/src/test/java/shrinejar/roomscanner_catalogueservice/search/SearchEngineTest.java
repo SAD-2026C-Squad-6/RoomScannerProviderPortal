@@ -47,7 +47,7 @@ class SearchEngineTest {
         when(searchTermRepository.toSearchText("Lotus free WiFi")).thenReturn("lotus free wifi");
         when(searchTermRepository.findTermsIn(" lotus free wifi ")).thenReturn(List.of(
             new SearchTerm("free wifi", CodeType.AMENITY, "FREE_WIFI")));
-        RoomMatch match = new RoomMatch(UUID.randomUUID(), 2, providerId, "Lotus Homestay", ProviderType.HOMESTAY, null, 2);
+        RoomMatch match = new RoomMatch(UUID.randomUUID(), 2, providerId, "Lotus Homestay", "lotus homestay", ProviderType.HOMESTAY, null, 2);
         when(roomSearchRepository.findMatches(eq("VN-HCM"), eq(providerId), any())).thenReturn(List.of(match));
 
         List<RoomMatch> found = engine.search(new SearchQuery("VN-HCM", providerId, "Lotus free WiFi",

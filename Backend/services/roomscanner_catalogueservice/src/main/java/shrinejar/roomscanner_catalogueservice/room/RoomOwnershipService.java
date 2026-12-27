@@ -1,5 +1,6 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
+import shrinejar.roomscanner_catalogueservice.shared.dto.RoomContent;
 
 /**
  * Room facts for other modules. Kept apart from RoomService, and depending only on the room repository,
@@ -53,6 +55,11 @@ class RoomOwnershipService implements RoomExternalApi {
     @Transactional(propagation = Propagation.MANDATORY)
     public int raiseVersion(UUID roomId) {
         return roomRepository.raiseVersion(roomId);
+    }
+
+    @Override
+    public Map<UUID, RoomContent> activeRooms(Collection<UUID> roomIds) {
+        return roomRepository.findActiveContent(roomIds);
     }
 
     @Override

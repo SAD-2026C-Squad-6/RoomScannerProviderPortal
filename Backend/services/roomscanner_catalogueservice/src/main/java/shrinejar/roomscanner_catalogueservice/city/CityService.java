@@ -1,5 +1,9 @@
 package shrinejar.roomscanner_catalogueservice.city;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -11,9 +15,11 @@ import shrinejar.roomscanner_catalogueservice.shared.dto.CityView;
 class CityService implements CityExternalApi {
 
     private final CityRepository cityRepository;
+    private final Clock clock;
 
-    CityService(CityRepository cityRepository) {
+    CityService(CityRepository cityRepository, Clock clock) {
         this.cityRepository = cityRepository;
+        this.clock = clock;
     }
 
     @Override
@@ -27,5 +33,13 @@ class CityService implements CityExternalApi {
             return Optional.empty();
         }
         return cityRepository.findById(cityId);
+    }
+
+    @Override
+    public LocalDate today(String cityId) {
+        return findCity(cityId).map(List::of).orElseGet(this::listCities).stream()
+            .map(city -> LocalDate.now(clock.withZone(ZoneId.of(city.timeZone()))))
+            .min(Comparator.naturalOrder())
+            .orElseThrow();
     }
 }

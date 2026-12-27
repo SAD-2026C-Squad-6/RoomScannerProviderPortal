@@ -43,7 +43,7 @@ class RoomSearchRepository {
                       AND (cardinality(CAST(:providerTypes AS text[])) = 0
                            OR ps.provider_type = ANY (CAST(:providerTypes AS text[])))
                 )
-                SELECT room_id, score, provider_id, company_name, provider_type, logo_url,
+                SELECT room_id, score, provider_id, company_name, search_name, provider_type, logo_url,
                        max(score) OVER (PARTITION BY provider_id) AS provider_score
                 FROM scored
                 WHERE score > 0 OR NOT :scoresRooms
