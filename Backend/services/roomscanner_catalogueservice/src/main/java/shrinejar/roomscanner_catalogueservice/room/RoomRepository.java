@@ -1,5 +1,6 @@
 package shrinejar.roomscanner_catalogueservice.room;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomStatus;
+import shrinejar.roomscanner_catalogueservice.room.model.PendingArchive;
 import shrinejar.roomscanner_catalogueservice.room.model.RoomModel;
 import shrinejar.roomscanner_catalogueservice.shared.paging.PageRequest;
 
@@ -200,11 +202,70 @@ class RoomRepository {
             .sql("""
                 UPDATE room_listing
                 SET status = 'ARCHIVE_PENDING', archive_request_id = :requestId, archive_requested_at = now(),
-                    archive_attempts = 0, version = version + 1, updated_at = now()
+                    archive_attempts = 0, archive_last_sent_at = now(), archive_stuck_at = NULL,
+                    version = version + 1, updated_at = now()
                 WHERE room_id = :roomId AND status = 'ACTIVE'
                 """)
             .param("roomId", roomId)
             .param("requestId", requestId)
+            .update();
+    }
+
+    /**
+     * B5: rooms that had every re-request and still no room.closed, marked so the alert is raised once. Returns
+     * only the rooms marked now. "Wait" is counted from the last request, so the last re-request had its time.
+     */
+    List<PendingArchive> markStuck(int maxAttempts, Duration wait) {
+        return catalogueDBClient
+            .sql("""
+                UPDATE room_listing rl SET archive_stuck_at = now()
+                FROM room_identity ri
+                WHERE ri.room_id = rl.room_id AND rl.status = 'ARCHIVE_PENDING' AND rl.archive_stuck_at IS NULL
+                  AND rl.archive_attempts >= :maxAttempts AND rl.archive_last_sent_at <= now() - :waitSeconds * interval '1 second'
+                RETURNING rl.room_id, ri.provider_id, rl.archive_request_id AS request_id,
+                          rl.archive_requested_at AS requested_at, rl.archive_attempts AS attempts
+                """)
+            .param("maxAttempts", maxAttempts)
+            .param("waitSeconds", wait.toSeconds())
+            .query(PendingArchive.class)
+            .list();
+    }
+
+    /**
+     * B5: rooms due another request: every "wait" until maxAttempts, every "stuckWait" once stuck. Locked until
+     * the caller's transaction ends and skipped by any other instance, so two instances never resend one room.
+     */
+    List<PendingArchive> lockDueResends(int maxAttempts, Duration wait, Duration stuckWait, int limit) {
+        return catalogueDBClient
+            .sql("""
+                SELECT rl.room_id, ri.provider_id, rl.archive_request_id AS request_id,
+                       rl.archive_requested_at AS requested_at, rl.archive_attempts AS attempts
+                FROM room_listing rl JOIN room_identity ri ON ri.room_id = rl.room_id
+                WHERE rl.status = 'ARCHIVE_PENDING'
+                  AND ((rl.archive_attempts < :maxAttempts
+                        AND rl.archive_last_sent_at <= now() - :waitSeconds * interval '1 second')
+                    OR (rl.archive_stuck_at IS NOT NULL
+                        AND rl.archive_last_sent_at <= now() - :stuckWaitSeconds * interval '1 second'))
+                ORDER BY rl.archive_last_sent_at, rl.room_id
+                LIMIT :limit
+                FOR UPDATE OF rl SKIP LOCKED
+                """)
+            .param("maxAttempts", maxAttempts)
+            .param("waitSeconds", wait.toSeconds())
+            .param("stuckWaitSeconds", stuckWait.toSeconds())
+            .param("limit", limit)
+            .query(PendingArchive.class)
+            .list();
+    }
+
+    // B5: one more request went out
+    void markResent(UUID roomId) {
+        catalogueDBClient
+            .sql("""
+                UPDATE room_listing SET archive_attempts = archive_attempts + 1, archive_last_sent_at = now()
+                WHERE room_id = :roomId AND status = 'ARCHIVE_PENDING'
+                """)
+            .param("roomId", roomId)
             .update();
     }
 

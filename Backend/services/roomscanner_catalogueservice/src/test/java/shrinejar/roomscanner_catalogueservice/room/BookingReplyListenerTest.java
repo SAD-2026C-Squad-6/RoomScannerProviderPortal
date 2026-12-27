@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -19,12 +20,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import shrinejar.roomscanner_catalogueservice.shared.event.RoomClosedMessage;
 import shrinejar.roomscanner_catalogueservice.shared.event.RoomSellableMessage;
 import shrinejar.roomscanner_catalogueservice.shared.kafka.InvalidMessageException;
 import shrinejar.roomscanner_catalogueservice.shared.logging.Correlation;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Reading Booking and payment's room.sellable; anything unclear is set aside rather than guessed. */
+/** Reading Booking and payment's room.sellable and room.closed; anything unclear is set aside rather than guessed. */
 @ExtendWith(MockitoExtension.class)
 class BookingReplyListenerTest {
 
@@ -42,6 +44,10 @@ class BookingReplyListenerTest {
 
     private void receive(String value) {
         listener.onRoomSellable(new ConsumerRecord<>("provider.room.sellable", 0, 0L, ROOM.toString(), value));
+    }
+
+    private void receiveClosed(String value) {
+        listener.onRoomClosed(new ConsumerRecord<>("provider.room.closed", 0, 0L, ROOM.toString(), value));
     }
 
     @Test
@@ -74,6 +80,28 @@ class BookingReplyListenerTest {
     })
     void setsAsideAReplyItCannotApply(String value) {
         assertThatThrownBy(() -> receive(value)).isInstanceOf(InvalidMessageException.class);
+        verifyNoInteractions(roomLifecycleApi);
+    }
+
+    @Test
+    void passesARoomClosedOnWithItsRequest() {
+        UUID request = UUID.randomUUID();
+        receiveClosed("{\"roomId\": \"%s\", \"requestId\": \"%s\", \"closedAt\": \"2026-12-17T09:30:00Z\"}".formatted(ROOM, request));
+        receiveClosed("{\"roomId\": \"%s\", \"requestId\": \"%s\"}".formatted(ROOM, request));
+
+        verify(roomLifecycleApi).onRoomClosed(new RoomClosedMessage(ROOM, request, OffsetDateTime.parse("2026-12-17T09:30:00Z")));
+        verify(roomLifecycleApi).onRoomClosed(new RoomClosedMessage(ROOM, request, null));   // the service takes now
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"roomId\": \"15cead6d-a51a-4359-bdce-afa553fec0d3\"}",
+        "{\"roomId\": \"15cead6d-a51a-4359-bdce-afa553fec0d3\", \"requestId\": \"req-1\"}",
+        "{\"roomId\": \"15cead6d-a51a-4359-bdce-afa553fec0d3\", \"requestId\": \"7e9b81f4-2b89-4888-acc1-923a5d5261b2\", \"closedAt\": \"yesterday\"}",
+        ""
+    })
+    void setsAsideARoomClosedItCannotApply(String value) {
+        assertThatThrownBy(() -> receiveClosed(value)).isInstanceOf(InvalidMessageException.class);
         verifyNoInteractions(roomLifecycleApi);
     }
 
