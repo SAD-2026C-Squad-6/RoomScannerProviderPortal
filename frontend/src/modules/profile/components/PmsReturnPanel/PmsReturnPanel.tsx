@@ -39,7 +39,7 @@ export function PmsReturnPanel(props: PmsReturnPanelProps) {
       {phase === 'slow' && (
         <>
           <h1 className="m-0 font-display text-2xl font-bold tracking-title">Still confirming your payment.</h1>
-          <p className="m-0 text-ink-2">This is taking longer than usual. You won’t be charged twice: Your business shows the plan once it’s confirmed.</p>
+          <p className="m-0 text-ink-2">This is taking longer than usual. Please don’t pay again: Your business shows the plan once it’s confirmed.</p>
           {back}
         </>
       )}

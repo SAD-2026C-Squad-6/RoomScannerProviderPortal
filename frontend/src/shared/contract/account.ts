@@ -113,8 +113,8 @@ export interface PmsSubscriptionDto {
 }
 
 /**
- * Where Stripe sends the host back. Account appends `status=success` or `status=cancelled`
- * (proposal: the backend can't know the portal's origin in every environment).
+ * Where Stripe sends the host back. Account adds `status=success` or `status=cancelled`, and
+ * refuses (400) an address that isn't on its FRONTEND_URL.
  */
 export interface PmsCheckoutRequest {
   returnUrl: string

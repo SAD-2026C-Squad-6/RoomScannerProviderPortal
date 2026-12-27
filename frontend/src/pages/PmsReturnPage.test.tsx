@@ -3,10 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
 
 import { routes } from '@/app/routes'
+import { endpoints } from '@/config/endpoints'
 import { db, mockTiming } from '@/mocks'
 import { PmsReturnPanel } from '@/modules/profile'
 import { AppStateProvider } from '@/state'
-import { authorizeMockApi, setupMockApi, signInForNextRender } from '@/test/mockApi'
+import { authorizeMockApi, http, HttpResponse, mockServer, setupMockApi, signInForNextRender } from '@/test/mockApi'
 
 setupMockApi()
 
@@ -59,6 +60,28 @@ describe('PMS plan (PP-PMS-S01)', () => {
     expect(within(card).getByRole('button', { name: /^Renew for USD\s200 a year$/ })).toBeInTheDocument()
   })
 
+  it('says nothing was charged when the payment page can’t be opened, and lets the host try again', async () => {
+    mockServer.use(http.post(endpoints.account.pmsCheckout, () => HttpResponse.json({ status: 503, detail: 'The PMS subscription is temporarily unavailable.' }, { status: 503 }), { once: true }))
+    renderApp('/profile')
+    const card = await planCard()
+    const subscribe = await within(card).findByRole('button', { name: /^Subscribe/ })
+    await userEvent.click(subscribe)
+    expect(await within(card).findByText('The payment page couldn’t be opened. You haven’t been charged. Try again in a minute.')).toBeInTheDocument()
+
+    await userEvent.click(subscribe)
+    expect(await screen.findByRole('heading', { name: 'Your PMS plan is active.' })).toBeInTheDocument()
+  })
+
+  it('shows the plan instead of paying twice when it was paid for in another tab', async () => {
+    renderApp('/profile')
+    const card = await planCard()
+    const subscribe = await within(card).findByRole('button', { name: /^Subscribe/ })
+    db.pms = { ...db.pms, status: 'ACTIVE', periodStart: '2026-12-01T00:00:00Z', periodEnd: '2027-12-01T00:00:00Z' }
+    await userEvent.click(subscribe)
+    expect(await within(card).findByText('Active')).toBeInTheDocument()
+    expect(card).toHaveTextContent('Paid from 1 Dec 2026 to 1 Dec 2027.')
+  })
+
   it('says nothing was charged when checkout was cancelled', async () => {
     renderApp('/profile/pms/return?status=cancelled')
     expect(await screen.findByRole('heading', { name: 'Checkout was cancelled.' })).toBeInTheDocument()
@@ -77,6 +100,7 @@ describe('PMS plan (PP-PMS-S01)', () => {
     )
     expect(screen.getByRole('heading', { name: 'Confirming your payment…' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Still confirming your payment.' })).toBeInTheDocument()
+    expect(screen.getByText(/Please don’t pay again/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Back to Your business' })).toHaveAttribute('href', '/profile')
   })
 })

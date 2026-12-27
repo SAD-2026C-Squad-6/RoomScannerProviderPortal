@@ -57,9 +57,9 @@ export const accountHandlers = [
     await latency()
     const blocked = requireAuth(request) ?? serviceDown('account')
     if (blocked) return blocked
-    if (db.pms.status === 'ACTIVE') return apiError(409, 'CONFLICT', 'The subscription is already active.')
+    if (db.pms.status === 'ACTIVE') return accountError(409, 'The PMS subscription is already active')
     const returnUrl = (await readJson<PmsCheckoutRequest>(request))?.returnUrl
-    if (!returnUrl) return apiError(400, 'INVALID_REQUEST', 'Send where to come back to.', [{ field: 'returnUrl', issue: 'Required.' }])
+    if (!returnUrl) return accountError(400, 'Some fields are invalid.', { returnUrl: { code: 'REQUIRED', message: 'Required' } })
     setTimeout(() => {
       const start = new Date()
       const end = new Date(start)
