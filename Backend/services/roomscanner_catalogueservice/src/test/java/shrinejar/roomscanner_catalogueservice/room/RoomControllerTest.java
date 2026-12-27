@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -117,7 +118,7 @@ class RoomControllerTest {
 
     @Test
     void ownErrorCodesAreKept() throws Exception {
-        when(roomInternalApi.getRoom(any(), any())).thenReturn(RoomResult.notFound());
+        when(roomInternalApi.getRoomDetail(any(), any())).thenReturn(Optional.empty());
 
         mockMvc.perform(get(ROOM, UUID.randomUUID()).header(ProviderIdHeader.NAME, PROVIDER))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));

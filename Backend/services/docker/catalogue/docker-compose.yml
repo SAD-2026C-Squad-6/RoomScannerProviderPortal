@@ -21,6 +21,11 @@ services:
       # "dev" turns on /dev/booking-replies, which stands in for Booking's Kafka replies. Local use only.
       SPRING_PROFILES_ACTIVE: ${CATALOGUE_SPRING_PROFILES:-}
       OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-true}
+      # Prices and free rooms: Booking and payment's Redis, with the read-only user it gives this service
+      READ_MODEL_REDIS_HOST: ${READ_MODEL_REDIS_HOST:-booking-read-model}
+      READ_MODEL_REDIS_PORT: ${READ_MODEL_REDIS_PORT:-6379}
+      SPRING_DATA_REDIS_USERNAME: ${CATALOGUE_READ_MODEL_USERNAME:-}
+      SPRING_DATA_REDIS_PASSWORD: ${CATALOGUE_READ_MODEL_PASSWORD:-}
       # Room images: "cloudinary" in deployment; "local" keeps them in the volume below and needs no account
       IMAGE_STORAGE: ${IMAGE_STORAGE:-local}
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}

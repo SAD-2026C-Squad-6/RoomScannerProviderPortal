@@ -3,6 +3,7 @@ package shrinejar.roomscanner_catalogueservice.room;
 import java.util.Optional;
 import java.util.UUID;
 
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomDetail;
 import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomPatchForm;
@@ -23,6 +24,9 @@ interface RoomInternalApi {
 
     /** C8: one room that is not archived. */
     RoomResult getRoom(UUID providerId, UUID roomId);
+
+    /** C8: one room that is not archived, with what it sells for from the read model when it is ACTIVE. */
+    Optional<RoomDetail> getRoomDetail(UUID providerId, UUID roomId);
 
     /** C8: the provider's archived rooms, the latest first. */
     CursorPage<ArchivedRoomView> listArchivedRooms(UUID providerId, PageRequest page);

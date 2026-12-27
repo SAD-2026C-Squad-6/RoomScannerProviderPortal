@@ -688,7 +688,7 @@ In the contract, but not complete here yet:
 
 - `providerCategory` is `null` until the provider's profile arrives from the Account Service (#106).
 - `thumbnailUrl` and `fullUrl` are `https://` links only when the service runs with Cloudinary. Without it they are paths on this service, so add the gateway's address in front. See [Image files](#image-files).
-- `sellable` is always `null`, with `sellableStatus` set to `UNAVAILABLE`, until the price is read from Booking and payment (#113).
+- `sellable` on `GET /rooms/{roomId}` comes from Booking and payment's read model (below). It is `null`, with `sellableStatus: UNAVAILABLE`, for a room that isn't `ACTIVE`, or when the read model has no price for it or doesn't answer.
 
 ### Room status
 
@@ -956,11 +956,37 @@ A reply has the same fields, repeats the request's `correlationId` and adds `ok`
 
 The city list only changes with a database migration agreed with CP. Cities are added and never removed, so CP can keep a copy.
 
+### Prices and free rooms: Booking and payment's read model
+
+The Catalogue never stores prices or free rooms. It reads them from Booking and payment's Redis on every call, with a user that may only read these keys (for example `ACL SETUSER catalogue on >... %R~price:v1:* %R~avail:v1:* +@read +@connection`). In `docker/catalogue/.env`, that user is `CATALOGUE_READ_MODEL_USERNAME` and `CATALOGUE_READ_MODEL_PASSWORD`, and the address is `READ_MODEL_REDIS_HOST` and `READ_MODEL_REDIS_PORT`.
+
+Booking and payment writes two keys for every room it sells:
+
+| Key | Type | Holds |
+|---|---|---|
+| `price:v1:{roomId}` | string (JSON) | What the room sells for now, in the frontend's `sellable` shape |
+| `avail:v1:{roomId}:{yyyy-mm}` | hash | One field per night of that month (`2027-01-15`), holding how many rooms are still free that night |
+
+```json
+{
+  "pricePerNight": { "amount": 12000, "currency": "USD" },
+  "baseQuantity": 3,
+  "discount": { "packageId": "4f1d2c3b-0000-4000-8000-000000000010", "name": "Spring Premium 10%", "type": "PERCENT", "value": 10, "currency": null, "effectiveUntil": null },
+  "asOf": "2026-12-17T09:00:00Z"
+}
+```
+
+- **One round trip:** a page reads all its rooms in one pipelined Redis call. For a stay, a room's free count is its lowest over the stay's nights (check-in up to the night before check-out), and a provider's is the sum over its rooms.
+- **Missing key:** the room still shows, as "check availability", and the log gets one `ATTENTION` `READ_MODEL_KEY_MISSING` line per page listing every missing key. Booking and payment should keep both keys for every room on sale.
+- **Redis slow or down:** after 0.5 s the rooms show as "check availability", with a WARN line and no attention entry.
+- **Format change:** add `v2` keys beside the `v1` ones, so the Catalogue can move over when it is ready.
+
 ### Local testing only
 
-Until Booking and payment replies over Kafka, these two stand in for it. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
+Until Booking and payment sends its replies and fills its read model, these stand in for it. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
 
 | Method | Path | Body | Stands in for |
 |---|---|---|---|
 | POST | `/dev/booking-replies/rooms/{roomId}/sellable` | `{ "accepted": true }`, or `{ "accepted": false, "reason": "..." }` | Booking accepting or refusing a draft |
 | POST | `/dev/booking-replies/rooms/{roomId}/closed` | None | Booking closing a room that is being archived |
+| POST | `/dev/read-model/rooms/{roomId}` | Optional: `{ "pricePerNight": { "amount": 5000, "currency": "USD" }, "freeRooms": 3, "days": 90 }` | Booking publishing a room's price and free rooms. Needs a local Redis that may write (`docker run -p 6379:6379 redis:7-alpine`) |

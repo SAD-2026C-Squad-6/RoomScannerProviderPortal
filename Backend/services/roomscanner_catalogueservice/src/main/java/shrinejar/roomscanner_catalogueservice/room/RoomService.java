@@ -19,7 +19,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import shrinejar.roomscanner_catalogueservice.branch.BranchExternalApi;
 import shrinejar.roomscanner_catalogueservice.image.ImageExternalApi;
+import shrinejar.roomscanner_catalogueservice.readmodel.ReadModelExternalApi;
+import shrinejar.roomscanner_catalogueservice.readmodel.dto.SellableSnapshot;
 import shrinejar.roomscanner_catalogueservice.room.dto.ArchivedRoomView;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomDetail;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm.Money;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm.SellableForm;
@@ -59,16 +62,19 @@ class RoomService implements RoomInternalApi {
     private final RoomRepository roomRepository;
     private final BranchExternalApi branchExternalApi;
     private final ImageExternalApi imageExternalApi;
+    private final ReadModelExternalApi readModelExternalApi;
     private final RoomEventRecorder roomEventRecorder;
 
     RoomService(
         RoomRepository roomRepository,
         BranchExternalApi branchExternalApi,
         ImageExternalApi imageExternalApi,
+        ReadModelExternalApi readModelExternalApi,
         RoomEventRecorder roomEventRecorder) {
         this.roomRepository = roomRepository;
         this.branchExternalApi = branchExternalApi;
         this.imageExternalApi = imageExternalApi;
+        this.readModelExternalApi = readModelExternalApi;
         this.roomEventRecorder = roomEventRecorder;
     }
 
@@ -128,6 +134,21 @@ class RoomService implements RoomInternalApi {
             .filter(room -> room.providerId().equals(providerId))
             .map(room -> RoomResult.success(fullView(room)))
             .orElseGet(RoomResult::notFound);
+    }
+
+    @Override
+    public Optional<RoomDetail> getRoomDetail(UUID providerId, UUID roomId) {
+        return roomRepository.findById(roomId)
+            .filter(room -> room.providerId().equals(providerId))
+            .map(room -> RoomDetail.of(fullView(room), sellableOf(room)));
+    }
+
+    // Only an ACTIVE room is on sale: a DRAFT has no price yet and a room being archived is closing (C8)
+    private SellableSnapshot sellableOf(RoomModel room) {
+        if (room.status() != RoomStatus.ACTIVE) {
+            return null;
+        }
+        return readModelExternalApi.read(List.of(room.roomId()), null).get(room.roomId()).sellable();
     }
 
     @Override

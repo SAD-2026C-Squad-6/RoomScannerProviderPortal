@@ -23,7 +23,11 @@ import org.mockito.ArgumentCaptor;
 
 import shrinejar.roomscanner_catalogueservice.branch.BranchExternalApi;
 import shrinejar.roomscanner_catalogueservice.image.ImageExternalApi;
+import shrinejar.roomscanner_catalogueservice.readmodel.ReadModelExternalApi;
+import shrinejar.roomscanner_catalogueservice.readmodel.dto.RoomOffer;
+import shrinejar.roomscanner_catalogueservice.readmodel.dto.SellableSnapshot;
 import shrinejar.roomscanner_catalogueservice.outbox.OutboxExternalApi;
+import shrinejar.roomscanner_catalogueservice.room.dto.RoomDetail;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm.Money;
 import shrinejar.roomscanner_catalogueservice.room.dto.RoomForm.SellableForm;
@@ -50,6 +54,7 @@ class RoomServiceTest {
     private RoomRepository roomRepository;
     private BranchExternalApi branchExternalApi;
     private OutboxExternalApi outboxExternalApi;
+    private ReadModelExternalApi readModelExternalApi;
     private RoomService roomService;
 
     @BeforeEach
@@ -57,11 +62,13 @@ class RoomServiceTest {
         roomRepository = mock(RoomRepository.class);
         branchExternalApi = mock(BranchExternalApi.class);
         outboxExternalApi = mock(OutboxExternalApi.class);
+        readModelExternalApi = mock(ReadModelExternalApi.class);
         ImageExternalApi imageExternalApi = mock(ImageExternalApi.class);
         when(imageExternalApi.summariesFor(anyCollection())).thenReturn(Map.of());
         when(roomRepository.findAmenities(anyCollection())).thenReturn(Map.of());
         // A real recorder over a mock outbox, so the tests see the events it writes
-        roomService = new RoomService(roomRepository, branchExternalApi, imageExternalApi, new RoomEventRecorder(outboxExternalApi));
+        roomService = new RoomService(roomRepository, branchExternalApi, imageExternalApi, readModelExternalApi,
+            new RoomEventRecorder(outboxExternalApi));
 
         when(branchExternalApi.lockOwnedBranch(BRANCH, PROVIDER)).thenReturn(Optional.of(DA_NANG));
         when(branchExternalApi.lockOwnedBranch(BRANCH, OTHER_PROVIDER)).thenReturn(Optional.empty());
@@ -259,5 +266,47 @@ class RoomServiceTest {
     private void nothingIsAskedOfBooking() {
         verify(roomRepository, never()).requestArchive(any(), any());
         verify(outboxExternalApi, never()).record(anyString(), anyString(), any());
+    }
+
+    // ---------- C8 room details with the read model ----------
+
+    private static final SellableSnapshot FIFTY_DOLLARS = new SellableSnapshot(
+        new shrinejar.roomscanner_catalogueservice.readmodel.dto.Money(5000, "USD"), 3, null, CREATED_AT);
+
+    @Test
+    void anActiveRoomsDetailsShowWhatItSellsFor() {
+        UUID active = UUID.randomUUID();
+        stored(room(active, RoomStatus.ACTIVE, 2));
+        when(readModelExternalApi.read(List.of(active), null)).thenReturn(Map.of(active, new RoomOffer(FIFTY_DOLLARS, null)));
+
+        RoomDetail detail = roomService.getRoomDetail(PROVIDER, active).orElseThrow();
+
+        assertThat(detail.sellable()).isEqualTo(FIFTY_DOLLARS);
+        assertThat(detail.sellableStatus()).isNull();
+    }
+
+    @Test
+    void anActiveRoomTheReadModelCannotAnswerForIsShownUnavailable() {
+        UUID active = UUID.randomUUID();
+        stored(room(active, RoomStatus.ACTIVE, 2));
+        when(readModelExternalApi.read(List.of(active), null)).thenReturn(Map.of(active, RoomOffer.CHECK_AVAILABILITY));
+
+        RoomDetail detail = roomService.getRoomDetail(PROVIDER, active).orElseThrow();
+
+        assertThat(detail.sellable()).isNull();
+        assertThat(detail.sellableStatus()).isEqualTo("UNAVAILABLE");
+    }
+
+    @Test
+    void aRoomNotOnSaleIsNotLookedUpInTheReadModel() {
+        UUID draft = UUID.randomUUID();
+        UUID closing = UUID.randomUUID();
+        stored(room(draft, RoomStatus.DRAFT, 1));
+        stored(room(closing, RoomStatus.ARCHIVE_PENDING, 3));
+
+        assertThat(roomService.getRoomDetail(PROVIDER, draft).orElseThrow().sellableStatus()).isEqualTo("UNAVAILABLE");
+        assertThat(roomService.getRoomDetail(PROVIDER, closing).orElseThrow().sellableStatus()).isEqualTo("UNAVAILABLE");
+        assertThat(roomService.getRoomDetail(OTHER_PROVIDER, draft)).isEmpty();
+        verify(readModelExternalApi, never()).read(any(), any());
     }
 }
