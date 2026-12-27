@@ -107,7 +107,7 @@ class KafkaPermissionsTest {
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers(),
             "security.protocol", "SASL_PLAINTEXT", "sasl.mechanism", "PLAIN", "sasl.jaas.config", PLAIN + ";"))) {
             admin.createTopics(List.of("pp.requests", "pp.responses", "cp.requests", "cp.responses",
-                Topics.PROFILE_CHANGED, Topics.DEAD_LETTER).stream().map(name -> new NewTopic(name, 1, (short) 1)).toList()).all().get();
+                Topics.PROFILE_CHANGED, Topics.ROOM_SELLABLE, Topics.DEAD_LETTER).stream().map(name -> new NewTopic(name, 1, (short) 1)).toList()).all().get();
             admin.alterUserScramCredentials(List.of(new UserScramCredentialUpsertion(USER,
                 new ScramCredentialInfo(ScramMechanism.SCRAM_SHA_512, 8192), PASSWORD))).all().get();
             admin.createAcls(List.of(

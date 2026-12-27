@@ -1,0 +1,93 @@
+package shrinejar.roomscanner_catalogueservice.room;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import shrinejar.roomscanner_catalogueservice.shared.event.RoomSellableMessage;
+import shrinejar.roomscanner_catalogueservice.shared.kafka.InvalidMessageException;
+import shrinejar.roomscanner_catalogueservice.shared.logging.Correlation;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Reading Booking and payment's room.sellable; anything unclear is set aside rather than guessed. */
+@ExtendWith(MockitoExtension.class)
+class BookingReplyListenerTest {
+
+    private static final UUID ROOM = UUID.fromString("15cead6d-a51a-4359-bdce-afa553fec0d3");
+
+    @Mock
+    private RoomLifecycleApi roomLifecycleApi;
+
+    private BookingReplyListener listener;
+
+    @BeforeEach
+    void setUp() {
+        listener = new BookingReplyListener(roomLifecycleApi, JsonMapper.builder().build());
+    }
+
+    private void receive(String value) {
+        listener.onRoomSellable(new ConsumerRecord<>("provider.room.sellable", 0, 0L, ROOM.toString(), value));
+    }
+
+    @Test
+    void passesAnAcceptanceOnAndIgnoresFieldsItDoesNotNeed() {
+        receive("""
+            {"eventId": "e-1", "roomId": "%s", "accepted": true, "reason": null,
+             "pricePerNight": {"amount": 5000, "currency": "USD"}, "occurredAt": "2026-12-17T09:00:00Z"}
+            """.formatted(ROOM));
+
+        verify(roomLifecycleApi).onRoomSellable(new RoomSellableMessage(ROOM, true, null));
+    }
+
+    @Test
+    void passesARefusalOnWithBookingsReason() {
+        receive("{\"roomId\": \"%s\", \"accepted\": false, \"reason\": \"Price below the minimum\"}"
+            .formatted(ROOM));
+
+        verify(roomLifecycleApi).onRoomSellable(new RoomSellableMessage(ROOM, false, "Price below the minimum"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"roomId\": \"15cead6d-a51a-4359-bdce-afa553fec0d3\"}",
+        "{\"roomId\": \"15cead6d-a51a-4359-bdce-afa553fec0d3\", \"accepted\": \"yes\"}",
+        "{\"roomId\": \"room-1\", \"accepted\": true}",
+        "{\"accepted\": true}",
+        "[1, 2]",
+        "{not json",
+        ""
+    })
+    void setsAsideAReplyItCannotApply(String value) {
+        assertThatThrownBy(() -> receive(value)).isInstanceOf(InvalidMessageException.class);
+        verifyNoInteractions(roomLifecycleApi);
+    }
+
+    @Test
+    void logsWithTheReplysEventId() {
+        AtomicReference<String> seen = new AtomicReference<>();
+        when(roomLifecycleApi.onRoomSellable(any())).thenAnswer(call -> {
+            seen.set(Correlation.current());
+            return true;
+        });
+
+        receive("{\"eventId\": \"bk-evt-9\", \"roomId\": \"%s\", \"accepted\": true}".formatted(ROOM));
+
+        assertThat(seen).hasValue("bk-evt-9");
+        assertThat(Correlation.current()).isNull();
+    }
+}

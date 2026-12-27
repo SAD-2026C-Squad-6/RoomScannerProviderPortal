@@ -2,7 +2,7 @@ package shrinejar.roomscanner_catalogueservice.shared.event;
 
 /**
  * Kafka topics this service publishes to or reads. Provider Portal topics start with "provider." and must be
- * listed in kafka-setup (Backend/services/docker-compose.yml), because Kafka does not create topics by itself.
+ * listed in kafka-setup (Backend/services/docker/kafka), because Kafka does not create topics by itself.
  */
 public final class Topics {
 
@@ -11,6 +11,9 @@ public final class Topics {
      * topic, keyed by roomId, so Booking always sees a room's events in order (guide, risk R4).
      */
     public static final String ROOM_EVENTS = "provider.catalogue.room-events";
+
+    /** From Booking and payment (B2): its answer to room.created. Keyed by roomId. */
+    public static final String ROOM_SELLABLE = "provider.room.sellable";
 
     /** From the Account Service (B1): a provider's public profile changed. Keyed by providerId. */
     public static final String PROFILE_CHANGED = "provider.profile-changed";
