@@ -19,7 +19,7 @@ import shrinejar.roomscanner_catalogueservice.shared.web.ErrorCode;
 
 /**
  * DEVELOPMENT ONLY (active with the "dev" Spring profile): stands in for Booking and payment's Kafka replies
- * until Kafka is set up, so rooms can be activated and archives finished in local testing.
+ * while Booking and payment does not send them yet, so rooms can be activated and archives finished locally.
  * Never enable the "dev" profile in a deployment.
  */
 @Profile("dev")

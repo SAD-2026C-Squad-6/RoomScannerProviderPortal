@@ -1206,6 +1206,8 @@ An event can arrive twice, for example after a crash. The copy has the same `eve
 
 `room.archive-requested`: a provider wants to archive a room. Send the same `requestId` back in `room.closed`.
 
+If no `room.closed` comes, the Catalogue asks again with the **same** `requestId` (and a new `eventId`) every 5 minutes. After 3 re-requests it logs `ARCHIVE_STUCK` and asks hourly. So close the room once per `requestId` and answer every copy with `room.closed`. Meanwhile the room stays out of search and the provider sees it as archiving.
+
 ```json
 {
   "type": "room.archive-requested",
@@ -1236,6 +1238,32 @@ Search shows a provider's name, type and logo from its own copy, the Provider Su
   "providerType": "HOTEL",
   "logoUrl": "https://cdn.example/logos/saigon-river.png",
   "version": 3
+}
+```
+
+#### From Booking and payment: `provider.room.sellable`
+
+Booking and payment's answer to `room.created`, key = `roomId`. Only Provider Portal services can read the topic, and `kafka-setup` creates it.
+
+`accepted: true` puts the `DRAFT` room on sale (`ACTIVE`). `accepted: false` keeps it `DRAFT` and shows `reason` to the provider as `statusReason`, so they can fix the price or quantity. `accepted` is required. A reply for a room that isn't `DRAFT` any more changes nothing, so sending it twice is safe. Extra fields are ignored.
+
+```json
+{
+  "roomId": "15cead6d-a51a-4359-bdce-afa553fec0d3",
+  "accepted": false,
+  "reason": "Price below the minimum for Ho Chi Minh City"
+}
+```
+
+#### From Booking and payment: `provider.room.closed`
+
+Booking and payment's answer to `room.archive-requested`, once the room is off sale, key = `roomId`. Send back the `requestId` from the request. The Catalogue then moves the room to the archived rooms; its images and amenities stay. A reply whose `requestId` isn't the room's open request, or a second one, changes nothing. `closedAt` is optional; without it the Catalogue uses the time it arrives.
+
+```json
+{
+  "roomId": "15cead6d-a51a-4359-bdce-afa553fec0d3",
+  "requestId": "7e9b81f4-2b89-4888-acc1-923a5d5261b2",
+  "closedAt": "2026-12-17T09:30:00Z"
 }
 ```
 
