@@ -4,6 +4,7 @@ REST endpoints the Provider Portal's services offer to the provider web app. Eac
 
 - [Account Service](#account-service)
 - [Catalogue and Search Service](#catalogue-and-search-service)
+- [Booking and Payment Service](#booking-and-payment-service)
 
 ---
 
@@ -1529,10 +1530,44 @@ Booking and payment writes two keys for every room it sells:
 
 ### Local testing only
 
-Until Booking and payment sends its replies and fills its read model, these stand in for it. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
+Booking and payment now answers `room.created` itself. It does not send `room.closed` or fill its read model yet, so these still stand in for it. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
 
 | Method | Path | Body | Stands in for |
 |---|---|---|---|
 | POST | `/dev/booking-replies/rooms/{roomId}/sellable` | `{ "accepted": true }`, or `{ "accepted": false, "reason": "..." }` | Booking accepting or refusing a draft |
 | POST | `/dev/booking-replies/rooms/{roomId}/closed` | None | Booking closing a room that is being archived |
 | POST | `/dev/read-model/rooms/{roomId}` | Optional: `{ "pricePerNight": { "amount": 5000, "currency": "USD" }, "freeRooms": 3, "days": 90 }` | Booking publishing a room's price and free rooms. Needs a local Redis that may write (`docker run -p 6379:6379 redis:7-alpine`) |
+
+---
+
+## Booking and Payment Service
+
+It has no REST endpoints yet. So far it puts new rooms on sale.
+
+### Putting a room on sale
+
+1. The Catalogue sends `room.created` on `provider.catalogue.room-events` ([format](#events-to-booking-and-payment)).
+2. Booking passes it on to the topic of the provider's shard, `provider.booking.shard-0` or `provider.booking.shard-1`. Each has its own consumer, so while one database is down the other one's rooms keep going.
+3. In one transaction, Booking saves the room, with its `timeZone`, and the answer.
+4. A job sends saved answers to `provider.room.sellable` every second, with an `eventId` added ([format](#from-booking-and-payment-providerroomsellable)). Booking runs as two copies, and only one of them sends at a time.
+
+- **Refused:** a price below 0, a currency other than `USD` or a quantity below 1 is answered with `accepted: false` and a reason, and the room is not saved.
+- **The same message twice:** the saved room stays as it is, and the answer is sent again.
+- **Not checked yet:** `packageId` is saved as it comes, because Booking has no discount packages yet.
+- **Not handled yet:** `room.archive-requested` is skipped. The Catalogue keeps asking, so none is lost.
+
+### Which database a provider is in
+
+`Math.floorMod(providerId.hashCode(), 64)`, with `providerId` as a `UUID`: 0-31 is shard 0 and 32-63 is shard 1. Always use `ShardRouter`, and never call `hashCode` on the ID as text, which gives another number.
+
+### When a message fails
+
+| Problem | What happens |
+|---|---|
+| Broken JSON, a missing or wrong field, an unknown `timeZone` | Set aside at once |
+| The shard's database is down | Tried again until it is back, at most 30 seconds apart |
+| Anything else | Tried 3 times, 1 second apart, then set aside |
+
+A message that is set aside goes to `provider.booking.dead-letter` with its key, value and error, and the log gets an `ATTENTION` line with `DLQ_MESSAGE`. To replay one, fix the cause and send its value again, with the same key, to `provider.catalogue.room-events`.
+
+Booking listens with the consumer groups `<Provider Portal Kafka username>.booking`, `.booking.shard-0` and `.booking.shard-1`. `OUTBOX_RELAY_ENABLED=false` stops it from sending, for example to run it without Kafka.
