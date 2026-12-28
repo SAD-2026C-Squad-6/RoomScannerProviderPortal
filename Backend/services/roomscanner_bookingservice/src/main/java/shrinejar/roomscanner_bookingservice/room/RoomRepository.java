@@ -2,15 +2,23 @@ package shrinejar.roomscanner_bookingservice.room;
 
 import java.sql.Types;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_bookingservice.room.dto.RoomCreatedMessage;
+import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 
 @Repository
 class RoomRepository {
+
+    private static final String SELECT_ROOM = """
+        SELECT room_id, provider_id, branch_id, time_zone, nightly_rate, currency, base_quantity, package_id, status
+        FROM room
+        """;
 
     private final Map<Short, JdbcClient> shardClients;
 
@@ -40,5 +48,22 @@ class RoomRepository {
             .param("sourceUpdatedAt", event.occurredAt())
             .update();
         return insertedRows == 1;
+    }
+
+    Optional<RoomModel> find(short shardId, UUID providerId, UUID roomId) {
+        return findRoom(shardId, SELECT_ROOM + "WHERE room_id = :roomId AND provider_id = :providerId", providerId, roomId);
+    }
+
+    Optional<RoomModel> findForUpdate(short shardId, UUID providerId, UUID roomId) {
+        return findRoom(shardId, SELECT_ROOM + "WHERE room_id = :roomId AND provider_id = :providerId FOR UPDATE", providerId, roomId);
+    }
+
+    private Optional<RoomModel> findRoom(short shardId, String sql, UUID providerId, UUID roomId) {
+        return shardClients.get(shardId)
+            .sql(sql)
+            .param("roomId", roomId)
+            .param("providerId", providerId)
+            .query(RoomModel.class)
+            .optional();
     }
 }

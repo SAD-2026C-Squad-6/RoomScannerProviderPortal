@@ -1,6 +1,8 @@
 package shrinejar.roomscanner_bookingservice.room;
 
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,10 +14,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import shrinejar.roomscanner_bookingservice.outbox.OutboxExternalApi;
 import shrinejar.roomscanner_bookingservice.room.dto.RoomCreatedMessage;
 import shrinejar.roomscanner_bookingservice.room.dto.RoomSellableMessage;
+import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.event.Topics;
 
 @Service
-class RoomService {
+class RoomService implements RoomExternalApi {
 
     private static final Logger log = LoggerFactory.getLogger(RoomService.class);
 
@@ -54,6 +57,16 @@ class RoomService {
         } else {
             log.info("Room {} {} on shard {}", event.roomId(), saved ? "put on sale" : "was already saved", shardId);
         }
+    }
+
+    @Override
+    public Optional<RoomModel> find(short shardId, UUID providerId, UUID roomId) {
+        return roomRepository.find(shardId, providerId, roomId);
+    }
+
+    @Override
+    public Optional<RoomModel> lock(short shardId, UUID providerId, UUID roomId) {
+        return roomRepository.findForUpdate(shardId, providerId, roomId);
     }
 
     // Why the room cannot be sold, in words for the provider, or null when it can. The Catalogue checks these too
