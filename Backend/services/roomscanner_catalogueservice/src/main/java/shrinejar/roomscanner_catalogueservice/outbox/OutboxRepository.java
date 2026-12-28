@@ -16,16 +16,18 @@ class OutboxRepository {
         this.catalogueDBClient = catalogueDBClient;
     }
 
-    void insert(UUID eventId, String topic, String key, String payloadJson) {
+    /** @param addsEventId whether the relay adds the eventId to the message */
+    void insert(UUID eventId, String topic, String key, String payloadJson, boolean addsEventId) {
         catalogueDBClient
             .sql("""
-                INSERT INTO outbox_event (event_id, topic, event_key, payload)
-                VALUES (:eventId, :topic, :key, CAST(:payload AS jsonb))
+                INSERT INTO outbox_event (event_id, topic, event_key, payload, adds_event_id)
+                VALUES (:eventId, :topic, :key, CAST(:payload AS jsonb), :addsEventId)
                 """)
             .param("eventId", eventId)
             .param("topic", topic)
             .param("key", key)
             .param("payload", payloadJson)
+            .param("addsEventId", addsEventId)
             .update();
     }
 
@@ -37,17 +39,19 @@ class OutboxRepository {
             .single();
     }
 
-    List<OutboxEvent> findUnpublished(int limit) {
+    /** The oldest events of every topic, so a topic that cannot be reached never fills the whole answer. */
+    List<OutboxEvent> findUnpublished(int limitPerTopic) {
         return catalogueDBClient
             .sql("""
                 SELECT event_id, topic, event_key AS key,
-                       CAST(payload || jsonb_build_object('eventId', event_id) AS text) AS payload
-                FROM outbox_event
-                WHERE published_at IS NULL
+                       CAST(CASE WHEN adds_event_id THEN payload || jsonb_build_object('eventId', event_id) ELSE payload END
+                            AS text) AS payload
+                FROM (SELECT *, row_number() OVER (PARTITION BY topic ORDER BY sequence_no) AS place
+                      FROM outbox_event WHERE published_at IS NULL) AS waiting
+                WHERE place <= :limitPerTopic
                 ORDER BY sequence_no
-                LIMIT :limit
                 """)
-            .param("limit", limit)
+            .param("limitPerTopic", limitPerTopic)
             .query(OutboxEvent.class)
             .list();
     }

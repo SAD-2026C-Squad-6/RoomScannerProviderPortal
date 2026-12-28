@@ -23,6 +23,12 @@ class OutboxService implements OutboxExternalApi {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(String topic, String key, Object payload) {
-        outboxRepository.insert(UUID.randomUUID(), topic, key, jsonMapper.writeValueAsString(payload));
+        outboxRepository.insert(UUID.randomUUID(), topic, key, jsonMapper.writeValueAsString(payload), true);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordMessage(String topic, String key, String message) {
+        outboxRepository.insert(UUID.randomUUID(), topic, key, message, false);
     }
 }

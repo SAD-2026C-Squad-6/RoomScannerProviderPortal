@@ -3,6 +3,9 @@ package shrinejar.roomscanner_catalogueservice.partner;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -15,6 +18,7 @@ import java.util.function.Function;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -41,8 +45,16 @@ class PartnerRequestListenerTest {
     @Mock
     private KafkaTemplate<String, String> kafkaTemplate;
 
+    @Mock
+    private PartnerEventHandler eventHandler;
+
     @Captor
     private ArgumentCaptor<ProducerRecord<String, String>> sent;
+
+    @BeforeEach
+    void takesFavourites() {
+        lenient().when(eventHandler.operation()).thenReturn("event.favorited");
+    }
 
     private static PartnerRequestHandler handler(String operation, Function<PartnerRequest, Object> answer) {
         return new PartnerRequestHandler() {
@@ -59,7 +71,7 @@ class PartnerRequestListenerTest {
     }
 
     private PartnerRequestListener listener(PartnerRequestHandler... handlers) {
-        return new PartnerRequestListener(List.of(handlers), kafkaTemplate, new PartnerMessages(JSON), PROPERTIES);
+        return new PartnerRequestListener(List.of(handlers), List.of(eventHandler), kafkaTemplate, new PartnerMessages(JSON), PROPERTIES);
     }
 
     private static ConsumerRecord<String, String> record(String value) {
@@ -186,5 +198,33 @@ class PartnerRequestListenerTest {
     void allowsOnlyOneHandlerPerOperation() {
         assertThatThrownBy(() -> listener(handler(CITIES, request -> 1), handler(CITIES, request -> 2)))
             .isInstanceOf(IllegalStateException.class);
+    }
+
+    // ---------- Messages without a reply ----------
+
+    @Test
+    void anEventIsHandedOverAndNothingGoesToTheReplyTopic() {
+        listener().onRequest(request("event.favorited"));
+
+        verify(eventHandler).handle(new PartnerRequest("m-1", "c-1", JSON.readTree("{\"country\": \"VN\"}")));
+        verifyNoInteractions(kafkaTemplate);
+    }
+
+    @Test
+    void anEventWithAWrongEnvelopeIsRefusedByItsHandler() {
+        listener().onRequest(record("""
+            {"schemaVersion": "9.0", "messageId": "m-1", "correlationId": "c-1", "operation": "event.favorited", "data": {"eventId": "e-1"}}"""));
+
+        verify(eventHandler).refuse("c-1", JSON.readTree("{\"eventId\": \"e-1\"}"), new PartnerError(PartnerError.INVALID_REQUEST,
+            "The request is not valid", List.of(new PartnerError.Detail("schemaVersion", "Must be 1.0"))));
+        verify(eventHandler, never()).handle(any());
+        verifyNoInteractions(kafkaTemplate);
+    }
+
+    @Test
+    void anEventThatCannotBeStoredIsHandedInAgain() {
+        doThrow(new IllegalStateException("database down")).when(eventHandler).handle(any());
+
+        assertThatThrownBy(() -> listener().onRequest(request("event.favorited"))).hasMessage("database down");
     }
 }

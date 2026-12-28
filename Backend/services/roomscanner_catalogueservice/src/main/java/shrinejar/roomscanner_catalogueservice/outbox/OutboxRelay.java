@@ -1,7 +1,9 @@
 package shrinejar.roomscanner_catalogueservice.outbox;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -18,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import shrinejar.roomscanner_catalogueservice.shared.logging.Correlation;
 
 /**
- * B4: publishes saved events to Kafka, in the order they were written and at least once. The lock and the
+ * B4: publishes saved events to Kafka, in the order they were written per topic and at least once. The lock and the
  * published marks share one transaction, so a crash before the commit sends those events again with the same
  * eventId, and consumers drop the copies.
  */
@@ -46,11 +48,18 @@ class OutboxRelay {
             return;   // another instance is publishing
         }
         List<UUID> published = new ArrayList<>();
+        Set<String> unreachable = new HashSet<>();
         for (OutboxEvent event : outboxRepository.findUnpublished(BATCH_SIZE)) {
-            if (!send(event)) {
-                break;   // later events wait for this one, so a room's events never overtake each other
+            if (unreachable.contains(event.topic())) {
+                continue;
             }
-            published.add(event.eventId());
+            if (send(event)) {
+                published.add(event.eventId());
+            } else {
+                // Later events of this topic wait for this one, so a room's events never overtake each other. Other
+                // topics go on: CP creates cp.events, and while it is missing Booking must still get our room events
+                unreachable.add(event.topic());
+            }
         }
         if (!published.isEmpty()) {
             outboxRepository.markPublished(published);
