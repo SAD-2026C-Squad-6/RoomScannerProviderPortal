@@ -21,6 +21,7 @@ import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 import shrinejar.roomscanner_bookingservice.shared.enums.RejectReason;
+import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
 
 @Service
 class BookingService implements BookingInternalApi {
@@ -67,7 +68,7 @@ class BookingService implements BookingInternalApi {
     }
 
     private BookingModel book(short shardId, BookingOrder order, QuoteModel quote, RoomModel room) {
-        RejectReason rejectReason = findRejectReason(shardId, order, quote);
+        RejectReason rejectReason = findRejectReason(shardId, order, quote, room);
         if (rejectReason == null
             && !inventoryExternalApi.hold(shardId, room, quote.checkIn(), quote.checkOut(), quote.roomQuantity())) {
             rejectReason = RejectReason.SOLD_OUT;
@@ -86,7 +87,7 @@ class BookingService implements BookingInternalApi {
     }
 
     // Null when nothing speaks against the order, apart from the rooms still being free
-    private RejectReason findRejectReason(short shardId, BookingOrder order, QuoteModel quote) {
+    private RejectReason findRejectReason(short shardId, BookingOrder order, QuoteModel quote, RoomModel room) {
         if (bookingRepository.isQuoteBooked(shardId, quote.quoteId())) {
             return RejectReason.QUOTE_USED;
         }
@@ -95,6 +96,9 @@ class BookingService implements BookingInternalApi {
         }
         if (order.paid().amount() != quote.totalAmount() || !quote.currency().equals(order.paid().currency())) {
             return RejectReason.WRONG_AMOUNT;
+        }
+        if (room.status() == RoomStatus.CLOSED) {
+            return RejectReason.OFF_SALE;
         }
         return null;
     }

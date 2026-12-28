@@ -140,6 +140,14 @@ class BookingServiceTest {
     }
 
     @Test
+    void aPaidOrderIsRejectedWhenTheRoomWasClosedMeanwhile() {
+        when(roomExternalApi.lock(SHARD, PROVIDER_ID, ROOM_ID)).thenReturn(Optional.of(room(RoomStatus.CLOSED)));
+
+        assertThat(bookingService.create(SHARD, order()).rejectReason()).isEqualTo(RejectReason.OFF_SALE);
+        verifyNothingHeld();
+    }
+
+    @Test
     void aSecondPaymentForABookedQuoteIsRejected() {
         when(bookingRepository.isQuoteBooked(SHARD, QUOTE.quoteId())).thenReturn(true);
 
