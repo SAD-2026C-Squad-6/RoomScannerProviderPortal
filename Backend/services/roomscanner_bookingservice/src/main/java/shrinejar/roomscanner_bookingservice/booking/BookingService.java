@@ -67,8 +67,11 @@ class BookingService implements BookingInternalApi {
     }
 
     private BookingModel book(short shardId, BookingOrder order, QuoteModel quote, RoomModel room) {
-        boolean held = inventoryExternalApi.hold(shardId, room, quote.checkIn(), quote.checkOut(), quote.roomQuantity());
-        RejectReason rejectReason = held ? null : RejectReason.SOLD_OUT;
+        RejectReason rejectReason = findRejectReason(order, quote);
+        if (rejectReason == null
+            && !inventoryExternalApi.hold(shardId, room, quote.checkIn(), quote.checkOut(), quote.roomQuantity())) {
+            rejectReason = RejectReason.SOLD_OUT;
+        }
 
         BookingModel booking = new BookingModel(UUID.randomUUID(), quote.providerId(), quote.roomId(), room.branchId(),
             quote.quoteId(), quote.checkIn(), quote.checkOut(), quote.roomQuantity(), quote.adults(), quote.children(),
@@ -80,5 +83,13 @@ class BookingService implements BookingInternalApi {
         log.info("Booking {} for room {}: {} {}", booking.bookingId(), booking.roomId(), booking.status(),
             rejectReason == null ? "" : rejectReason);
         return booking;
+    }
+
+    // Null when nothing speaks against the order, apart from the rooms still being free
+    private static RejectReason findRejectReason(BookingOrder order, QuoteModel quote) {
+        if (order.paid().amount() != quote.totalAmount() || !quote.currency().equals(order.paid().currency())) {
+            return RejectReason.WRONG_AMOUNT;
+        }
+        return null;
     }
 }

@@ -19,6 +19,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -81,6 +83,10 @@ class BookingServiceTest {
         return order(18_000, "USD", EXPIRES_AT);   // the last moment of the quote still counts
     }
 
+    private void verifyNothingHeld() {
+        verify(inventoryExternalApi, never()).hold(anyShort(), any(), any(), any(), anyInt());
+    }
+
     @Test
     void aPaidOrderHoldsItsRoomsAndWaitsForApproval() {
         BookingModel booking = bookingService.create(SHARD, order());
@@ -107,6 +113,22 @@ class BookingServiceTest {
 
         verify(bookingRepository).insert(anyShort(), any());
         verify(inventoryExternalApi).hold(anyShort(), any(), any(), any(), anyInt());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "17999, USD, 0, WRONG_AMOUNT",
+        "18001, USD, 0, WRONG_AMOUNT",
+        "18000, VND, 0, WRONG_AMOUNT"})
+    void aPaidOrderThatCannotBeBookedIsKeptAsRejectedSoItCanBePaidBack(long paid, String currency, int secondsLate, RejectReason reason) {
+        BookingModel booking = bookingService.create(SHARD, order(paid, currency, EXPIRES_AT.plusSeconds(secondsLate)));
+
+        assertThat(booking.status()).isEqualTo(BookingStatus.REJECTED);
+        assertThat(booking.rejectReason()).isEqualTo(reason);
+        assertThat(booking.paidAmount()).isEqualTo(paid);
+        assertThat(booking.paidCurrency()).isEqualTo(currency);
+        verify(bookingRepository).insert(SHARD, booking);
+        verifyNothingHeld();
     }
 
     @Test
