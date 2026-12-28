@@ -1,4 +1,4 @@
--- Favourited events from CP (US-0907, guide E1 and B5). CP may send a message again, so each one is stored first under
+-- Favourited events from CP (US-1501, guide E1 and B5). CP may send a message again, so each one is stored first under
 -- its messageId. While CP gives no ratings the row stays PROCESSING and is tried again at next_attempt_at; the count
 -- is kept here, so a restart does not reset it. The answer is kept 7 days to send it again, as agreed with CP.
 CREATE TABLE event_inbox (
