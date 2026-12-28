@@ -1,22 +1,35 @@
 package shrinejar.roomscanner_bookingservice.inventory;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyShort;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import shrinejar.roomscanner_bookingservice.inventory.dto.StayRequest;
+import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
+import shrinejar.roomscanner_bookingservice.partner.PartnerError;
+import shrinejar.roomscanner_bookingservice.partner.PartnerException;
+import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
 
@@ -27,20 +40,85 @@ class InventoryServiceTest {
     private static final UUID PROVIDER_ID = UUID.fromString("9daf4ec4-f022-5c60-857c-7075316d9512");   // on shard 0
     private static final UUID ROOM_ID = UUID.randomUUID();
     private static final UUID PACKAGE_ID = UUID.randomUUID();
+
+    // Already 11 January in Sydney
+    private static final Instant NOW = Instant.parse("2027-01-10T14:00:00Z");
     private static final LocalDate TODAY = LocalDate.of(2027, 1, 11);
 
     @Mock
+    private RoomExternalApi roomExternalApi;
+
+    @Mock
     private NightRepository nightRepository;
+
+    @Mock
+    private QuoteRepository quoteRepository;
 
     private InventoryService inventoryService;
 
     @BeforeEach
     void setUp() {
-        inventoryService = new InventoryService(nightRepository);
+        inventoryService = new InventoryService(roomExternalApi, nightRepository, quoteRepository,
+            Clock.fixed(NOW, ZoneOffset.UTC));
+        lenient().when(roomExternalApi.find(SHARD, PROVIDER_ID, ROOM_ID)).thenReturn(Optional.of(room(RoomStatus.ON_SALE)));
     }
 
     private static RoomModel room(RoomStatus status) {
         return new RoomModel(ROOM_ID, PROVIDER_ID, UUID.randomUUID(), "Australia/Sydney", 10_005, "USD", 3, PACKAGE_ID, status);
+    }
+
+    private static StayRequest stay(LocalDate checkIn, LocalDate checkOut, int rooms, int adults, int children, boolean premium) {
+        return new StayRequest(PROVIDER_ID, ROOM_ID, checkIn, checkOut, rooms, adults, children, premium);
+    }
+
+    private String refusalOf(StayRequest stay) {
+        PartnerException[] refusal = new PartnerException[1];
+        assertThatExceptionOfType(PartnerException.class)
+            .isThrownBy(() -> inventoryService.createQuote(SHARD, stay)).satisfies(ex -> refusal[0] = ex);
+        verify(quoteRepository, never()).insert(anyShort(), any());
+        PartnerError error = refusal[0].error();
+        return error.details().isEmpty() ? error.code() : error.code() + " " + error.details().getFirst().field();
+    }
+
+    @Test
+    void aGuestGetsAPriceThatHoldsFor15Minutes() {
+        QuoteModel quote = inventoryService.createQuote(SHARD, stay(TODAY, TODAY.plusDays(1), 1, 1, 0, false));
+
+        assertThat(quote.totalAmount()).isEqualTo(10_005);
+        assertThat(quote.currency()).isEqualTo("USD");
+        assertThat(quote.expiresAt().toInstant()).isEqualTo(NOW.plusSeconds(15 * 60));
+        verify(quoteRepository).insert(SHARD, quote);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "-1, 1, 1, 1, 0, checkIn",      // yesterday in Sydney, though still today in UTC
+        "2, 2, 1, 1, 0, checkOut",
+        "2, 1, 1, 1, 0, checkOut",
+        "0, 1, 0, 1, 0, roomQuantity",
+        "0, 1, 3, 1, 1, roomQuantity",  // more rooms than people
+        "0, 1, 1, 0, 1, adults",
+        "0, 1, 1, 1, -1, children"})
+    void anImpossibleStayIsRefusedWithTheField(int checkIn, int checkOut, int rooms, int adults, int children, String field) {
+        assertThat(refusalOf(stay(TODAY.plusDays(checkIn), TODAY.plusDays(checkOut), rooms, adults, children, false)))
+            .isEqualTo("INVALID_REQUEST " + field);
+    }
+
+    @Test
+    void aStayThatDoesNotFitOnItsBusiestNightIsSoldOut() {
+        when(nightRepository.findMostHeld(SHARD, ROOM_ID, TODAY, TODAY.plusDays(2))).thenReturn(2);
+
+        assertThat(refusalOf(stay(TODAY, TODAY.plusDays(2), 2, 2, 0, false))).isEqualTo("SOLD_OUT");
+    }
+
+    @Test
+    void aRoomThatIsClosedOrAnotherProvidersIsNotFound() {
+        when(roomExternalApi.find(SHARD, PROVIDER_ID, ROOM_ID))
+            .thenReturn(Optional.of(room(RoomStatus.CLOSED)), Optional.empty());
+        StayRequest stay = stay(TODAY, TODAY.plusDays(1), 1, 1, 0, false);
+
+        assertThat(refusalOf(stay)).isEqualTo("NOT_FOUND");
+        assertThat(refusalOf(stay)).isEqualTo("NOT_FOUND");
     }
 
     @Test

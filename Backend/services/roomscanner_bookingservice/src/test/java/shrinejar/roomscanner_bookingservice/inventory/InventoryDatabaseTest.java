@@ -14,10 +14,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import shrinejar.roomscanner_bookingservice.inventory.dto.StayRequest;
+import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
 import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
 
-/** The nightly counts in a real database, two guests at once included. */
+/** The nightly counts and quotes in a real database, two guests at once included. */
 class InventoryDatabaseTest extends DatabaseTest {
 
     private static final short SHARD = 1;
@@ -76,5 +78,21 @@ class InventoryDatabaseTest extends DatabaseTest {
                 assertThat(held).isEqualTo(1);
             }
         }
+    }
+
+    @Test
+    void aQuoteIsSavedAndOnlyItsOwnProviderFindsIt() {
+        UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_1, 2, null);
+
+        QuoteModel quote = inventoryExternalApi.createQuote(SHARD,
+            new StayRequest(PROVIDER_ON_SHARD_1, roomId, DAY_1, DAY_1.plusDays(2), 1, 2, 1, true));
+
+        QuoteModel found = inventoryExternalApi.findQuote(SHARD, PROVIDER_ON_SHARD_1, quote.quoteId()).orElseThrow();
+        assertThat(found).usingRecursiveComparison().ignoringFields("expiresAt").isEqualTo(quote);
+        assertThat(found.expiresAt().toInstant()).isCloseTo(quote.expiresAt().toInstant(),
+            org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MILLIS));
+        assertThat(inventoryExternalApi.findQuote(SHARD, UUID.randomUUID(), quote.quoteId())).isEmpty();
+        // A quote holds no rooms
+        assertThat(nightRepository.findMostHeld(SHARD, roomId, DAY_1, DAY_1.plusDays(2))).isZero();
     }
 }
