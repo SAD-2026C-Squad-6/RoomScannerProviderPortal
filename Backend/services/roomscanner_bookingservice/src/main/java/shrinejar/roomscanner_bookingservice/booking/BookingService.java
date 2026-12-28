@@ -1,5 +1,6 @@
 package shrinejar.roomscanner_bookingservice.booking;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -51,8 +52,18 @@ class BookingService implements BookingInternalApi {
             // Locked before anything is checked, so orders for one room are handled one after the other
             RoomModel room = roomExternalApi.lock(shardId, quote.providerId(), quote.roomId()).orElseThrow();
 
-            return book(shardId, order, quote, room);
+            return bookingRepository.findByPaymentReference(shardId, order.providerId(), order.paymentReference())
+                .map(booked -> checkSameOrder(booked, order))
+                .orElseGet(() -> book(shardId, order, quote, room));
         });
+    }
+
+    private static BookingModel checkSameOrder(BookingModel booked, BookingOrder order) {
+        if (!booked.quoteId().equals(order.quoteId())) {
+            throw new PartnerException(new PartnerError(PartnerError.INVALID_REQUEST, "The order is not valid",
+                List.of(new PartnerError.Detail("paymentReference", "Was already used for another quote"))));
+        }
+        return booked;
     }
 
     private BookingModel book(short shardId, BookingOrder order, QuoteModel quote, RoomModel room) {

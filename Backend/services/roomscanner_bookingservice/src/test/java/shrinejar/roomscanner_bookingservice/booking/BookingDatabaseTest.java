@@ -76,6 +76,18 @@ class BookingDatabaseTest extends DatabaseTest {
     }
 
     @Test
+    void theSameOrderSentManyTimesAtOnceIsOneBooking() throws Exception {
+        UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_0, 5, null);
+        BookingOrder order = order(quote(roomId), "pi_" + roomId);
+        Callable<BookingModel> send = () -> bookingInternalApi.create(SHARD, order);
+
+        List<BookingModel> bookings = atOnce(List.of(send, send, send, send));
+
+        assertThat(bookings.stream().map(BookingModel::bookingId).distinct()).hasSize(1);
+        assertThat(held(roomId)).containsExactly(1, 1);
+    }
+
+    @Test
     void ofTwoPaidGuestsForTheLastRoomOneIsBookedAndTheOtherIsKeptToBePaidBack() throws Exception {
         UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_0, 1, null);
         BookingOrder first = order(quote(roomId), "pi_1_" + roomId);

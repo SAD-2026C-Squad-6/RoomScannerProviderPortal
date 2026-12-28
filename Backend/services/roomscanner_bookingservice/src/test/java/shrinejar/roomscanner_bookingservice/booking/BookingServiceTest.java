@@ -98,6 +98,18 @@ class BookingServiceTest {
     }
 
     @Test
+    void theSameOrderAgainGivesTheSameBooking() {
+        BookingModel first = bookingService.create(SHARD, order());
+        when(bookingRepository.findByPaymentReference(SHARD, PROVIDER_ID, "pi_123")).thenReturn(Optional.of(first));
+
+        // Even when the quote has expired since
+        assertThat(bookingService.create(SHARD, order(18_000, "USD", EXPIRES_AT.plusHours(1)))).isEqualTo(first);
+
+        verify(bookingRepository).insert(anyShort(), any());
+        verify(inventoryExternalApi).hold(anyShort(), any(), any(), any(), anyInt());
+    }
+
+    @Test
     void aPaidOrderIsRejectedWhenTheRoomsWereSoldMeanwhile() {
         when(inventoryExternalApi.hold(anyShort(), any(), any(), any(), anyInt())).thenReturn(false);
 
@@ -111,5 +123,19 @@ class BookingServiceTest {
         assertThatExceptionOfType(PartnerException.class).isThrownBy(() -> bookingService.create(SHARD, order()))
             .satisfies(ex -> assertThat(ex.error().code()).isEqualTo("NOT_FOUND"));
         verify(bookingRepository, never()).insert(anyShort(), any());
+    }
+
+    @Test
+    void aPaymentAlreadyUsedForAnotherQuoteIsRefused() {
+        BookingModel other = bookingService.create(SHARD, order());
+        QuoteModel secondQuote = new QuoteModel(UUID.randomUUID(), PROVIDER_ID, ROOM_ID, CHECK_IN, CHECK_IN.plusDays(1),
+            1, 1, 0, false, 10_000, null, null, 0, 10_000, "USD", EXPIRES_AT);
+        when(inventoryExternalApi.findQuote(SHARD, PROVIDER_ID, secondQuote.quoteId())).thenReturn(Optional.of(secondQuote));
+        when(bookingRepository.findByPaymentReference(SHARD, PROVIDER_ID, "pi_123")).thenReturn(Optional.of(other));
+
+        assertThatExceptionOfType(PartnerException.class)
+            .isThrownBy(() -> bookingService.create(SHARD, new BookingOrder(PROVIDER_ID, secondQuote.quoteId(), "pi_123",
+                new Money(10_000, "USD"), "guest-1", "Lan Tran", EXPIRES_AT)))
+            .satisfies(ex -> assertThat(ex.error().details().getFirst().field()).isEqualTo("paymentReference"));
     }
 }
