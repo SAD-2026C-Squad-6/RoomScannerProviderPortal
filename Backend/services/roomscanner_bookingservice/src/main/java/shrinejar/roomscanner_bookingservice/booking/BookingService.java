@@ -87,6 +87,9 @@ class BookingService implements BookingInternalApi {
 
     // Null when nothing speaks against the order, apart from the rooms still being free
     private static RejectReason findRejectReason(BookingOrder order, QuoteModel quote) {
+        if (order.orderedAt().isAfter(quote.expiresAt())) {
+            return RejectReason.QUOTE_EXPIRED;
+        }
         if (order.paid().amount() != quote.totalAmount() || !quote.currency().equals(order.paid().currency())) {
             return RejectReason.WRONG_AMOUNT;
         }

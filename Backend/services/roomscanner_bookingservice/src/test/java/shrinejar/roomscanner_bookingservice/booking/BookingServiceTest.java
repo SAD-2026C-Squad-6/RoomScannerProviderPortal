@@ -117,6 +117,7 @@ class BookingServiceTest {
 
     @ParameterizedTest
     @CsvSource({
+        "18000, USD, 1, QUOTE_EXPIRED",
         "17999, USD, 0, WRONG_AMOUNT",
         "18001, USD, 0, WRONG_AMOUNT",
         "18000, VND, 0, WRONG_AMOUNT"})
