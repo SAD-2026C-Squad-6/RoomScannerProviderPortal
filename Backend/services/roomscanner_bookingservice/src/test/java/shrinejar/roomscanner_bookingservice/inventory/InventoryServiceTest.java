@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +27,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import shrinejar.roomscanner_bookingservice.inventory.dto.StayRequest;
+import shrinejar.roomscanner_bookingservice.inventory.model.DiscountPackageModel;
 import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
 import shrinejar.roomscanner_bookingservice.partner.PartnerError;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
@@ -54,11 +56,14 @@ class InventoryServiceTest {
     @Mock
     private QuoteRepository quoteRepository;
 
+    @Mock
+    private DiscountRepository discountRepository;
+
     private InventoryService inventoryService;
 
     @BeforeEach
     void setUp() {
-        inventoryService = new InventoryService(roomExternalApi, nightRepository, quoteRepository,
+        inventoryService = new InventoryService(roomExternalApi, nightRepository, quoteRepository, discountRepository,
             Clock.fixed(NOW, ZoneOffset.UTC));
         lenient().when(roomExternalApi.find(SHARD, PROVIDER_ID, ROOM_ID)).thenReturn(Optional.of(room(RoomStatus.ON_SALE)));
     }
@@ -71,6 +76,10 @@ class InventoryServiceTest {
         return new StayRequest(PROVIDER_ID, ROOM_ID, checkIn, checkOut, rooms, adults, children, premium);
     }
 
+    private static DiscountPackageModel winterSaver() {
+        return new DiscountPackageModel(PACKAGE_ID, PROVIDER_ID, "Winter Saver", 10, 1, OffsetDateTime.now(), null);
+    }
+
     private String refusalOf(StayRequest stay) {
         PartnerException[] refusal = new PartnerException[1];
         assertThatExceptionOfType(PartnerException.class)
@@ -81,13 +90,36 @@ class InventoryServiceTest {
     }
 
     @Test
-    void aGuestGetsAPriceThatHoldsFor15Minutes() {
-        QuoteModel quote = inventoryService.createQuote(SHARD, stay(TODAY, TODAY.plusDays(1), 1, 1, 0, false));
+    void aPremiumGuestGetsTheRoomsPackageAndAPriceThatHoldsFor15Minutes() {
+        when(discountRepository.findRunning(SHARD, PROVIDER_ID, PACKAGE_ID)).thenReturn(Optional.of(winterSaver()));
 
-        assertThat(quote.totalAmount()).isEqualTo(10_005);
+        QuoteModel quote = inventoryService.createQuote(SHARD, stay(TODAY, TODAY.plusDays(3), 2, 2, 1, true));
+
+        assertThat(quote.nightlyRate()).isEqualTo(10_005);
+        assertThat(quote.discountAmount()).isEqualTo(6_003);    // 10% of 3 nights x 2 rooms x 100.05
+        assertThat(quote.totalAmount()).isEqualTo(54_027);
         assertThat(quote.currency()).isEqualTo("USD");
+        assertThat(quote.packageName()).isEqualTo("Winter Saver");
         assertThat(quote.expiresAt().toInstant()).isEqualTo(NOW.plusSeconds(15 * 60));
         verify(quoteRepository).insert(SHARD, quote);
+    }
+
+    @Test
+    void aGuestWithoutPremiumPaysTheFullPrice() {
+        QuoteModel quote = inventoryService.createQuote(SHARD, stay(TODAY, TODAY.plusDays(1), 1, 1, 0, false));
+
+        assertThat(quote.discountAmount()).isZero();
+        assertThat(quote.totalAmount()).isEqualTo(10_005);
+        assertThat(quote.packageId()).isNull();
+        assertThat(quote.packageName()).isNull();
+    }
+
+    @Test
+    void aPackageThatIsCancelledOrNotTheProvidersGivesNoDiscount() {
+        when(discountRepository.findRunning(SHARD, PROVIDER_ID, PACKAGE_ID)).thenReturn(Optional.empty());
+
+        assertThat(inventoryService.createQuote(SHARD, stay(TODAY, TODAY.plusDays(1), 1, 1, 0, true)).totalAmount())
+            .isEqualTo(10_005);
     }
 
     @ParameterizedTest

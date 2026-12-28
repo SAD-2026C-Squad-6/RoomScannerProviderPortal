@@ -14,6 +14,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 import shrinejar.roomscanner_bookingservice.inventory.dto.StayRequest;
+import shrinejar.roomscanner_bookingservice.inventory.helper.PriceCalculator;
+import shrinejar.roomscanner_bookingservice.inventory.model.DiscountPackageModel;
 import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
 import shrinejar.roomscanner_bookingservice.partner.PartnerError;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
@@ -29,17 +31,20 @@ class InventoryService implements InventoryExternalApi {
     private final RoomExternalApi roomExternalApi;
     private final NightRepository nightRepository;
     private final QuoteRepository quoteRepository;
+    private final DiscountRepository discountRepository;
     private final Clock clock;
 
     InventoryService(
         RoomExternalApi roomExternalApi,
         NightRepository nightRepository,
         QuoteRepository quoteRepository,
+        DiscountRepository discountRepository,
         Clock clock
     ) {
         this.roomExternalApi = roomExternalApi;
         this.nightRepository = nightRepository;
         this.quoteRepository = quoteRepository;
+        this.discountRepository = discountRepository;
         this.clock = clock;
     }
 
@@ -54,11 +59,15 @@ class InventoryService implements InventoryExternalApi {
         }
 
         long nights = ChronoUnit.DAYS.between(stay.checkIn(), stay.checkOut());
-        long total = room.nightlyRate() * nights * stay.roomQuantity();
+        long subtotal = room.nightlyRate() * nights * stay.roomQuantity();
+        DiscountPackageModel discountPackage = findDiscountPackage(shardId, room, stay.premium()).orElse(null);
+        long discount = discountPackage == null ? 0 : PriceCalculator.discount(subtotal, discountPackage.percentOff());
 
         QuoteModel quote = new QuoteModel(UUID.randomUUID(), stay.providerId(), stay.roomId(), stay.checkIn(), stay.checkOut(),
-            stay.roomQuantity(), stay.adults(), stay.children(), stay.premium(), room.nightlyRate(), null, null, 0, total,
-            room.currency(), OffsetDateTime.now(clock).plus(QUOTE_VALID_FOR));
+            stay.roomQuantity(), stay.adults(), stay.children(), stay.premium(), room.nightlyRate(),
+            discountPackage == null ? null : discountPackage.packageId(),
+            discountPackage == null ? null : discountPackage.name(),
+            discount, subtotal - discount, room.currency(), OffsetDateTime.now(clock).plus(QUOTE_VALID_FOR));
         quoteRepository.insert(shardId, quote);
         return quote;
     }
@@ -85,6 +94,15 @@ class InventoryService implements InventoryExternalApi {
     // The busiest night decides
     private int findFree(short shardId, RoomModel room, LocalDate checkIn, LocalDate checkOut) {
         return room.baseQuantity() - nightRepository.findMostHeld(shardId, room.roomId(), checkIn, checkOut);
+    }
+
+    // A package only benefits Premium guests (PP-DISCOUNT-S01). The room can name one that is cancelled or unknown,
+    // because the Catalogue sends the package ID as the provider entered it
+    private Optional<DiscountPackageModel> findDiscountPackage(short shardId, RoomModel room, boolean premium) {
+        if (!premium || room.packageId() == null) {
+            return Optional.empty();
+        }
+        return discountRepository.findRunning(shardId, room.providerId(), room.packageId());
     }
 
     private LocalDate today(RoomModel room) {
