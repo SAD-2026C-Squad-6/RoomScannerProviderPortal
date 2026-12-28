@@ -1,0 +1,61 @@
+package shrinejar.roomscanner_bookingservice.booking;
+
+import java.sql.Types;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.namedparam.SimplePropertySqlParameterSource;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
+
+@Repository
+class BookingRepository {
+
+    private final Map<Short, JdbcClient> shardClients;
+
+    BookingRepository(@Qualifier("bookingDBClients") Map<Short, JdbcClient> shardClients) {
+        this.shardClients = shardClients;
+    }
+
+    void insert(short shardId, BookingModel booking) {
+        SimplePropertySqlParameterSource params = new SimplePropertySqlParameterSource(booking);
+        // The driver does not take an enum unless it is told to send its name
+        params.registerSqlType("status", Types.VARCHAR);
+        params.registerSqlType("rejectReason", Types.VARCHAR);
+        shardClients.get(shardId)
+            .sql("""
+                INSERT INTO booking (booking_id, provider_id, room_id, branch_id, quote_id, check_in, check_out,
+                                     room_quantity, adults, children, premium, nightly_rate, package_id, package_name,
+                                     discount_amount, total_amount, currency, guest_id, guest_name, payment_reference,
+                                     paid_amount, paid_currency, status, reject_reason)
+                VALUES (:bookingId, :providerId, :roomId, :branchId, :quoteId, :checkIn, :checkOut,
+                        :roomQuantity, :adults, :children, :premium, :nightlyRate, :packageId, :packageName,
+                        :discountAmount, :totalAmount, :currency, :guestId, :guestName, :paymentReference,
+                        :paidAmount, :paidCurrency, :status, :rejectReason)
+                """)
+            .paramSource(params)
+            .update();
+    }
+
+    Optional<BookingModel> findByPaymentReference(short shardId, UUID providerId, String paymentReference) {
+        return shardClients.get(shardId)
+            .sql("SELECT * FROM booking WHERE provider_id = :providerId AND payment_reference = :paymentReference")
+            .param("providerId", providerId)
+            .param("paymentReference", paymentReference)
+            .query(BookingModel.class)
+            .optional();
+    }
+
+    // A rejected order leaves its quote free, so the guest can still pay it correctly
+    boolean isQuoteBooked(short shardId, UUID quoteId) {
+        return shardClients.get(shardId)
+            .sql("SELECT EXISTS (SELECT 1 FROM booking WHERE quote_id = :quoteId AND status <> 'REJECTED')")
+            .param("quoteId", quoteId)
+            .query(Boolean.class)
+            .single();
+    }
+}
