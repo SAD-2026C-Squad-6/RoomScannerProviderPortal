@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** P2: the provider's ratings, always fresh from CP (PP-RATING-S01, M01, U01, U02). */
 @Service
-class RatingService implements RatingInternalApi {
+class RatingService implements RatingInternalApi, RatingExternalApi {
 
     static final String OPERATION = "rating.stats.get";
 
@@ -42,6 +42,11 @@ class RatingService implements RatingInternalApi {
         this.statisticsReader = jsonMapper.readerFor(RatingStatistics.class)
             .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .with(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES);
+    }
+
+    @Override
+    public Optional<RatingStatistics> overall(UUID providerId) {
+        return statistics(providerId, Set.of(RatingScope.OVERALL), null).filter(statistics -> statistics.overall() != null);
     }
 
     @Override

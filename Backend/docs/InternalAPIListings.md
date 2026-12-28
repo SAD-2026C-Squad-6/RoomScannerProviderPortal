@@ -1024,7 +1024,7 @@ Branches, rooms, amenities and room images. Price, quantity, availability and di
 
 ### Endpoints
 
-Every path starts with `/api/v1/catalogue`, except [ratings](#ratings).
+Every path starts with `/api/v1/catalogue`, except [search](#search) and [ratings](#ratings).
 
 | Method | Path | What it does | Success |
 |---|---|---|---|
@@ -1045,7 +1045,51 @@ Every path starts with `/api/v1/catalogue`, except [ratings](#ratings).
 | PUT | `/rooms/{roomId}/images/order` | Reorder the images | 200 |
 | DELETE | `/rooms/{roomId}/images/{imageId}` | Delete an image | 200 |
 
-Search is in the contract but not built yet.
+### Search
+
+`GET /api/v1/search` finds the signed-in provider's own rooms that are on sale, with its rating from CP. It never shows another provider's rooms.
+
+| Query parameter | Meaning |
+|---|---|
+| `term` | Up to 100 characters. Matches the company name, room types and amenities, ignoring case and accents |
+| `cityId`, `providerType`, `roomType`, `guests` | Only rooms in that city, of that provider type (`Hotel`), of that room type, and for at least that many guests |
+| `amenities` | Repeat it for several: `amenities=FREE_WIFI&amenities=KITCHEN`. One match is enough, more matches come first |
+| `checkIn`, `checkOut` | Send both or neither. `checkIn` is today or later in the city, and a stay is at most 30 nights |
+| `cursor`, `limit` | The next page, as in [lists](#lists). `limit` counts rooms |
+
+```json
+{
+  "providers": [{
+    "providerId": "d62fcc9a-b1cf-45b0-af13-51c92923ad76",
+    "name": "Saigon Riverside Hotel",
+    "logoUrl": null,
+    "type": "Hotel",
+    "amenities": ["FREE_WIFI", "KITCHEN"],
+    "roomTypes": ["DOUBLE"],
+    "roomSummaries": [{
+      "roomId": "b8293794-b070-4702-803b-9a9503bdcb04",
+      "name": "Riverside Double",
+      "roomType": "DOUBLE",
+      "branchId": "a5de76ca-d004-4db9-a6b2-156727258c42",
+      "branchName": "Riverside",
+      "amenities": ["FREE_WIFI", "KITCHEN"],
+      "quantityAvailable": 3,
+      "pricePerNight": { "amount": 9500, "currency": "USD" }
+    }],
+    "rating": {
+      "overall": { "average": 4.5, "count": 2 },
+      "comments": [{ "reviewId": "review-1842", "overallStars": 5, "comment": "Quiet room and a quick check-in.", "createdAt": "2026-12-11T04:30:00Z" }]
+    }
+  }],
+  "nextCursor": null
+}
+```
+
+- `providers` holds one entry, the caller, or none when no room fits. Best match first.
+- **With dates**, `quantityAvailable` is what is free on every night, and full rooms are left out. **Without dates**, it is every room of that kind.
+- **Price not known right now:** `quantityAvailable` and `pricePerNight` are `null`, and `availabilityStatus` is `CHECK_AVAILABILITY`.
+- **CP doesn't answer:** the rooms still come, with `"rating": { "status": "UNAVAILABLE" }`. Nobody has rated yet: a `count` of 0 and an `average` of `null`.
+- **It can take up to 18 seconds** when CP is silent, like [ratings](#ratings). The frontend and the API Gateway need the same 20 seconds for this path.
 
 ### Ratings
 
@@ -1068,6 +1112,7 @@ Added here, still to be added to the contract:
 - Editing a branch, listing a room's images, and the `Idempotency-Key` header.
 - `activeRoomCount` on a branch, and `current` on a conflict.
 - 409 when archiving a draft, or when deleting an image of a room that isn't active.
+- In search: `name`, `branchId`, `branchName` and `amenities` on each room, and `comments` in the rating. The contract also says it searches every provider; here a provider only finds its own rooms (PP-SEARCH-S02).
 
 In the contract, but not complete here yet:
 
