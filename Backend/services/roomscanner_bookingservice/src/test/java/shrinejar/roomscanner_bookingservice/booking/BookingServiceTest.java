@@ -140,6 +140,14 @@ class BookingServiceTest {
     }
 
     @Test
+    void aSecondPaymentForABookedQuoteIsRejected() {
+        when(bookingRepository.isQuoteBooked(SHARD, QUOTE.quoteId())).thenReturn(true);
+
+        assertThat(bookingService.create(SHARD, order()).rejectReason()).isEqualTo(RejectReason.QUOTE_USED);
+        verifyNothingHeld();
+    }
+
+    @Test
     void anOrderForAnUnknownQuoteIsRefusedAndNotKept() {
         when(inventoryExternalApi.findQuote(SHARD, PROVIDER_ID, QUOTE.quoteId())).thenReturn(Optional.empty());
 

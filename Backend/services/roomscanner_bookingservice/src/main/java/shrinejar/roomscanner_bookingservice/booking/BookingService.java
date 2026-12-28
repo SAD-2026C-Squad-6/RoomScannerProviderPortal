@@ -67,7 +67,7 @@ class BookingService implements BookingInternalApi {
     }
 
     private BookingModel book(short shardId, BookingOrder order, QuoteModel quote, RoomModel room) {
-        RejectReason rejectReason = findRejectReason(order, quote);
+        RejectReason rejectReason = findRejectReason(shardId, order, quote);
         if (rejectReason == null
             && !inventoryExternalApi.hold(shardId, room, quote.checkIn(), quote.checkOut(), quote.roomQuantity())) {
             rejectReason = RejectReason.SOLD_OUT;
@@ -86,7 +86,10 @@ class BookingService implements BookingInternalApi {
     }
 
     // Null when nothing speaks against the order, apart from the rooms still being free
-    private static RejectReason findRejectReason(BookingOrder order, QuoteModel quote) {
+    private RejectReason findRejectReason(short shardId, BookingOrder order, QuoteModel quote) {
+        if (bookingRepository.isQuoteBooked(shardId, quote.quoteId())) {
+            return RejectReason.QUOTE_USED;
+        }
         if (order.orderedAt().isAfter(quote.expiresAt())) {
             return RejectReason.QUOTE_EXPIRED;
         }

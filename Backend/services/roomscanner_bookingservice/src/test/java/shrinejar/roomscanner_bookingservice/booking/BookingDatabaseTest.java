@@ -106,4 +106,17 @@ class BookingDatabaseTest extends DatabaseTest {
             });
         assertThat(held(roomId)).containsExactly(1, 1);
     }
+
+    @Test
+    void aQuoteIsBookedOnceButAWrongPaymentDoesNotUseItUp() {
+        UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_0, 5, null);
+        QuoteModel quote = quote(roomId);
+        BookingOrder wrongAmount = new BookingOrder(PROVIDER_ON_SHARD_0, quote.quoteId(), "pi_low_" + roomId,
+            new Money(1, "USD"), "guest-1", "Lan Tran", OffsetDateTime.now());
+
+        assertThat(bookingInternalApi.create(SHARD, wrongAmount).rejectReason()).isEqualTo(RejectReason.WRONG_AMOUNT);
+        assertThat(bookingInternalApi.create(SHARD, order(quote, "pi_a_" + roomId)).status()).isEqualTo(BookingStatus.PENDING_APPROVAL);
+        assertThat(bookingInternalApi.create(SHARD, order(quote, "pi_b_" + roomId)).rejectReason()).isEqualTo(RejectReason.QUOTE_USED);
+        assertThat(held(roomId)).containsExactly(1, 1);
+    }
 }
