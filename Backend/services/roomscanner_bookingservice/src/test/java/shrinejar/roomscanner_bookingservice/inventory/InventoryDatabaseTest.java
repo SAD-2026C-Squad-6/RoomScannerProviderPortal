@@ -1,0 +1,80 @@
+package shrinejar.roomscanner_bookingservice.inventory;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+
+import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
+import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
+
+/** The nightly counts in a real database, two guests at once included. */
+class InventoryDatabaseTest extends DatabaseTest {
+
+    private static final short SHARD = 1;
+    private static final LocalDate DAY_1 = LocalDate.now().plusDays(10);
+
+    @Autowired
+    private InventoryExternalApi inventoryExternalApi;
+
+    @Autowired
+    private RoomExternalApi roomExternalApi;
+
+    @Autowired
+    private NightRepository nightRepository;
+
+    private boolean hold(UUID roomId, LocalDate checkIn, LocalDate checkOut, int quantity) {
+        return transaction(SHARD).execute(status -> inventoryExternalApi.hold(SHARD,
+            roomExternalApi.lock(SHARD, PROVIDER_ON_SHARD_1, roomId).orElseThrow(), checkIn, checkOut, quantity));
+    }
+
+    @Test
+    void countsPerNightAndTheMorningOfCheckOutIsFree() {
+        UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_1, 3, null);
+
+        assertThat(hold(roomId, DAY_1, DAY_1.plusDays(2), 2)).isTrue();
+        assertThat(hold(roomId, DAY_1.plusDays(1), DAY_1.plusDays(3), 1)).isTrue();
+
+        assertThat(nightRepository.findMostHeld(SHARD, roomId, DAY_1, DAY_1.plusDays(1))).isEqualTo(2);
+        assertThat(nightRepository.findMostHeld(SHARD, roomId, DAY_1, DAY_1.plusDays(3))).isEqualTo(3);
+        assertThat(nightRepository.findMostHeld(SHARD, roomId, DAY_1.plusDays(2), DAY_1.plusDays(3))).isEqualTo(1);
+        assertThat(nightRepository.findMostHeld(SHARD, roomId, DAY_1.plusDays(3), DAY_1.plusDays(9))).isZero();
+    }
+
+    @Test
+    void releasingAStayFreesItsRoomsAgain() {
+        UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_1, 1, null);
+        hold(roomId, DAY_1, DAY_1.plusDays(2), 1);
+        assertThat(hold(roomId, DAY_1.plusDays(1), DAY_1.plusDays(2), 1)).isFalse();
+
+        inventoryExternalApi.release(SHARD, roomId, DAY_1, DAY_1.plusDays(2), 1);
+
+        assertThat(hold(roomId, DAY_1.plusDays(1), DAY_1.plusDays(2), 1)).isTrue();
+        // More than was held can never be given back
+        assertThatThrownBy(() -> inventoryExternalApi.release(SHARD, roomId, DAY_1, DAY_1.plusDays(2), 1))
+            .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void onlyOneOfTwoGuestsAtTheSameTimeGetsTheLastRoom() throws Exception {
+        try (ExecutorService guests = Executors.newFixedThreadPool(8)) {
+            for (int round = 0; round < 10; round++) {
+                UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_1, 1, null);
+                Callable<Boolean> guest = () -> hold(roomId, DAY_1, DAY_1.plusDays(2), 1);
+
+                long held = guests.invokeAll(List.of(guest, guest, guest, guest)).stream().filter(future -> future.resultNow()).count();
+
+                assertThat(held).isEqualTo(1);
+            }
+        }
+    }
+}
