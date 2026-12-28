@@ -12,21 +12,31 @@ services:
   booking-service:
     build: ../../roomscanner_bookingservice
     ports:
-      # This machine only: the service trusts X-Provider-Id, which the gateway will set
-      - "127.0.0.1:8083:8083"
+      # Same port inside and outside, so it registers the right one on any machine
+      - "8083:8083"
     environment:
-      # Shards (report 4.4): buckets 0-31 of hash(providerId) mod 64 on booking-db, 32-63 on booking-shard-1
-      BOOKING_DB_URL: jdbc:postgresql://booking-db:5432/${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
-      BOOKING_SHARD1_DB_URL: jdbc:postgresql://booking-shard-1:5432/${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
+      SERVER_PORT: 8083
+      EUREKA_URL: ${EUREKA_URL:-http://${EUREKA_USER}:${EUREKA_PASS}@service-discovery:8761/eureka/}
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      # The address the gateway uses to reach this service
+      EUREKA_INSTANCE_IPADDRESS: ${BOOKING_HOST:-booking-service}
       BOOKING_DB_USER: ${BOOKING_DB_USER:?Set BOOKING_DB_USER in .env}
       BOOKING_DB_PASS: ${BOOKING_DB_PASS:?Set BOOKING_DB_PASS in .env}
-      KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}
-      KAFKA_USER: ${KAFKA_PROVIDER_PORTAL_USERNAME:?Set KAFKA_PROVIDER_PORTAL_USERNAME in .env}
-      KAFKA_PASS: ${KAFKA_PROVIDER_PORTAL_PASSWORD:?Set KAFKA_PROVIDER_PORTAL_PASSWORD in .env}
+      BOOKING_DB_POOL_MAX: ${BOOKING_DB_POOL_MAX:-10}
+      BOOKING_SHARD_0_URL: jdbc:postgresql://booking-shard-0:5432/${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
+      BOOKING_SHARD_1_URL: jdbc:postgresql://booking-shard-1:5432/${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
+      SPRING_DATA_REDIS_HOST: booking-read-model
+      SPRING_DATA_REDIS_PORT: 6379
+      BOOKING_REDIS_PASS: ${BOOKING_REDIS_PASS:?Set BOOKING_REDIS_PASS in .env}
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}
+      KAFKA_PROVIDER_PORTAL_USERNAME: ${KAFKA_PROVIDER_PORTAL_USERNAME:?Set KAFKA_PROVIDER_PORTAL_USERNAME in .env}
+      KAFKA_PROVIDER_PORTAL_PASSWORD: ${KAFKA_PROVIDER_PORTAL_PASSWORD:?Set KAFKA_PROVIDER_PORTAL_PASSWORD in .env}
     depends_on:
-      booking-db:
+      booking-shard-0:
         condition: service_healthy
       booking-shard-1:
+        condition: service_healthy
+      booking-read-model:
         condition: service_healthy
     develop:
       watch:
@@ -39,8 +49,10 @@ services:
       - app-net
 
   # Booking shard 0 (buckets 0-31)
-  booking-db:
+  booking-shard-0:
     image: postgres:16-alpine
+    ports:
+      - "127.0.0.1:5437:5432"
     environment:
       POSTGRES_DB: ${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
       POSTGRES_USER: ${BOOKING_DB_USER:?Set BOOKING_DB_USER in .env}
@@ -52,11 +64,46 @@ services:
   # Booking shard 1 (buckets 32-63)
   booking-shard-1:
     image: postgres:16-alpine
+    ports:
+      - "127.0.0.1:5438:5432"
     environment:
       POSTGRES_DB: ${BOOKING_DB_NAME:?Set BOOKING_DB_NAME in .env}
       POSTGRES_USER: ${BOOKING_DB_USER:?Set BOOKING_DB_USER in .env}
       POSTGRES_PASSWORD: ${BOOKING_DB_PASS:?Set BOOKING_DB_PASS in .env}
     healthcheck: *postgres-healthcheck
+    networks:
+      - app-net
+
+  # Prices and free rooms: Booking writes them, Catalogue reads them for its room pages and searches
+  booking-read-model:
+    image: redis:7-alpine
+    # appendonly writes each change to disk, so a restart does not bring old numbers back.
+    # Booking uses the main password; Catalogue gets its own login that can only read these two kinds of keys.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${BOOKING_REDIS_PASS:?Set BOOKING_REDIS_PASS in .env}
+      - --user
+      - ${CATALOGUE_READ_MODEL_USERNAME:?Set CATALOGUE_READ_MODEL_USERNAME in .env}
+      - "on"
+      - ">${CATALOGUE_READ_MODEL_PASSWORD:?Set CATALOGUE_READ_MODEL_PASSWORD in .env}"
+      - "%R~price:v1:*"
+      - "%R~avail:v1:*"
+      - "+@read"
+      - "+@connection"
+    ports:
+      # Open to other machines, as Catalogue can run on another one. 6379 is Account's Redis
+      - "6380:6379"
+    environment:
+      # redis-cli reads the password from here, so the health check can log in
+      REDISCLI_AUTH: ${BOOKING_REDIS_PASS:?Set BOOKING_REDIS_PASS in .env}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     networks:
       - app-net
 
