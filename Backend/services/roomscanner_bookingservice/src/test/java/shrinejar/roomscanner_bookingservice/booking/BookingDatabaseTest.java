@@ -1,0 +1,97 @@
+package shrinejar.roomscanner_bookingservice.booking;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import shrinejar.roomscanner_bookingservice.booking.dto.BookingOrder;
+import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
+import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
+import shrinejar.roomscanner_bookingservice.inventory.dto.StayRequest;
+import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
+import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
+import shrinejar.roomscanner_bookingservice.shared.dto.Money;
+import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
+import shrinejar.roomscanner_bookingservice.shared.enums.RejectReason;
+
+/** Paid orders in a real database: from a quote to a booking that holds its rooms. */
+class BookingDatabaseTest extends DatabaseTest {
+
+    private static final short SHARD = 0;
+    private static final LocalDate CHECK_IN = LocalDate.now().plusDays(20);
+
+    @Autowired
+    private BookingInternalApi bookingInternalApi;
+
+    @Autowired
+    private BookingRepository bookingRepository;
+
+    @Autowired
+    private InventoryExternalApi inventoryExternalApi;
+
+    private QuoteModel quote(UUID roomId) {
+        return inventoryExternalApi.createQuote(SHARD,
+            new StayRequest(PROVIDER_ON_SHARD_0, roomId, CHECK_IN, CHECK_IN.plusDays(2), 1, 2, 0, false));
+    }
+
+    private static BookingOrder order(QuoteModel quote, String paymentReference) {
+        return new BookingOrder(PROVIDER_ON_SHARD_0, quote.quoteId(), paymentReference,
+            new Money(quote.totalAmount(), "USD"), "guest-1", "Lan Tran", OffsetDateTime.now());
+    }
+
+    private List<Integer> held(UUID roomId) {
+        return db(SHARD).sql("SELECT held FROM room_night WHERE room_id = :roomId ORDER BY night").param("roomId", roomId)
+            .query(Integer.class).list();
+    }
+
+    // Several guests' orders at the same moment
+    private static List<BookingModel> atOnce(List<Callable<BookingModel>> orders) throws Exception {
+        try (ExecutorService guests = Executors.newFixedThreadPool(orders.size())) {
+            return guests.invokeAll(orders).stream().map(Future::resultNow).toList();
+        }
+    }
+
+    @Test
+    void aPaidOrderIsSavedWithItsPriceAndHoldsEveryNight() {
+        UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_0, 2, null);
+        QuoteModel quote = quote(roomId);
+
+        BookingModel booking = bookingInternalApi.create(SHARD, order(quote, "pi_" + roomId));
+
+        assertThat(booking.status()).isEqualTo(BookingStatus.PENDING_APPROVAL);
+        assertThat(booking.totalAmount()).isEqualTo(20_010);
+        assertThat(held(roomId)).containsExactly(1, 1);
+        assertThat(bookingRepository.findByPaymentReference(SHARD, PROVIDER_ON_SHARD_0, "pi_" + roomId)).contains(booking);
+        assertThat(bookingRepository.findByPaymentReference(SHARD, UUID.randomUUID(), "pi_" + roomId)).isEmpty();
+    }
+
+    @Test
+    void ofTwoPaidGuestsForTheLastRoomOneIsBookedAndTheOtherIsKeptToBePaidBack() throws Exception {
+        UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_0, 1, null);
+        BookingOrder first = order(quote(roomId), "pi_1_" + roomId);
+        BookingOrder second = order(quote(roomId), "pi_2_" + roomId);
+
+        List<BookingModel> bookings = atOnce(List.of(
+            () -> bookingInternalApi.create(SHARD, first), () -> bookingInternalApi.create(SHARD, second)));
+
+        assertThat(bookings).extracting(BookingModel::status)
+            .containsExactlyInAnyOrder(BookingStatus.PENDING_APPROVAL, BookingStatus.REJECTED);
+        assertThat(bookings).filteredOn(booking -> booking.status() == BookingStatus.REJECTED).singleElement()
+            .satisfies(booking -> {
+                assertThat(booking.rejectReason()).isEqualTo(RejectReason.SOLD_OUT);
+                assertThat(bookingRepository.findByPaymentReference(SHARD, PROVIDER_ON_SHARD_0, booking.paymentReference()))
+                    .contains(booking);
+            });
+        assertThat(held(roomId)).containsExactly(1, 1);
+    }
+}

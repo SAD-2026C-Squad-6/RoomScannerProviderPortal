@@ -1,0 +1,73 @@
+package shrinejar.roomscanner_bookingservice.booking;
+
+import java.util.Map;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import shrinejar.roomscanner_bookingservice.booking.dto.BookingOrder;
+import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
+import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
+import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
+import shrinejar.roomscanner_bookingservice.partner.PartnerError;
+import shrinejar.roomscanner_bookingservice.partner.PartnerException;
+import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
+import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
+import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
+import shrinejar.roomscanner_bookingservice.shared.enums.RejectReason;
+
+@Service
+class BookingService implements BookingInternalApi {
+
+    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
+
+    private final BookingRepository bookingRepository;
+    private final InventoryExternalApi inventoryExternalApi;
+    private final RoomExternalApi roomExternalApi;
+    private final Map<Short, PlatformTransactionManager> shardTransactionManagers;
+
+    BookingService(
+        BookingRepository bookingRepository,
+        InventoryExternalApi inventoryExternalApi,
+        RoomExternalApi roomExternalApi,
+        @Qualifier("bookingDBTransactionManagers") Map<Short, PlatformTransactionManager> shardTransactionManagers
+    ) {
+        this.bookingRepository = bookingRepository;
+        this.inventoryExternalApi = inventoryExternalApi;
+        this.roomExternalApi = roomExternalApi;
+        this.shardTransactionManagers = shardTransactionManagers;
+    }
+
+    @Override
+    public BookingModel create(short shardId, BookingOrder order) {
+        return new TransactionTemplate(shardTransactionManagers.get(shardId)).execute(status -> {
+            QuoteModel quote = inventoryExternalApi.findQuote(shardId, order.providerId(), order.quoteId())
+                .orElseThrow(() -> new PartnerException(PartnerError.NOT_FOUND, "This provider gave no such quote"));
+            // Locked before anything is checked, so orders for one room are handled one after the other
+            RoomModel room = roomExternalApi.lock(shardId, quote.providerId(), quote.roomId()).orElseThrow();
+
+            return book(shardId, order, quote, room);
+        });
+    }
+
+    private BookingModel book(short shardId, BookingOrder order, QuoteModel quote, RoomModel room) {
+        boolean held = inventoryExternalApi.hold(shardId, room, quote.checkIn(), quote.checkOut(), quote.roomQuantity());
+        RejectReason rejectReason = held ? null : RejectReason.SOLD_OUT;
+
+        BookingModel booking = new BookingModel(UUID.randomUUID(), quote.providerId(), quote.roomId(), room.branchId(),
+            quote.quoteId(), quote.checkIn(), quote.checkOut(), quote.roomQuantity(), quote.adults(), quote.children(),
+            quote.premium(), quote.nightlyRate(), quote.packageId(), quote.packageName(), quote.discountAmount(),
+            quote.totalAmount(), quote.currency(), order.guestId(), order.guestName(), order.paymentReference(),
+            order.paid().amount(), order.paid().currency(),
+            rejectReason == null ? BookingStatus.PENDING_APPROVAL : BookingStatus.REJECTED, rejectReason);
+        bookingRepository.insert(shardId, booking);
+        log.info("Booking {} for room {}: {} {}", booking.bookingId(), booking.roomId(), booking.status(),
+            rejectReason == null ? "" : rejectReason);
+        return booking;
+    }
+}
