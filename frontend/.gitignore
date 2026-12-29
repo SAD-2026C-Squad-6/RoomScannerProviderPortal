@@ -6,3 +6,6 @@ coverage
 .env
 .env.local
 .env.*.local
+
+# API contract files, kept on each machine only. Anchored: src/shared/contract stays tracked.
+/contract/
