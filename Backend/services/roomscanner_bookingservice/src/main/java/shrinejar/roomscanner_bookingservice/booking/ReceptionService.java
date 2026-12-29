@@ -21,11 +21,15 @@ import shrinejar.roomscanner_bookingservice.booking.dto.BookingFilter;
 import shrinejar.roomscanner_bookingservice.booking.dto.BookingSummary;
 import shrinejar.roomscanner_bookingservice.booking.dto.StayStatus;
 import shrinejar.roomscanner_bookingservice.booking.model.ReceivedBookingModel;
+import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
+import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
 import shrinejar.roomscanner_bookingservice.shared.FieldErrorsException;
 import shrinejar.roomscanner_bookingservice.shared.RefusalException;
 import shrinejar.roomscanner_bookingservice.shared.dto.FieldError;
 import shrinejar.roomscanner_bookingservice.shared.dto.Page;
+import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
+import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 import shrinejar.roomscanner_bookingservice.shared.paging.Cursor;
 
 @Service
@@ -38,15 +42,18 @@ class ReceptionService implements ReceptionInternalApi {
     private static final int MAX_TERM_LENGTH = 100;
 
     private final ReceptionRepository receptionRepository;
+    private final OutcomeExternalApi outcomeExternalApi;
     private final Map<Short, PlatformTransactionManager> shardTransactionManagers;
     private final Clock clock;
 
     ReceptionService(
         ReceptionRepository receptionRepository,
+        OutcomeExternalApi outcomeExternalApi,
         @Qualifier("bookingDBTransactionManagers") Map<Short, PlatformTransactionManager> shardTransactionManagers,
         Clock clock
     ) {
         this.receptionRepository = receptionRepository;
+        this.outcomeExternalApi = outcomeExternalApi;
         this.shardTransactionManagers = shardTransactionManagers;
         this.clock = clock;
     }
@@ -75,53 +82,58 @@ class ReceptionService implements ReceptionInternalApi {
     }
 
     @Override
-    public BookingDetail get(UUID providerId, UUID bookingId) {
-        return BookingDetail.of(find(ShardRouter.getDestinationShard(providerId), providerId, bookingId));
+    public BookingDetail get(UUID providerId, ShardedId bookingRef) {
+        return BookingDetail.of(find(ShardRouter.getDestinationShard(providerId), providerId, bookingRef));
     }
 
-    // The Customer Portal is not told yet: the message for its topic booking.outcome is still to be agreed
     @Override
-    public BookingDetail approve(UUID providerId, UUID bookingId) {
+    public BookingDetail approve(UUID providerId, ShardedId bookingRef) {
         short shardId = ShardRouter.getDestinationShard(providerId);
-        return change(shardId, providerId, bookingId, booking -> {
+        return change(shardId, providerId, bookingRef, booking -> {
             if (booking.status() != StayStatus.PENDING_APPROVAL) {
                 throw stateChanged("This booking is no longer waiting for an answer.", booking);
             }
-            receptionRepository.confirm(shardId, bookingId, now());
-            log.info("Booking {} approved", bookingId);
+            OffsetDateTime decidedAt = now();
+            int version = receptionRepository.confirm(shardId, booking.bookingId(), decidedAt);
+            outcomeExternalApi.record(shardId, new BookingOutcome(providerId, booking.bookingId(), booking.cpOrderId(), version,
+                BookingStatus.CONFIRMED, null, null, booking.paymentReference(), decidedAt));
+            log.info("Booking {} approved", bookingRef);
         });
     }
 
     @Override
-    public BookingDetail archive(UUID providerId, UUID bookingId) {
+    public BookingDetail archive(UUID providerId, ShardedId bookingRef) {
         short shardId = ShardRouter.getDestinationShard(providerId);
-        return change(shardId, providerId, bookingId, booking -> {
+        return change(shardId, providerId, bookingRef, booking -> {
             if (booking.status() != StayStatus.COMPLETED && booking.status() != StayStatus.CANCELLED) {
                 throw stateChanged("Only completed or cancelled bookings can be archived.", booking);
             }
             if (booking.archivedAt() == null) {
-                receptionRepository.setArchivedAt(shardId, bookingId, now());
+                receptionRepository.setArchivedAt(shardId, booking.bookingId(), now());
             }
         });
     }
 
     @Override
-    public BookingDetail unarchive(UUID providerId, UUID bookingId) {
+    public BookingDetail unarchive(UUID providerId, ShardedId bookingRef) {
         short shardId = ShardRouter.getDestinationShard(providerId);
-        return change(shardId, providerId, bookingId, booking -> receptionRepository.setArchivedAt(shardId, bookingId, null));
+        return change(shardId, providerId, bookingRef, booking -> receptionRepository.setArchivedAt(shardId, booking.bookingId(), null));
     }
 
     // The booking is locked first, so of two answers at the same moment the second one sees what the first one did
-    private BookingDetail change(short shardId, UUID providerId, UUID bookingId, Consumer<ReceivedBookingModel> change) {
+    private BookingDetail change(
+        short shardId, UUID providerId, ShardedId bookingRef, Consumer<ReceivedBookingModel> change) {
+
         return new TransactionTemplate(shardTransactionManagers.get(shardId)).execute(status -> {
-            receptionRepository.lock(shardId, providerId, bookingId);
-            change.accept(find(shardId, providerId, bookingId));
-            return BookingDetail.of(find(shardId, providerId, bookingId));
+            receptionRepository.lock(shardId, providerId, bookingRef.id());
+            change.accept(find(shardId, providerId, bookingRef));
+            return BookingDetail.of(find(shardId, providerId, bookingRef));
         });
     }
 
-    private ReceivedBookingModel find(short shardId, UUID providerId, UUID bookingId) {
-        return receptionRepository.find(shardId, providerId, now(), bookingId)
+    private ReceivedBookingModel find(short shardId, UUID providerId, ShardedId bookingRef) {
+        return receptionRepository.find(shardId, providerId, now(), bookingRef.id())
+            .filter(booking -> booking.bookingRef().equals(bookingRef))   // with another bucket it is not this booking's
             .orElseThrow(() -> RefusalException.notFound("Booking"));
     }
 

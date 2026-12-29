@@ -18,6 +18,12 @@ public final class Topics {
     /** To the Customer Portal: our replies. Keyed by correlationId. */
     public static final String PARTNER_REPLIES = "pp.responses";
 
+    /** To the Customer Portal: what became of its orders. Keyed by cpOrderId. */
+    public static final String BOOKING_OUTCOMES = "booking.outcome";
+
+    /** From the Customer Portal: its answers to us, the Catalogue's too. Keyed by correlationId. */
+    public static final String PARTNER_ANSWERS = "cp.responses";
+
     /** Booking's own topics, one per shard (see ShardForwarder). */
     public static final String SHARD_0 = "provider.booking.shard-0";
     public static final String SHARD_1 = "provider.booking.shard-1";

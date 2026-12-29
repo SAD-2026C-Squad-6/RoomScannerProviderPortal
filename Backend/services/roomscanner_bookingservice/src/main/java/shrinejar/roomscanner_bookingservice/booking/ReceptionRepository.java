@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 import shrinejar.roomscanner_bookingservice.booking.dto.BookingCounts;
 import shrinejar.roomscanner_bookingservice.booking.dto.BookingFilter;
 import shrinejar.roomscanner_bookingservice.booking.model.ReceivedBookingModel;
+import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
 import shrinejar.roomscanner_bookingservice.shared.paging.Cursor;
 
 /** The bookings of one provider, as its receptionist sees them. Every query is limited to that provider. */
@@ -22,9 +23,9 @@ class ReceptionRepository {
     // Starts every read, so the lists, the counts and one booking always agree on what is completed or left out
     private static final String RECEIVED_BOOKINGS = """
         WITH received_booking AS (
-            SELECT b.booking_id, b.room_id, b.branch_id, b.check_in, b.check_out, b.room_quantity, b.adults, b.children,
-                   b.premium, b.nightly_rate, b.package_id, b.package_name, b.discount_amount, b.total_amount, b.currency,
-                   b.guest_name, b.payment_reference, b.created_at, b.decided_at, b.archived_at,
+            SELECT b.booking_id, b.provider_id, b.room_id, b.branch_id, b.check_in, b.check_out, b.room_quantity,
+                   b.adults, b.children, b.premium, b.nightly_rate, b.package_id, b.package_name, b.discount_amount, b.total_amount, b.currency,
+                   b.guest_name, b.cp_order_id, b.payment_reference, b.created_at, b.decided_at, b.archived_at,
                    CASE WHEN b.status = 'CONFIRMED'
                              AND b.check_out < CAST(CAST(:now AS timestamptz) AT TIME ZONE r.time_zone AS date)
                         THEN 'COMPLETED' ELSE b.status END AS status
@@ -69,12 +70,17 @@ class ReceptionRepository {
             .param("roomId", filter.roomId())
             .param("from", filter.from())
             .param("to", filter.to())
-            .param("term", filter.term())
+            .param("term", withoutBucket(providerId, filter.term()))
             .param("afterValue", after == null ? null : sort.parse(after))
             .param("afterId", after == null ? null : after.id())
             .param("rows", rows)
             .query(ReceivedBookingModel.class)
             .list();
+    }
+
+    // All references of a provider start with its bucket, so that part tells no bookings apart
+    private static String withoutBucket(UUID providerId, String term) {
+        return term == null ? null : term.replaceAll("(?<!\\S)" + ShardRouter.getBucket(providerId) + "-", "");
     }
 
     BookingCounts count(short shardId, UUID providerId, OffsetDateTime now, UUID branchId) {
@@ -115,12 +121,19 @@ class ReceptionRepository {
             .optional();
     }
 
-    void confirm(short shardId, UUID bookingId, OffsetDateTime decidedAt) {
-        shardClients.get(shardId)
-            .sql("UPDATE booking SET status = 'CONFIRMED', decided_at = :decidedAt WHERE booking_id = :bookingId")
+    /** Returns the outcome's version, for the message that tells the Customer Portal. */
+    int confirm(short shardId, UUID bookingId, OffsetDateTime decidedAt) {
+        return shardClients.get(shardId)
+            .sql("""
+                UPDATE booking
+                SET status = 'CONFIRMED', decided_at = :decidedAt, outcome_version = outcome_version + 1
+                WHERE booking_id = :bookingId
+                RETURNING outcome_version
+                """)
             .param("decidedAt", decidedAt)
             .param("bookingId", bookingId)
-            .update();
+            .query(Integer.class)
+            .single();
     }
 
     /** @param archivedAt null puts the booking back in its list */

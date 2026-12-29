@@ -1609,7 +1609,7 @@ The website's types are in `frontend/src/shared/contract/booking.ts`.
 | POST | `/api/v1/bookings/{bookingRef}/unarchive` | Puts it back |
 | GET | `/api/v1/rooms/{roomId}/bookings` | All bookings of one room, archived ones too, the latest stay first |
 
-`bookingRef` is the booking's ID. The four requests about one booking answer 200 with that booking.
+`bookingRef` is the provider's bucket and the booking's ID, for example `17-3f9a0b27-c4e1-4d2a-8b6f-0a1b2c3d4e5f`. The Customer Portal gets the same one. The four requests about one booking answer 200 with that booking.
 
 **Filters of `GET /api/v1/bookings`**, all optional:
 
@@ -1629,7 +1629,7 @@ The website's types are in `frontend/src/shared/contract/booking.ts`.
 - **`roomName`, `roomType` and `branchName`** are `null`, because `room.created` does not send them.
 - **`payment.status`** stays `HELD` after an approval, because nothing pays the provider yet.
 - **`cancelledBy` and `cancelReason`** are `null`: declining and cancelling are not built yet.
-- **The Customer Portal is not told about an approval yet.** The message for `booking.outcome` still has to be agreed.
+- **An approval is told to the Customer Portal** in the background, so the answer does not wait for CP ([how](#telling-the-customer-portal-about-a-booking)).
 
 ### Errors
 
@@ -1678,9 +1678,35 @@ Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Req
 - **Not checked:** `packageId` is saved as it comes. A package that is cancelled, unknown or another provider's gives no discount.
 - **Not handled yet:** `room.archive-requested` is skipped. The Catalogue keeps asking, so none is lost.
 
+### Telling the Customer Portal about a booking
+
+An approval is sent to CP as `booking.outcome.record` on `booking.outcome`, keyed by `cpOrderId`. The format is part 7e of CP's contract (`SharedDocumentation`, `Team12_API_Contract_External.md`). Example of `data`:
+
+```json
+{
+  "outcomeId": "17-b407aabe-4919-4c74-b007-2a4429e402ce",
+  "bookingRef": "17-3f9a0b27-c4e1-4d2a-8b6f-0a1b2c3d4e5f",
+  "cpOrderId": "89105267-fc78-5eed-98e4-85e09ed719ae",
+  "version": 2,
+  "bookingStatus": "CONFIRMED",
+  "cancelledBy": null,
+  "rejectionReason": null,
+  "originalPaymentRef": "pi_01HQd90X",
+  "occurredAt": "2027-03-05T06:30:00Z"
+}
+```
+
+1. The approval and the message are saved in one transaction, the message in `outcome_message`.
+2. A job sends it, and sends the identical message again until CP confirms it on `cp.responses`: after 5, 1, 3 and 9 seconds, then every minute.
+3. When CP confirms, it stops. When CP answers `INVALID_REQUEST` or `NOT_FOUND`, or has not confirmed after 64 sends (about an hour), it also stops, and the log gets an `ATTENTION` line with `OUTCOME_NOT_CONFIRMED`. The row keeps the reason in `failure`. A confirmation that comes later still counts.
+
+- **`version`** counts per order: 1 when the order arrives, and one more for each outcome (`booking.outcome_version`).
+- **A send that does not reach Kafka** is not counted.
+- **For declining, cancelling and rejected orders:** call `OutcomeExternalApi.record` in the transaction of the change. None of them is connected yet.
+
 ### Which database a provider is in
 
-`Math.floorMod(providerId.hashCode(), 64)`, with `providerId` as a `UUID`: 0-31 is shard 0 and 32-63 is shard 1. Always use `ShardRouter`, and never call `hashCode` on the ID as text, which gives another number.
+`Math.floorMod(providerId.hashCode(), 64)`, with `providerId` as a `UUID`: 0-31 is shard 0 and 32-63 is shard 1. That number, the bucket, is also in front of every `bookingRef` and `outcomeId`, so `ShardedId` finds the shard without the provider's ID. Always use `ShardRouter`, and never call `hashCode` on the ID as text, which gives another number.
 
 ### When a message fails
 

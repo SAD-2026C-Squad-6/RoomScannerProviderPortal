@@ -16,7 +16,7 @@ import shrinejar.roomscanner_bookingservice.shared.dto.Money;
  * @param cancelledBy null until bookings can be cancelled
  */
 public record BookingSummary(
-    UUID bookingRef,
+    String bookingRef,
     StayStatus status,
     String guestName,
     UUID roomId,
@@ -36,8 +36,8 @@ public record BookingSummary(
     String cancelledBy) {
 
     public static BookingSummary of(ReceivedBookingModel booking) {
-        return new BookingSummary(booking.bookingId(), booking.status(), booking.guestName(), booking.roomId(), null, null,
-            booking.branchId(), null, booking.checkIn(), booking.checkOut(),
+        return new BookingSummary(booking.bookingRef().toString(), booking.status(), booking.guestName(), booking.roomId(),
+            null, null, booking.branchId(), null, booking.checkIn(), booking.checkOut(),
             ChronoUnit.DAYS.between(booking.checkIn(), booking.checkOut()), booking.adults(), booking.children(),
             booking.roomQuantity(), new Money(booking.totalAmount(), booking.currency()), booking.createdAt(),
             booking.archivedAt(), null);

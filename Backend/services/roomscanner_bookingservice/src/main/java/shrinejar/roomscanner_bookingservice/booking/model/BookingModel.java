@@ -30,6 +30,7 @@ public record BookingModel(
     String currency,
     String guestId,
     String guestName,
+    String cpOrderId,
     String paymentReference,
     long paidAmount,
     String paidCurrency,

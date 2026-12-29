@@ -30,15 +30,23 @@ class BookingRepository {
             .sql("""
                 INSERT INTO booking (booking_id, provider_id, room_id, branch_id, quote_id, check_in, check_out,
                                      room_quantity, adults, children, premium, nightly_rate, package_id, package_name,
-                                     discount_amount, total_amount, currency, guest_id, guest_name, payment_reference,
-                                     paid_amount, paid_currency, status, reject_reason)
+                                     discount_amount, total_amount, currency, guest_id, guest_name, cp_order_id,
+                                     payment_reference, paid_amount, paid_currency, status, reject_reason)
                 VALUES (:bookingId, :providerId, :roomId, :branchId, :quoteId, :checkIn, :checkOut,
                         :roomQuantity, :adults, :children, :premium, :nightlyRate, :packageId, :packageName,
-                        :discountAmount, :totalAmount, :currency, :guestId, :guestName, :paymentReference,
-                        :paidAmount, :paidCurrency, :status, :rejectReason)
+                        :discountAmount, :totalAmount, :currency, :guestId, :guestName, :cpOrderId,
+                        :paymentReference, :paidAmount, :paidCurrency, :status, :rejectReason)
                 """)
             .paramSource(params)
             .update();
+    }
+
+    Optional<BookingModel> findByCpOrderId(short shardId, String cpOrderId) {
+        return shardClients.get(shardId)
+            .sql("SELECT * FROM booking WHERE cp_order_id = :cpOrderId")
+            .param("cpOrderId", cpOrderId)
+            .query(BookingModel.class)
+            .optional();
     }
 
     Optional<BookingModel> findByPaymentReference(short shardId, UUID providerId, String paymentReference) {
