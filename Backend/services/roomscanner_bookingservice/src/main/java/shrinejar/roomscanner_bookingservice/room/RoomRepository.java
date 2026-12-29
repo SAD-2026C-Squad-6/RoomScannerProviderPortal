@@ -68,6 +68,14 @@ class RoomRepository {
             .optional();
     }
 
+    void updateQuantity(short shardId, UUID roomId, int quantity) {
+        shardClients.get(shardId)
+            .sql("UPDATE room SET base_quantity = :quantity WHERE room_id = :roomId")
+            .param("quantity", quantity)
+            .param("roomId", roomId)
+            .update();
+    }
+
     // The oldest first
     List<RoomModel> findOnSale(short shardId, UUID providerId) {
         return shardClients.get(shardId)

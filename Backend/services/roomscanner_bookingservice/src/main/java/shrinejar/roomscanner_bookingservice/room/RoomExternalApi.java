@@ -20,6 +20,8 @@ public interface RoomExternalApi {
     /** The provider's rooms on sale, the oldest first. */
     List<RoomModel> findOnSale(short shardId, UUID providerId);
 
+    void setQuantity(short shardId, UUID roomId, int quantity);
+
     /** A null packageId takes the room's package off. */
     void setPackage(short shardId, UUID roomId, UUID packageId);
 

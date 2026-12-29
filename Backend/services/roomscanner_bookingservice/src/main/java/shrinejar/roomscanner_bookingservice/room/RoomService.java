@@ -85,6 +85,11 @@ class RoomService implements RoomExternalApi {
         roomRepository.clearPackage(shardId, providerId, packageId);
     }
 
+    @Override
+    public void setQuantity(short shardId, UUID roomId, int quantity) {
+        roomRepository.updateQuantity(shardId, roomId, quantity);
+    }
+
     // Why the room cannot be sold, in words for the provider, or null when it can. The Catalogue checks these too
     private static String findRefusal(RoomCreatedMessage event) {
         if (event.nightlyPrice() < 0) {
