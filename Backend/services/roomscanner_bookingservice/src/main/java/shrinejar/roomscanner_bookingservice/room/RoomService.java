@@ -1,5 +1,6 @@
 package shrinejar.roomscanner_bookingservice.room;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -67,6 +68,21 @@ class RoomService implements RoomExternalApi {
     @Override
     public Optional<RoomModel> lock(short shardId, UUID providerId, UUID roomId) {
         return roomRepository.findForUpdate(shardId, providerId, roomId);
+    }
+
+    @Override
+    public List<RoomModel> findOnSale(short shardId, UUID providerId) {
+        return roomRepository.findOnSale(shardId, providerId);
+    }
+
+    @Override
+    public void setPackage(short shardId, UUID roomId, UUID packageId) {
+        roomRepository.updatePackage(shardId, roomId, packageId);
+    }
+
+    @Override
+    public void takeOffPackage(short shardId, UUID providerId, UUID packageId) {
+        roomRepository.clearPackage(shardId, providerId, packageId);
     }
 
     // Why the room cannot be sold, in words for the provider, or null when it can. The Catalogue checks these too

@@ -1,6 +1,7 @@
 package shrinejar.roomscanner_bookingservice.room;
 
 import java.sql.Types;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -65,5 +66,31 @@ class RoomRepository {
             .param("providerId", providerId)
             .query(RoomModel.class)
             .optional();
+    }
+
+    // The oldest first
+    List<RoomModel> findOnSale(short shardId, UUID providerId) {
+        return shardClients.get(shardId)
+            .sql(SELECT_ROOM + "WHERE provider_id = :providerId AND status = 'ON_SALE' ORDER BY created_at, room_id")
+            .param("providerId", providerId)
+            .query(RoomModel.class)
+            .list();
+    }
+
+    void updatePackage(short shardId, UUID roomId, UUID packageId) {
+        shardClients.get(shardId)
+            .sql("UPDATE room SET package_id = :packageId WHERE room_id = :roomId")
+            // Null takes the package off, so the SQL type is given explicitly
+            .param("packageId", packageId, Types.OTHER)
+            .param("roomId", roomId)
+            .update();
+    }
+
+    void clearPackage(short shardId, UUID providerId, UUID packageId) {
+        shardClients.get(shardId)
+            .sql("UPDATE room SET package_id = NULL WHERE provider_id = :providerId AND package_id = :packageId")
+            .param("providerId", providerId)
+            .param("packageId", packageId)
+            .update();
     }
 }
