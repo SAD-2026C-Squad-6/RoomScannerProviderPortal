@@ -1542,7 +1542,68 @@ Booking and payment now answers `room.created` itself. It does not send `room.cl
 
 ## Booking and Payment Service
 
-It has no REST endpoints yet. So far it puts new rooms on sale.
+It puts new rooms on sale, manages discount packages and quantities, and has the logic for quotes and paid bookings. The API Gateway has no route to it yet, and the Customer Portal's quote and booking requests are not connected yet (see [Requests from the Customer Portal](#requests-from-the-customer-portal)).
+
+Every endpoint takes the provider from `X-Provider-Id`, which the gateway sets. Something of another provider answers `404`. Amounts are in cents.
+
+### Discount packages
+
+Only Premium guests get a package's discount, until the provider cancels it. A package takes a whole percentage off the stay, rounded half up to the cent. A change or a cancellation counts for new quotes; a quote or booking already made keeps its price.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| GET | `/api/v1/discounts` | None | A page of packages, running and cancelled, the newest first |
+| POST | `/api/v1/discounts` | `name` (1 to 60 characters), `type` (`PERCENT`), `value` (1 to 50) | `201` with the package |
+| PATCH | `/api/v1/discounts/{packageId}` | `version` as it was loaded, and `name`, `value` or both | The package |
+| POST | `/api/v1/discounts/{packageId}/cancel` | None | The cancelled package. Its rooms go back to full price. Cancelling again changes nothing |
+| GET | `/api/v1/discounts/rooms` | None | A page of the rooms on sale, each with its price and package |
+| PUT | `/api/v1/rooms/{roomId}/discount` | `packageId`, or `null` to take the package off | The room with its price and package |
+
+A package:
+
+```json
+{
+  "packageId": "26969388-7fcf-4c5b-bee6-903d9ff6c1d9",
+  "name": "Winter Saver",
+  "type": "PERCENT",
+  "value": 10,
+  "currency": null,
+  "status": "ACTIVE",
+  "eligibility": "PREMIUM",
+  "roomCount": 2,
+  "version": 1,
+  "createdAt": "2026-12-28T14:09:12.482113Z",
+  "cancelledAt": null
+}
+```
+
+A room:
+
+```json
+{
+  "roomId": "aaaaaaaa-0000-4000-8000-000000000001",
+  "branchId": "986f1f04-11df-4236-936e-87ea12ce2edf",
+  "pricePerNight": { "amount": 12000, "currency": "USD" },
+  "packageId": null
+}
+```
+
+- A page is `{ "items": [...], "nextCursor": null }`. For now everything is on one page, and `limit` and `cursor` are ignored.
+- **Missing:** the Discounts screen also expects `roomName` and `branchName`. Booking does not know them, because `room.created` does not carry them.
+
+### Errors
+
+Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Account Service.
+
+| Status | `code` | When |
+|---|---|---|
+| `400` | `INVALID_REQUEST` | A field is missing or wrong, or the request cannot be read |
+| `404` | `NOT_FOUND` | No such package or room of this provider |
+| `409` | `NAME_TAKEN` | A running package has this name. Upper and lower case are the same |
+| `409` | `VERSION_CONFLICT` | The package was changed in the meantime. `current` is the package as it is now |
+| `409` | `PACKAGE_CANCELLED` | A cancelled package cannot be changed or put on a room |
+| `500` | `INTERNAL` | Something failed on the server |
+| `503` | `SERVICE_UNAVAILABLE` | A database cannot be reached. Sending the request again later is safe |
 
 ### Putting a room on sale
 
@@ -1553,7 +1614,7 @@ It has no REST endpoints yet. So far it puts new rooms on sale.
 
 - **Refused:** a price below 0, a currency other than `USD` or a quantity below 1 is answered with `accepted: false` and a reason, and the room is not saved.
 - **The same message twice:** the saved room stays as it is, and the answer is sent again.
-- **Not checked yet:** `packageId` is saved as it comes, because Booking has no discount packages yet.
+- **Not checked:** `packageId` is saved as it comes. A package that is cancelled, unknown or another provider's gives no discount.
 - **Not handled yet:** `room.archive-requested` is skipped. The Catalogue keeps asking, so none is lost.
 
 ### Which database a provider is in

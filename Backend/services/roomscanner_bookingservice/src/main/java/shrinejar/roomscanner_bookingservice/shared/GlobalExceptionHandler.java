@@ -37,7 +37,18 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         }
 
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+        problem.setProperty("code", "INVALID_REQUEST");
         problem.setProperty("errors", errors);
+        return problem;
+    }
+
+    // The request is fine, but cannot be done now
+    @ExceptionHandler(RefusalException.class)
+    ProblemDetail handleRefusal(RefusalException ex) {
+        ProblemDetail problem = problem(ex.getStatus(), ex.getCode(), ex.getMessage());
+        if (ex.getCurrent() != null) {
+            problem.setProperty("current", ex.getCurrent());
+        }
         return problem;
     }
 
@@ -48,8 +59,8 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         HttpHeaders headers,
         HttpStatusCode status,
         WebRequest request) {
-        return ResponseEntity.badRequest().body(ProblemDetail.forStatusAndDetail(
-            HttpStatus.BAD_REQUEST,
+        return ResponseEntity.badRequest().body(problem(
+            HttpStatus.BAD_REQUEST, "INVALID_REQUEST",
             "The request body is not valid JSON or has a field with the wrong type. See the API documentation for the expected format."));
     }
 
@@ -58,8 +69,8 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler({DataAccessResourceFailureException.class, TransientDataAccessException.class, CannotCreateTransactionException.class})
     ProblemDetail handleUnavailable(NestedRuntimeException ex) {
         log.warn("A database or Redis is unavailable: {}", ex.toString());
-        return ProblemDetail.forStatusAndDetail(
-            HttpStatus.SERVICE_UNAVAILABLE,
+        return problem(
+            HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE",
             "The service is temporarily unavailable. Please try again later.");
     }
 
@@ -67,8 +78,29 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(Exception.class)
     ProblemDetail handleUnexpected(Exception ex) {
         log.error("Unhandled exception", ex);
-        return ProblemDetail.forStatusAndDetail(
-            HttpStatus.INTERNAL_SERVER_ERROR,
+        return problem(
+            HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL",
             "Internal server error occurred. Please try again later.");
+    }
+
+    // Spring's own refusals, e.g. an ID in the path that is not a UUID, get a code too
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+        Exception ex,
+        Object body,
+        HttpHeaders headers,
+        HttpStatusCode status,
+        WebRequest request) {
+        ResponseEntity<Object> response = super.handleExceptionInternal(ex, body, headers, status, request);
+        if (response != null && response.getBody() instanceof ProblemDetail problem) {
+            problem.setProperty("code", status.value() == 404 ? "NOT_FOUND" : "INVALID_REQUEST");
+        }
+        return response;
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String code, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setProperty("code", code);
+        return problem;
     }
 }
