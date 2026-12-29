@@ -10,8 +10,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -64,11 +67,15 @@ class BookingServiceTest {
 
     @BeforeEach
     void setUp() {
-        bookingService = new BookingService(bookingRepository, inventoryExternalApi, roomExternalApi,
-            Map.of(SHARD, transactionManager));
+        bookingService = serviceAt(EXPIRES_AT.toInstant());
         lenient().when(inventoryExternalApi.findQuote(SHARD, PROVIDER_ID, QUOTE.quoteId())).thenReturn(Optional.of(QUOTE));
         lenient().when(roomExternalApi.lock(SHARD, PROVIDER_ID, ROOM_ID)).thenReturn(Optional.of(room(RoomStatus.ON_SALE)));
         lenient().when(inventoryExternalApi.hold(anyShort(), any(), any(), any(), anyInt())).thenReturn(true);
+    }
+
+    private BookingService serviceAt(Instant now) {
+        return new BookingService(bookingRepository, inventoryExternalApi, roomExternalApi,
+            Map.of(SHARD, transactionManager), Clock.fixed(now, ZoneOffset.UTC));
     }
 
     private static RoomModel room(RoomStatus status) {
@@ -153,6 +160,19 @@ class BookingServiceTest {
 
         assertThat(bookingService.create(SHARD, order()).rejectReason()).isEqualTo(RejectReason.QUOTE_USED);
         verifyNothingHeld();
+    }
+
+    // The stay ends on 3 February in Sydney, which starts while it is still the 2nd in UTC
+    @ParameterizedTest
+    @CsvSource({
+        "2027-02-02T12:59:59Z, PENDING_APPROVAL,",
+        "2027-02-02T13:00:00Z, REJECTED, STAY_OVER",
+        "2027-03-01T00:00:00Z, REJECTED, STAY_OVER"})
+    void anOrderReadAfterCheckOutInTheRoomsTimeZoneIsRejected(Instant now, BookingStatus status, RejectReason reason) {
+        BookingModel booking = serviceAt(now).create(SHARD, order());
+
+        assertThat(booking.status()).isEqualTo(status);
+        assertThat(booking.rejectReason()).isEqualTo(reason);
     }
 
     @Test
