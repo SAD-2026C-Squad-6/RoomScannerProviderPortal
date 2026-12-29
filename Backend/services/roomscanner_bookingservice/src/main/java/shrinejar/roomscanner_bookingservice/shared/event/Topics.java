@@ -12,6 +12,12 @@ public final class Topics {
     /** To the Catalogue: the answer to room.created. Keyed by roomId. */
     public static final String ROOM_SELLABLE = "provider.room.sellable";
 
+    /** From the Customer Portal: its requests to us, the Catalogue's too. */
+    public static final String PARTNER_REQUESTS = "pp.requests";
+
+    /** To the Customer Portal: our replies. Keyed by correlationId. */
+    public static final String PARTNER_REPLIES = "pp.responses";
+
     /** Booking's own topics, one per shard (see ShardForwarder). */
     public static final String SHARD_0 = "provider.booking.shard-0";
     public static final String SHARD_1 = "provider.booking.shard-1";
