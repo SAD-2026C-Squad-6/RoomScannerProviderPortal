@@ -25,10 +25,14 @@ public class RefusalException extends RuntimeException {
         return new RefusalException(HttpStatus.CONFLICT, code, detail, null);
     }
 
+    /** The current one goes along, so the screen can show it. */
+    public static RefusalException conflict(String code, String detail, Object current) {
+        return new RefusalException(HttpStatus.CONFLICT, code, detail, current);
+    }
+
     /** Changed since the provider loaded it. The current one goes along, so the screen can show it. */
     public static RefusalException outdated(Object current) {
-        return new RefusalException(HttpStatus.CONFLICT, "VERSION_CONFLICT",
-            "This was changed in the meantime. Reload it and try again.", current);
+        return conflict("VERSION_CONFLICT", "This was changed in the meantime. Reload it and try again.", current);
     }
 
     public HttpStatus getStatus() {
