@@ -1,5 +1,8 @@
 package shrinejar.roomscanner_bookingservice.booking;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -33,16 +36,20 @@ class BookingService implements BookingInternalApi {
     private final RoomExternalApi roomExternalApi;
     private final Map<Short, PlatformTransactionManager> shardTransactionManagers;
 
+    private final Clock clock;
+
     BookingService(
         BookingRepository bookingRepository,
         InventoryExternalApi inventoryExternalApi,
         RoomExternalApi roomExternalApi,
-        @Qualifier("bookingDBTransactionManagers") Map<Short, PlatformTransactionManager> shardTransactionManagers
+        @Qualifier("bookingDBTransactionManagers") Map<Short, PlatformTransactionManager> shardTransactionManagers,
+        Clock clock
     ) {
         this.bookingRepository = bookingRepository;
         this.inventoryExternalApi = inventoryExternalApi;
         this.roomExternalApi = roomExternalApi;
         this.shardTransactionManagers = shardTransactionManagers;
+        this.clock = clock;
     }
 
     @Override
@@ -93,6 +100,10 @@ class BookingService implements BookingInternalApi {
         }
         if (order.orderedAt().isAfter(quote.expiresAt())) {
             return RejectReason.QUOTE_EXPIRED;
+        }
+        // Today, not orderedAt: an order sent in time can still be read after the stay
+        if (!quote.checkOut().isAfter(LocalDate.now(clock.withZone(ZoneId.of(room.timeZone()))))) {
+            return RejectReason.STAY_OVER;
         }
         if (order.paid().amount() != quote.totalAmount() || !quote.currency().equals(order.paid().currency())) {
             return RejectReason.WRONG_AMOUNT;
