@@ -8,7 +8,7 @@ import { AppLayout } from './layouts/AppLayout'
 import { AuthLayout } from './layouts/AuthLayout'
 import { RootLayout, type RouteHandle } from './layouts/RootLayout'
 
-/** Pages load on demand, so the sign-in pages stay light (context §8.1). */
+/** Pages load on demand, so the sign-in pages stay light. */
 function page(load: () => Promise<{ default: React.ComponentType }>, title: string): Pick<RouteObject, 'lazy' | 'handle'> {
   return { lazy: () => load().then((module) => ({ Component: module.default })), handle: { title } satisfies RouteHandle }
 }

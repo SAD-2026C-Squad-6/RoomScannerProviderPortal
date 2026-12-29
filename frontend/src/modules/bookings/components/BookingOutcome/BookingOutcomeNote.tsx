@@ -28,7 +28,7 @@ export interface BookingOutcomeNoteProps {
 }
 
 /**
- * The page's line about the last answer, with Undo after an archive (no toasts: context §13), and
+ * The page's line about the last answer, with Undo after an archive (no toasts), and
  * the last problem. Always in the DOM so it is announced. The answered row often leaves the list,
  * so the note takes focus rather than letting it drop to the page.
  */

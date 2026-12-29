@@ -2,8 +2,6 @@
 
 React + Vite + TypeScript + Tailwind SPA. The headless layer is our own (no third-party UI library): keyboard, focus and ARIA behaviour lives in `src/headless/primitives`. Served by Nginx on Machine 3 in production.
 
-Architecture, requirements and design decisions: [`context.md`](context.md).
-
 ## Commands
 
 ```bash

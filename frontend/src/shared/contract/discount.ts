@@ -1,5 +1,5 @@
 /**
- * Discount DTOs (Booking and Payment). PROPOSED (frontend/context.md §10.2), not a published
+ * Discount DTOs (Booking and Payment). PROPOSED by the portal, not a published
  * contract: the discounts service maps these, so a different shape later changes this file, the
  * mappers and the mocks only.
  */
