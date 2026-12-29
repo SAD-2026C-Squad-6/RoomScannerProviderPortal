@@ -1135,6 +1135,10 @@ An archived room has no status. It leaves `/rooms` and moves to `/archived-rooms
 
 Lists come in pages: `{ "items": [...], "nextCursor": "..." }`. Send `nextCursor` back as `cursor` to get the next page, until it is `null`. `limit` is 1 to 50, and 20 if you leave it out.
 
+### Change how many of a room exist
+
+`PATCH /api/v1/rooms/{roomId}/sellable` with `{ "baseQuantity": 3 }`, from 1 to 1000. The answer has `roomId`, `pricePerNight` and `baseQuantity`. The number cannot go below the rooms guests already hold on any night from today on, in the room's time zone.
+
 ### Errors
 
 `details` lists the fields at fault, and is empty when no single field is. `current` holds the latest data on a conflict.
@@ -1602,6 +1606,8 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 | `409` | `NAME_TAKEN` | A running package has this name. Upper and lower case are the same |
 | `409` | `VERSION_CONFLICT` | The package was changed in the meantime. `current` is the package as it is now |
 | `409` | `PACKAGE_CANCELLED` | A cancelled package cannot be changed or put on a room |
+| `409` | `QUANTITY_BELOW_HELD` | Guests already hold more of this room on one night |
+| `409` | `ROOM_CLOSED` | The room is no longer on sale |
 | `500` | `INTERNAL` | Something failed on the server |
 | `503` | `SERVICE_UNAVAILABLE` | A database cannot be reached. Sending the request again later is safe |
 
