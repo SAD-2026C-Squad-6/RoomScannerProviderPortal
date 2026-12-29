@@ -50,6 +50,7 @@ class InventoryDatabaseTest extends DatabaseTest {
         assertThat(nightRepository.findMostHeld(SHARD, roomId, DAY_1, DAY_1.plusDays(3))).isEqualTo(3);
         assertThat(nightRepository.findMostHeld(SHARD, roomId, DAY_1.plusDays(2), DAY_1.plusDays(3))).isEqualTo(1);
         assertThat(nightRepository.findMostHeld(SHARD, roomId, DAY_1.plusDays(3), DAY_1.plusDays(9))).isZero();
+        assertThat(nightRepository.findMostHeldFrom(SHARD, roomId, DAY_1.plusDays(2))).isEqualTo(1);
     }
 
     @Test
