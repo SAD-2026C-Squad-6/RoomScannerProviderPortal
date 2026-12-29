@@ -1611,6 +1611,14 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 | `500` | `INTERNAL` | Something failed on the server |
 | `503` | `SERVICE_UNAVAILABLE` | A database cannot be reached. Sending the request again later is safe |
 
+### Quotes and paid bookings
+
+- **A quote** is valid for 15 minutes and holds no rooms. The stay starts today or later in the room's time zone, and has at most as many rooms as adults and children together.
+- **Guests per room** are not checked by Booking: `room.created` sends no capacity. The Customer Portal must offer only rooms that fit the guests (not yet agreed with CP).
+- **A paid order** for a quote holds its rooms on every night and waits as `PENDING_APPROVAL`. It never expires by itself.
+- **The same payment again** gives the same booking.
+- **A paid order that cannot be booked** is kept as `REJECTED`, so that the guest can be paid back (not built yet). The reason is `SOLD_OUT`, `WRONG_AMOUNT`, `QUOTE_EXPIRED`, `STAY_OVER` (Booking read the order on or after the check-out date in the room's time zone), `QUOTE_USED` (another payment already booked the quote) or `OFF_SALE`. Whether a quote has expired depends on when CP sent the order, not on when Booking read it.
+
 ### Putting a room on sale
 
 1. The Catalogue sends `room.created` on `provider.catalogue.room-events` ([format](#events-to-booking-and-payment)).
