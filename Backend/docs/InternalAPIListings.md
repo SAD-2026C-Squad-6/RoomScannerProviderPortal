@@ -1135,10 +1135,6 @@ An archived room has no status. It leaves `/rooms` and moves to `/archived-rooms
 
 Lists come in pages: `{ "items": [...], "nextCursor": "..." }`. Send `nextCursor` back as `cursor` to get the next page, until it is `null`. `limit` is 1 to 50, and 20 if you leave it out.
 
-### Change how many of a room exist
-
-`PATCH /api/v1/rooms/{roomId}/sellable` with `{ "baseQuantity": 3 }`, from 1 to 1000. The answer has `roomId`, `pricePerNight` and `baseQuantity`. The number cannot go below the rooms guests already hold on any night from today on, in the room's time zone.
-
 ### Errors
 
 `details` lists the fields at fault, and is empty when no single field is. `current` holds the latest data on a conflict.
@@ -1595,6 +1591,10 @@ A room:
 - A page is `{ "items": [...], "nextCursor": null }`. For now everything is on one page, and `limit` and `cursor` are ignored.
 - **Missing:** the Discounts screen also expects `roomName` and `branchName`. Booking does not know them, because `room.created` does not carry them.
 
+### Change how many of a room exist
+
+`PATCH /api/v1/rooms/{roomId}/sellable` with `{ "baseQuantity": 3 }`, from 1 to 1000. The answer has `roomId`, `pricePerNight` and `baseQuantity`. The number cannot go below the rooms guests already hold on any night from today on, in the room's time zone.
+
 ### Errors
 
 Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Account Service.
@@ -1618,6 +1618,16 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 - **A paid order** for a quote holds its rooms on every night and waits as `PENDING_APPROVAL`. It never expires by itself.
 - **The same payment again** gives the same booking.
 - **A paid order that cannot be booked** is kept as `REJECTED`, so that the guest can be paid back (not built yet). The reason is `SOLD_OUT`, `WRONG_AMOUNT`, `QUOTE_EXPIRED`, `STAY_OVER` (Booking read the order on or after the check-out date in the room's time zone), `QUOTE_USED` (another payment already booked the quote) or `OFF_SALE`. Whether a quote has expired depends on when CP sent the order, not on when Booking read it.
+
+### Requests from the Customer Portal
+
+Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Request and reply with the Customer Portal](#request-and-reply-with-the-customer-portal). It passes each request on to its provider's shard first.
+
+- **The same request again** gets the very same reply, and its work is not done twice. The same `messageId` with another body is refused with `INVALID_REQUEST`.
+- **While a database is down**, its requests wait and are answered later, so no paid order is lost.
+- **Any other fault** answers `INTERNAL`, and CP can ask again.
+
+**No operation is connected yet.** For `booking.quote.create` and `booking.create`, CP still has to tell us the fields of `data` in the request and the reply, the error codes (`SOLD_OUT` is ours so far), and which field names the provider, because that decides the shard. Each operation then needs one bean that implements `PartnerRequestHandler`.
 
 ### Putting a room on sale
 
