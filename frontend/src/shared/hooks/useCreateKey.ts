@@ -1,7 +1,6 @@
 import { useState } from 'react'
 
-// Not crypto.randomUUID(): browsers only have that one on HTTPS and localhost
-const makeKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+import { makeRequestKey } from '@/utils/requestKey'
 
 /**
  * One random key for as long as an "add" form is open, sent with its create as `Idempotency-Key`.
@@ -9,6 +8,6 @@ const makeKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (by
  * saved instead of adding it twice. The next time the form opens it gets a new key.
  */
 export function useCreateKey(): string {
-  const [key] = useState(makeKey)
+  const [key] = useState(makeRequestKey)
   return key
 }

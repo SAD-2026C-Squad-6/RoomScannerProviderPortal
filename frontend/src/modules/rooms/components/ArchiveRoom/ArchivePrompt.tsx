@@ -22,18 +22,24 @@ export function ArchivePrompt({ roomName, state, onArchive, onKeep, className }:
   const line = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     // Each step replaces the button that was pressed, so focus follows to what replaced it.
-    if (state === 'archiving') line.current?.focus()
+    if (state === 'archiving' || state === 'pending') line.current?.focus()
     else if (state !== 'idle') box.current?.focus()
   }, [state])
 
   if (state === 'idle') return null
   const boxStyles = 'flex flex-wrap items-center justify-between gap-3 rounded-panel px-4 py-3.5 text-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink'
-  if (state === 'archiving')
+  if (state === 'archiving' || state === 'pending')
     return (
       <p ref={line} tabIndex={-1} role="status" className={cx(boxStyles, 'm-0 bg-sunken', className)}>
-        <span className="inline-flex items-center gap-2">
-          <Spinner size={16} /> Archiving {roomName}…
-        </span>
+        {state === 'archiving' ? (
+          <span className="inline-flex items-center gap-2">
+            <Spinner size={16} /> Archiving {roomName}…
+          </span>
+        ) : (
+          <span>
+            <strong>{roomName} is off sale.</strong> It’s still being archived, and moves to Archived rooms once that’s done.
+          </span>
+        )}
       </p>
     )
   return (

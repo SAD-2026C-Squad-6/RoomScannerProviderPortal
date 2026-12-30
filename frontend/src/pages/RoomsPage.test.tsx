@@ -64,11 +64,12 @@ describe('RoomsPage', () => {
     expect(await screen.findByRole('link', { name: 'Add photos to Attic Single' })).toHaveAttribute('href', '/rooms/r-attic')
   })
 
-  it('doesn’t offer to add photos to a room that is still being set up', async () => {
+  it('doesn’t offer to add photos to a room that is still being set up, or to archive it', async () => {
     db.rooms.find((room) => room.roomId === 'r-attic')!.status = 'DRAFT'
     renderPage('/rooms?branch=b-dalat')
     expect(await screen.findByText('No photos yet')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Add photos to Attic Single' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Archive Attic Single' })).not.toBeInTheDocument()
   })
 
   it('adds a room, waits for it to go on sale, and marks it New (PP-ROOM-S02)', async () => {

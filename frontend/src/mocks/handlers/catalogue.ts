@@ -244,7 +244,7 @@ export const catalogueHandlers = [
     if (blocked) return blocked
     const room = findRoom(String(params.roomId))
     if (!room) return notFound()
-    if (room.status !== 'ACTIVE') return apiError(422, 'INVALID_REQUEST', 'Only rooms on sale can change photos.')
+    if (room.status !== 'ACTIVE') return apiError(409, 'VERSION_CONFLICT', 'Only rooms on sale can change photos.', [{ field: 'room', issue: 'Images can be changed only on an active room' }])
     const file = (await request.formData()).get('file')
     if (!(file instanceof File)) return apiError(400, 'INVALID_REQUEST', 'Attach an image.', [{ field: 'file', issue: 'Required.' }])
     if (!['image/jpeg', 'image/png'].includes(file.type)) return apiError(415, 'UNSUPPORTED_MEDIA_TYPE', `${file.name} isn’t a JPEG or PNG.`)

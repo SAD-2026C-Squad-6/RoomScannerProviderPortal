@@ -73,7 +73,7 @@ function RoomRow({ room, branchName, isNew, onArchived }: RoomRowProps) {
         <div className="col-start-2 flex flex-wrap items-center gap-3 sm:col-start-auto sm:contents">
           <Badge tone={status.tone}>{status.label}</Badge>
           {/* Stays while the prompt shows, so "Keep it" can hand focus back to it. */}
-          {room.status !== 'archiving' && archive.state !== 'archiving' && (
+          {room.status === 'on-sale' && archive.state !== 'archiving' && archive.state !== 'pending' && (
             <Button ref={trigger} variant="secondary" size="md" aria-label={`Archive ${room.name}`} aria-expanded={archive.state !== 'idle'} onClick={archive.ask}>
               Archive
             </Button>

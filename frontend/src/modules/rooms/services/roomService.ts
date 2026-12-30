@@ -3,6 +3,7 @@ import { endpoints, requestPolicies } from '@/config/endpoints'
 import type { ArchivedRoom as ArchivedRoomDto, ArchivedRoomPage as ArchivedRoomPageDto, CreateRoomRequest, ListingRoom, ListingRoomImages, ListingRoomPage, PatchRoomRequest, ReorderImagesRequest, RoomDetail } from '@/shared/contract'
 import { toFormRejection, type RejectionRules } from '@/shared/errors'
 import { ApiError, ApiErrorCode, http, isApiError } from '@/shared/http'
+import { makeRequestKey } from '@/utils/requestKey'
 
 import { PhotoRejection, RoomConflict, type PhotoRejectionReason } from '../errors'
 import type { ArchivedRoom, ArchivedRoomPage, NewRoom, Room, RoomChanges, RoomDetails, RoomPage, RoomPhoto } from '../types'
@@ -43,7 +44,7 @@ function photoReason(error: unknown): PhotoRejectionReason | null {
   if (error.status === 415 || error.code === ApiErrorCode.UNSUPPORTED_FILE) return 'type'
   if (error.status === 413 || error.code === ApiErrorCode.FILE_TOO_LARGE) return 'size'
   if (error.code === ApiErrorCode.IMAGE_LIMIT_REACHED || error.code === ApiErrorCode.LIMIT_REACHED) return 'count'
-  if (error.status === 422) return 'not-on-sale'
+  if (error.isVersionConflict) return 'not-on-sale' // an upload sends no version, so this is about the room's status
   return null
 }
 
@@ -131,13 +132,15 @@ export const roomService = {
 
   /**
    * One JPEG or PNG, up to 5 MB, 10 per room (PP-ROOM-S05). Only rooms on sale take photos.
-   * Rejects with a PhotoRejection naming the file when the Catalogue refuses it.
+   * Rejects with a PhotoRejection naming the file when the Catalogue refuses it. When the
+   * connection drops it is sent once more with the same key, so the photo is never added twice.
    */
   async addPhoto(roomId: string, file: File): Promise<RoomPhotos> {
     const form = new FormData()
     form.append('file', file)
+    const options = { ...requestPolicies.imageUpload, headers: { 'Idempotency-Key': makeRequestKey() }, idempotent: true, retries: 1 }
     try {
-      return toRoomPhotosResult(await http.post<ListingRoomImages>(endpoints.catalogue.roomImages(roomId), form, requestPolicies.imageUpload))
+      return toRoomPhotosResult(await http.post<ListingRoomImages>(endpoints.catalogue.roomImages(roomId), form, options))
     } catch (error) {
       const reason = photoReason(error)
       throw reason ? new PhotoRejection(file.name, reason, { cause: error }) : error
@@ -168,7 +171,7 @@ export const roomService = {
   },
 
   /** Repeats the archive call until Booking has closed the room. Rejects when time runs out. */
-  async waitUntilArchived(roomId: string, { signal, intervalMs = 1000, timeoutMs = 30_000 }: { signal?: AbortSignal; intervalMs?: number; timeoutMs?: number } = {}): Promise<ArchivedRoom> {
+  async waitUntilArchived(roomId: string, { signal, intervalMs = 1000, timeoutMs = 10_000 }: { signal?: AbortSignal; intervalMs?: number; timeoutMs?: number } = {}): Promise<ArchivedRoom> {
     const deadline = Date.now() + timeoutMs
     for (;;) {
       const result = await roomService.archiveRoom(roomId)

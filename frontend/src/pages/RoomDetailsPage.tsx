@@ -96,7 +96,7 @@ export default function RoomDetailsPage() {
                 {room.status === 'on-sale' && room.sellable && (
                   <RoomPackageCard roomId={room.id} roomName={room.name} packageId={room.sellable.discount?.packageId ?? null} price={room.sellable.pricePerNight} />
                 )}
-                {room.status !== 'archiving' && <ArchiveRoomCard room={room} onArchived={setArchived} />}
+                {room.status === 'on-sale' && <ArchiveRoomCard room={room} onArchived={setArchived} />}
               </div>
             </div>
           </>

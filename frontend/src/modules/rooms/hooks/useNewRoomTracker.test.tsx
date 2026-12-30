@@ -121,7 +121,7 @@ describe('useNewRoomTracker', () => {
     const { result } = renderHook(() => useNewRoomTracker({ intervalMs: 20 }))
     act(() => void result.current.track(room, [photo('one.jpg')]))
     await waitFor(() => expect(result.current.rooms[0]?.stage).toBe('on-sale'))
-    expect(post).toHaveBeenLastCalledWith(expect.stringMatching(/\/images$/), expect.any(FormData), { timeoutMs: 60_000 })
+    expect(post).toHaveBeenLastCalledWith(expect.stringMatching(/\/images$/), expect.any(FormData), expect.objectContaining({ timeoutMs: 60_000 }))
     post.mockRestore()
   })
 })

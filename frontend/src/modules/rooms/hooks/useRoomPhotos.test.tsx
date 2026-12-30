@@ -71,10 +71,10 @@ describe('useRoomPhotos (PP-ROOM-S05)', () => {
   })
 
   it.each([
-    [415, 'UNSUPPORTED_MEDIA_TYPE', 'a.png isn’t a JPEG or PNG.'],
+    [415, 'UNSUPPORTED_MEDIA_TYPE', 'a.png can’t be read as a JPEG or PNG. The file may be damaged.'],
     [413, 'PAYLOAD_TOO_LARGE', 'a.png is over 5 MB.'],
     [409, 'IMAGE_LIMIT_REACHED', 'a.png wasn’t added. A room can have 10 photos.'],
-    [422, 'INVALID_REQUEST', 'a.png wasn’t added. Photos can be added once the room is on sale.'],
+    [409, 'VERSION_CONFLICT', 'a.png wasn’t added. Photos can be added once the room is on sale.'],
     [500, 'INTERNAL', 'a.png wasn’t added. Try again.'],
   ])('explains a %i refusal and keeps going with the next photo', async (status, code, message) => {
     mockServer.use(http.post(imagesPath, () => HttpResponse.json({ code, message: 'Refused.' }, { status }), { once: true }))
@@ -85,6 +85,26 @@ describe('useRoomPhotos (PP-ROOM-S05)', () => {
     expect(result.current.errors).toEqual([message])
     expect(onChanged).toHaveBeenCalledTimes(1)
     expect(result.current.note).toBe('1 photo added. You can add 7 more.')
+  })
+
+  it('sends a photo once more with the same key when the connection drops', async () => {
+    const keys: (string | null)[] = []
+    mockServer.use(
+      http.post(imagesPath, ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'))
+        return keys.length === 1 ? HttpResponse.error() : undefined
+      }),
+    )
+    const { result } = await setup('r-twin')
+    await act(async () => {
+      await result.current.add([png('a.png'), png('b.png')])
+    })
+    expect(result.current.errors).toEqual([])
+    expect(result.current.note).toBe('2 photos added. You can add 6 more.')
+    expect(keys).toHaveLength(3)
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys[1]).toBe(keys[0])
+    expect(keys[2]).not.toBe(keys[0])
   })
 
   it('removes a photo, and says when the next one becomes the cover', async () => {

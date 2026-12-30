@@ -19,7 +19,7 @@ function refusal(error: unknown, fileName: string): string {
   if (error instanceof PhotoRejection) {
     switch (error.reason) {
       case 'type':
-        return `${fileName} isn’t a JPEG or PNG.`
+        return `${fileName} can’t be read as a JPEG or PNG. The file may be damaged.`
       case 'size':
         return `${fileName} is over 5 MB.`
       case 'count':

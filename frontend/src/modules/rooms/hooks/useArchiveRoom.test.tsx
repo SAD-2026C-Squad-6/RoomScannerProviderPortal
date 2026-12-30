@@ -48,6 +48,19 @@ describe('useArchiveRoom (PP-ROOM-S04)', () => {
     expect(onArchived.mock.calls[0]![0]).toMatchObject({ id: 'r-old-loft' })
   })
 
+  it('leaves the archive to finish by itself when Booking takes too long', async () => {
+    const room = db.rooms.find((entry) => entry.roomId === 'r-attic')!
+    mockServer.use(http.post(`${endpoints.catalogue.rooms}/:roomId/archive`, () => HttpResponse.json({ ...room, status: 'ARCHIVE_PENDING' }, { status: 202 })))
+    const onArchived = vi.fn()
+    // An interval longer than the whole wait, so it gives up after the first look
+    const { result } = renderHook(() => useArchiveRoom('r-attic', { onArchived, intervalMs: 60_000 }))
+    await act(async () => {
+      await result.current.archive()
+    })
+    expect(result.current.state).toBe('pending')
+    expect(onArchived).not.toHaveBeenCalled()
+  })
+
   it('says so when the archive fails', async () => {
     mockServer.use(http.post(`${endpoints.catalogue.rooms}/:roomId/archive`, () => HttpResponse.json({ code: 'INTERNAL', message: 'Boom' }, { status: 500 })))
     const onArchived = vi.fn()

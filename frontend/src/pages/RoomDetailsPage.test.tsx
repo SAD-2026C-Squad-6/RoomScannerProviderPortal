@@ -151,15 +151,17 @@ describe('RoomDetailsPage', () => {
   })
 
   it.each([
-    ['being set up', { status: 'DRAFT' }, 'We’re still setting up this room. Wait a moment while it’s being processed, then you can change its details.'],
-    ['refused', { status: 'DRAFT', statusReason: 'The price must be in USD.' }, 'This room isn’t on sale, so its details can’t be changed. Add it again as a new room.'],
-    ['being archived', { status: 'ARCHIVE_PENDING' }, 'This room is being archived and can no longer change.'],
-  ] as const)('locks the details of a room %s, and says why', async (_state, changes, text) => {
+    ['being set up', { status: 'DRAFT' }, 'We’re still setting up this room. Wait a moment while it’s being processed, then you can change its details.', 'Photos can be changed once the room is on sale.'],
+    ['refused', { status: 'DRAFT', statusReason: 'The price must be in USD.' }, 'This room isn’t on sale, so its details can’t be changed. Add it again as a new room.', 'This room isn’t on sale, so its photos can’t be changed.'],
+    ['being archived', { status: 'ARCHIVE_PENDING' }, 'This room is being archived and can no longer change.', 'This room is being archived, so its photos can’t be changed.'],
+  ] as const)('locks a room %s, and says why', async (_state, changes, text, photosText) => {
     Object.assign(mockRoom('r-deluxe'), changes)
     renderPage()
     expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.getByText(photosText)).toBeInTheDocument()
     expect(screen.getByLabelText('Room name')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Archive room' })).not.toBeInTheDocument()
   })
 
   it('unlocks the details once the room is on sale', async () => {
