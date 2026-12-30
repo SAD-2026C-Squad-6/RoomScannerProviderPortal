@@ -1135,10 +1135,6 @@ An archived room has no status. It leaves `/rooms` and moves to `/archived-rooms
 
 Lists come in pages: `{ "items": [...], "nextCursor": "..." }`. Send `nextCursor` back as `cursor` to get the next page, until it is `null`. `limit` is 1 to 50, and 20 if you leave it out.
 
-### Change how many of a room exist
-
-`PATCH /api/v1/rooms/{roomId}/sellable` with `{ "baseQuantity": 3 }`, from 1 to 1000. The answer has `roomId`, `pricePerNight` and `baseQuantity`. The number cannot go below the rooms guests already hold on any night from today on, in the room's time zone.
-
 ### Errors
 
 `details` lists the fields at fault, and is empty when no single field is. `current` holds the latest data on a conflict.
@@ -1594,6 +1590,10 @@ A room:
 
 - A page is `{ "items": [...], "nextCursor": null }`. For now everything is on one page, and `limit` and `cursor` are ignored.
 - **Missing:** the Discounts screen also expects `roomName` and `branchName`. Booking does not know them, because `room.created` does not carry them.
+
+### Change how many of a room exist
+
+`PATCH /api/v1/rooms/{roomId}/sellable` with `{ "baseQuantity": 3 }`, from 1 to 1000. The answer has `roomId`, `pricePerNight` and `baseQuantity`. The number cannot go below the rooms guests already hold on any night from today on, in the room's time zone.
 
 ### Endpoints for the receptionist
 
