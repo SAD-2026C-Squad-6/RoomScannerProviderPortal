@@ -46,7 +46,7 @@ export function SearchFiltersForm({ filters, reference, onApply }: SearchFilters
       className={cx(cardStyles.base, cardStyles.variants.raised, cardStyles.padding.lg, 'flex flex-col gap-4')}
     >
       <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <TextField className="sm:col-span-2" label="Keyword" type="search" placeholder="Provider name, category, room type or amenity" {...form.input('term')} />
+        <TextField className="sm:col-span-2" label="Keyword" type="search" maxLength={100} placeholder="Provider name, category, room type or amenity" {...form.input('term')} />
         <SearchableSelect
           label="City"
           id={form.idOf('cityId')}
@@ -64,7 +64,7 @@ export function SearchFiltersForm({ filters, reference, onApply }: SearchFilters
       </div>
       <ChipMultiSelect<Amenity>
         legend="Amenities"
-        hint="Shows places with any of the ones picked."
+        hint="Shows rooms with any of the ones picked."
         options={amenityOptions}
         value={values.amenities}
         onChange={(amenities) => form.setValue('amenities', amenities)}

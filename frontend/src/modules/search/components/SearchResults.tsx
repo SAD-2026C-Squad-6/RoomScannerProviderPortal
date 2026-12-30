@@ -1,10 +1,16 @@
+import { Link } from 'react-router-dom'
+
 import { amenityLabels, roomTypeLabels } from '@/config/reference'
+import { paths } from '@/config/routes'
 import { useLoadMoreSentinel } from '@/headless'
 import { Avatar, Button, cardStyles, EmptyState, StarIcon } from '@/ui'
 import { cx } from '@/utils/cx'
+import { formatDate } from '@/utils/dates'
 import { formatMoney } from '@/utils/money'
 
 import type { SearchRating, SearchResult, SearchRoomSummary } from '../types'
+
+const COMMENTS_SHOWN = 3
 
 export interface SearchResultsProps {
   /** Null when no room matches. */
@@ -29,10 +35,31 @@ function RatingLine({ rating }: { rating: SearchRating }) {
   )
 }
 
+/** The newest comments, above the rooms so a long list doesn't hide them. The rest are on the Ratings page. */
+function GuestComments({ rating }: { rating: SearchRating }) {
+  if (rating === 'unavailable' || rating.comments.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-dashed border-line pt-3">
+      <ul aria-label="Newest comments" className="m-0 flex list-none flex-col gap-1.5 p-0">
+        {rating.comments.slice(0, COMMENTS_SHOWN).map((comment) => (
+          <li key={comment.id} className="text-sm">
+            <strong>{comment.stars}/5</strong> {comment.text} <span className="text-ink-3">{formatDate(comment.createdAt)}</span>
+          </li>
+        ))}
+      </ul>
+      <Link to={paths.ratings} className="self-start text-sm font-semibold">
+        All ratings and comments
+      </Link>
+    </div>
+  )
+}
+
 function RoomLine({ room }: { room: SearchRoomSummary }) {
   return (
     <li className="flex flex-wrap items-baseline justify-between gap-x-4 text-sm">
-      <span>{roomTypeLabels[room.type]}</span>
+      <span>
+        <strong>{room.name}</strong>, {roomTypeLabels[room.type].toLowerCase()}
+      </span>
       {room.available === null || !room.pricePerNight ? (
         <span className="text-ink-3">Ask about availability</span>
       ) : (
@@ -62,6 +89,7 @@ export function SearchResults({ result, hasMore, loadingMore, loadMoreFailed, on
           </div>
         </div>
         {result.amenities.length > 0 && <p className="m-0 text-meta text-ink-3">{result.amenities.map((code) => amenityLabels[code]).join(', ')}</p>}
+        <GuestComments rating={result.rating} />
         <ul aria-label={`Rooms at ${result.name}`} className="m-0 flex list-none flex-col gap-1.5 border-t border-dashed border-line p-0 pt-3">
           {result.rooms.map((room) => (
             <RoomLine key={room.roomId} room={room} />

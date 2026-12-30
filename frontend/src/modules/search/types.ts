@@ -1,4 +1,5 @@
 /** The search module's own model. Hooks and UI see these, never the wire DTOs. */
+import type { Review } from '@/modules/ratings'
 import type { Amenity, Money, ProviderCategory, RoomType } from '@/modules/rooms'
 
 /** What a search asks for (PP-SEARCH-S01, M01). Empty fields don't filter. */
@@ -19,14 +20,15 @@ export interface SearchFilters {
 /** One matching room: units free and price, or "ask" when stock isn't known. */
 export interface SearchRoomSummary {
   roomId: string
+  name: string
   type: RoomType
   /** Null when availability has to be checked. */
   available: number | null
   pricePerNight: Money | null
 }
 
-/** Overall rating from the Customer Portal, or unavailable when it didn't answer in time. */
-export type SearchRating = { average: number | null; count: number } | 'unavailable'
+/** Overall rating and newest comments from the Customer Portal, or unavailable when it didn't answer in time. */
+export type SearchRating = { average: number | null; count: number; comments: Review[] } | 'unavailable'
 
 /** The host as guests see them in search, with the matching rooms: no private data (PP-SEARCH-S02). */
 export interface SearchResult {

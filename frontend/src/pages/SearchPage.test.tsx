@@ -51,7 +51,15 @@ describe('SearchPage', () => {
     expect(within(results).getByRole('heading', { name: 'Sunrise Homestay' })).toBeInTheDocument()
     expect(results).toHaveTextContent('4.6(128 ratings)')
     expect(results).toHaveTextContent('Free Wi-Fi, Kitchen, Washing machine, Pets allowed')
-    expect(results).toHaveTextContent('Double bed6 free · $155.56 a night')
+    expect(results).toHaveTextContent('Deluxe Double, double bed6 free · $155.56 a night')
+  })
+
+  it('shows the newest comments, with the rest on the Ratings page (PP-SEARCH-S02)', async () => {
+    renderPage()
+    const comments = within(await screen.findByRole('list', { name: 'Newest comments' })).getAllByRole('listitem')
+    expect(comments).toHaveLength(3)
+    expect(comments[0]).toHaveTextContent('4/5 Good location, five minutes from the beach. The air conditioning was loud at night. 18 Dec 2026')
+    expect(screen.getByRole('link', { name: 'All ratings and comments' })).toHaveAttribute('href', '/ratings')
   })
 
   it('adds the next rooms to the same host (PP-SEARCH-M02)', async () => {
@@ -97,7 +105,7 @@ describe('SearchPage', () => {
               type: 'Homestay',
               amenities: [],
               roomTypes: ['DOUBLE'],
-              roomSummaries: [{ roomId: 'r1', roomType: 'DOUBLE', quantityAvailable: 2, pricePerNight: { amount: 9000, currency: 'USD' } }],
+              roomSummaries: [{ roomId: 'r1', name: 'Attic', roomType: 'DOUBLE', quantityAvailable: 2, pricePerNight: { amount: 9000, currency: 'USD' } }],
               rating: { status: 'UNAVAILABLE' },
             },
           ],
@@ -108,6 +116,7 @@ describe('SearchPage', () => {
     renderPage()
     expect(await roomLines()).toHaveLength(1)
     expect(screen.getByRole('region', { name: 'Search results' })).toHaveTextContent('Ratings unavailable right now')
+    expect(screen.queryByRole('list', { name: 'Newest comments' })).not.toBeInTheDocument()
   })
 
   it('asks guests to check availability when stock isn’t known', async () => {
@@ -116,13 +125,17 @@ describe('SearchPage', () => {
     expect(await screen.findByText('Ask about availability')).toBeInTheDocument()
   })
 
-  it('checks the dates before searching', async () => {
+  it.each([
+    ['2027-04-15', '2027-04-12', 'Check-out', 'Check-out must be after check-in.'],
+    ['2027-04-15', '2027-05-16', 'Check-out', 'A stay is at most 30 nights.'],
+    ['2020-01-01', '2020-01-03', 'Check-in', 'Check-in can’t be in the past.'],
+  ])('checks the dates before searching: %s to %s', async (checkIn, checkOut, field, message) => {
     renderPage()
     await roomLines()
-    await userEvent.type(screen.getByLabelText('Check-in'), '2027-04-15')
-    await userEvent.type(screen.getByLabelText('Check-out'), '2027-04-12')
+    await userEvent.type(screen.getByLabelText('Check-in'), checkIn)
+    await userEvent.type(screen.getByLabelText('Check-out'), checkOut)
     await userEvent.click(screen.getByRole('button', { name: 'Search' }))
-    expect(screen.getByLabelText('Check-out')).toHaveAccessibleDescription('Check-out must be after check-in.')
+    expect(screen.getByLabelText(field)).toHaveAccessibleDescription(message)
     expect(screen.getByLabelText('url')).toHaveTextContent('')
   })
 

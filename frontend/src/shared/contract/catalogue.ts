@@ -200,8 +200,8 @@ export interface RatingStatistics {
 // ---- Search ----
 
 export type SearchRoomSummary =
-  | { roomId: ResourceId; roomType: RoomType; quantityAvailable: number; pricePerNight: Money }
-  | { roomId: ResourceId; roomType: RoomType; quantityAvailable: null; pricePerNight: null; availabilityStatus: 'CHECK_AVAILABILITY' }
+  | { roomId: ResourceId; name: string; roomType: RoomType; quantityAvailable: number; pricePerNight: Money }
+  | { roomId: ResourceId; name: string; roomType: RoomType; quantityAvailable: null; pricePerNight: null; availabilityStatus: 'CHECK_AVAILABILITY' }
 
 export interface SearchProvider {
   providerId: ResourceId
@@ -211,7 +211,7 @@ export interface SearchProvider {
   amenities: AmenityCode[]
   roomTypes: RoomType[]
   roomSummaries: SearchRoomSummary[]
-  rating: { overall: RatingAggregate } | { status: 'UNAVAILABLE' }
+  rating: { overall: RatingAggregate; comments: RatingComment[] } | { status: 'UNAVAILABLE' }
 }
 
 export interface SearchPage {

@@ -1,7 +1,11 @@
 import { useForm } from '@/headless'
 import type { Amenity, ProviderCategory, RoomType } from '@/modules/rooms'
+import { daysBetween, todayIso } from '@/utils/dates'
 
 import type { SearchFilters } from '../types'
+
+/** The Catalogue refuses longer stays. */
+const MAX_NIGHTS = 30
 
 export interface SearchFilterValues {
   term: string
@@ -31,10 +35,15 @@ export function useSearchFiltersForm(filters: SearchFilters, onApply: (filters: 
     initialValues: toValues(filters),
     idPrefix: 'search',
     validators: {
-      checkIn: (value, values) => (!value && values.checkOut ? 'Add the check-in date too.' : null),
+      checkIn: (value, values) => {
+        if (!value) return values.checkOut ? 'Add the check-in date too.' : null
+        return value < todayIso() ? 'Check-in can’t be in the past.' : null
+      },
       checkOut: (value, values) => {
         if (!value && values.checkIn) return 'Add the check-out date too.'
-        return value && values.checkIn && value <= values.checkIn ? 'Check-out must be after check-in.' : null
+        if (!value || !values.checkIn) return null
+        if (value <= values.checkIn) return 'Check-out must be after check-in.'
+        return daysBetween(values.checkIn, value) > MAX_NIGHTS ? `A stay is at most ${MAX_NIGHTS} nights.` : null
       },
       guests: (value) => (!value.trim() || (/^\d+$/.test(value.trim()) && Number(value) >= 1) ? null : 'At least 1 guest.'),
     },

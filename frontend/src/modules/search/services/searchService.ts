@@ -3,12 +3,21 @@ import { endpoints, requestPolicies } from '@/config/endpoints'
 import type { SearchPage, SearchProvider, SearchRoomSummary as SearchRoomSummaryDto } from '@/shared/contract'
 import { http } from '@/shared/http'
 
-import type { SearchFilters, SearchResult, SearchResultPage, SearchRoomSummary } from '../types'
+import type { SearchFilters, SearchRating, SearchResult, SearchResultPage, SearchRoomSummary } from '../types'
 
 const PAGE_SIZE = 20
 
 function toRoomSummary(dto: SearchRoomSummaryDto): SearchRoomSummary {
-  return { roomId: dto.roomId, type: dto.roomType, available: dto.quantityAvailable, pricePerNight: dto.pricePerNight ? { ...dto.pricePerNight } : null }
+  return { roomId: dto.roomId, name: dto.name, type: dto.roomType, available: dto.quantityAvailable, pricePerNight: dto.pricePerNight ? { ...dto.pricePerNight } : null }
+}
+
+function toRating(dto: SearchProvider['rating']): SearchRating {
+  if (!('overall' in dto)) return 'unavailable'
+  return {
+    average: dto.overall.average,
+    count: dto.overall.count,
+    comments: dto.comments.map((comment) => ({ id: comment.reviewId, stars: comment.overallStars, text: comment.comment, createdAt: comment.createdAt })),
+  }
 }
 
 export function toSearchResult(dto: SearchProvider): SearchResult {
@@ -20,7 +29,7 @@ export function toSearchResult(dto: SearchProvider): SearchResult {
     amenities: [...dto.amenities],
     roomTypes: [...dto.roomTypes],
     rooms: dto.roomSummaries.map(toRoomSummary),
-    rating: 'overall' in dto.rating ? { average: dto.rating.overall.average, count: dto.rating.overall.count } : 'unavailable',
+    rating: toRating(dto.rating),
   }
 }
 

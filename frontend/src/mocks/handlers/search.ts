@@ -5,14 +5,14 @@ import { endpoints } from '@/config/endpoints'
 import type { SearchPage, SearchRoomSummary } from '@/shared/contract'
 import { matchesSearch } from '@/utils/search'
 
-import { ratingStatistics, type MockRoom } from '../data/seed'
+import { ratingComments, ratingStatistics, type MockRoom } from '../data/seed'
 import { db, hostCategory } from '../db'
 import { apiError, invalidPaging, latency, paginate, requireAuth, serviceDown } from '../respond'
 
-function toSummary({ roomId, roomType, sellable }: MockRoom): SearchRoomSummary {
+function toSummary({ roomId, name, roomType, sellable }: MockRoom): SearchRoomSummary {
   return sellable
-    ? { roomId, roomType, quantityAvailable: sellable.baseQuantity, pricePerNight: sellable.pricePerNight }
-    : { roomId, roomType, quantityAvailable: null, pricePerNight: null, availabilityStatus: 'CHECK_AVAILABILITY' }
+    ? { roomId, name, roomType, quantityAvailable: sellable.baseQuantity, pricePerNight: sellable.pricePerNight }
+    : { roomId, name, roomType, quantityAvailable: null, pricePerNight: null, availabilityStatus: 'CHECK_AVAILABILITY' }
 }
 
 /**
@@ -69,7 +69,7 @@ export const searchHandlers = [
                 amenities: [...new Set(page.items.flatMap((room) => room.amenities))],
                 roomTypes: [...new Set(page.items.map((room) => room.roomType))],
                 roomSummaries: page.items.map(toSummary),
-                rating: { overall: ratingStatistics.overall! },
+                rating: { overall: ratingStatistics.overall!, comments: ratingComments.slice(0, 20) },
               },
             ],
       nextCursor: page.nextCursor,
