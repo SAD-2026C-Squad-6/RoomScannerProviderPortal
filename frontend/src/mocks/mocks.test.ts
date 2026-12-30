@@ -205,10 +205,11 @@ describe('mock catalogue', () => {
 })
 
 describe('mock search and ratings', () => {
-  it('searches by term ignoring accents, with OR amenities', async () => {
+  it('searches the host’s own rooms by term ignoring accents, with OR amenities', async () => {
     const { http } = await signedIn()
-    const data = await http.get<SearchPage>(endpoints.search, { query: { term: 'da lat', amenities: ['PETS_ALLOWED'] } })
-    expect(data.providers.map((provider) => provider.name)).toEqual(['Sunrise Homestay', 'Đà Lạt Garden Resort'])
+    const data = await http.get<SearchPage>(endpoints.search, { query: { term: 'búnk', amenities: ['PETS_ALLOWED'] } })
+    expect(data.providers.map((provider) => provider.name)).toEqual(['Sunrise Homestay'])
+    expect(data.providers[0]!.roomSummaries.map((room) => room.roomId)).toEqual(['r-bungalow', 'r-dorm'])
   })
 
   it('refuses check-out before check-in', async () => {

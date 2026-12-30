@@ -1,5 +1,5 @@
 /** Search calls. The only search code that knows the URL and DTOs. */
-import { endpoints } from '@/config/endpoints'
+import { endpoints, requestPolicies } from '@/config/endpoints'
 import type { SearchPage, SearchProvider, SearchRoomSummary as SearchRoomSummaryDto } from '@/shared/contract'
 import { http } from '@/shared/http'
 
@@ -42,9 +42,9 @@ function toQuery(filters: SearchFilters, cursor?: string): Record<string, string
 }
 
 export const searchService = {
-  /** One page of providers matching the filters, as the Customer Portal would show them (PP-SEARCH-S01–S02, M02). */
+  /** One page of the host's rooms on sale that match the filters, best match first (PP-SEARCH-S02, M02). A page counts rooms. */
   async search(filters: SearchFilters, { cursor, signal }: { cursor?: string; signal?: AbortSignal } = {}): Promise<SearchResultPage> {
-    const page = await http.get<SearchPage>(endpoints.search, { query: toQuery(filters, cursor), signal })
+    const page = await http.get<SearchPage>(endpoints.search, { query: toQuery(filters, cursor), signal, ...requestPolicies.search })
     return { items: page.providers.map(toSearchResult), nextCursor: page.nextCursor }
   },
 }

@@ -20,14 +20,18 @@ export default function ArchivedRoomsPage() {
         title="Archived rooms"
         description="Guests can’t find or book these rooms. Their booking history stays."
       />
-      <AsyncContent status={archived.status} error={archived.error} onRetry={archived.refetch}>
-        <ArchivedRoomList
-          rooms={archived.items}
-          branches={branches.data ?? []}
-          hasMore={archived.hasMore}
-          loadingMore={archived.loadingMore}
-          onLoadMore={archived.loadMore}
-        />
+      {/* Each room shows its branch's name and the date there, so the list waits for the branches too. */}
+      <AsyncContent status={branches.status} error={branches.error} onRetry={branches.refetch}>
+        <AsyncContent status={archived.status} error={archived.error} onRetry={archived.refetch}>
+          <ArchivedRoomList
+            rooms={archived.items}
+            branches={branches.data ?? []}
+            hasMore={archived.hasMore}
+            loadingMore={archived.loadingMore}
+            loadMoreFailed={Boolean(archived.loadMoreError)}
+            onLoadMore={archived.loadMore}
+          />
+        </AsyncContent>
       </AsyncContent>
     </div>
   )

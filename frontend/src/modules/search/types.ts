@@ -16,7 +16,7 @@ export interface SearchFilters {
   guests?: number
 }
 
-/** One room type a provider offers: units free and price, or "ask" when stock isn't known. */
+/** One matching room: units free and price, or "ask" when stock isn't known. */
 export interface SearchRoomSummary {
   roomId: string
   type: RoomType
@@ -28,7 +28,7 @@ export interface SearchRoomSummary {
 /** Overall rating from the Customer Portal, or unavailable when it didn't answer in time. */
 export type SearchRating = { average: number | null; count: number } | 'unavailable'
 
-/** One provider as guests see it in search: no private data (PP-SEARCH-S02). */
+/** The host as guests see them in search, with the matching rooms: no private data (PP-SEARCH-S02). */
 export interface SearchResult {
   providerId: string
   name: string

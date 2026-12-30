@@ -1,8 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
-import { authorizeMockApi, setupMockApi } from '@/test/mockApi'
+import { endpoints } from '@/config/endpoints'
+import { db } from '@/mocks'
+import { http as api } from '@/shared/http'
+import { authorizeMockApi, http, HttpResponse, mockServer, setupMockApi } from '@/test/mockApi'
 
 import SearchPage from './SearchPage'
 
@@ -32,55 +35,90 @@ function renderPage(entry = '/search') {
   )
 }
 
-const resultNames = async () =>
-  within(await screen.findByRole('region', { name: 'Search results' }))
-    .getAllByRole('heading', { level: 3 })
-    .map((heading) => heading.textContent)
+const roomLines = async () => within(await screen.findByRole('list', { name: 'Rooms at Sunrise Homestay' })).getAllByRole('listitem')
+
+/** Enough rooms for a second page. */
+function add16Rooms() {
+  const [first] = db.rooms
+  db.rooms.push(...Array.from({ length: 16 }, (_, index) => ({ ...first!, roomId: `r-more-${index}` })))
+}
 
 describe('SearchPage', () => {
-  it('shows provider summaries with rating, services, room types, free units and price (PP-SEARCH-S02)', async () => {
+  it('shows the host with rating, services, free units and price (PP-SEARCH-S02)', async () => {
     renderPage('/search?q=sunrise')
-    expect(await resultNames()).toEqual(['Sunrise Homestay'])
+    expect(await roomLines()).toHaveLength(7)
     const results = screen.getByRole('region', { name: 'Search results' })
-    expect(results).toHaveTextContent('Homestay')
+    expect(within(results).getByRole('heading', { name: 'Sunrise Homestay' })).toBeInTheDocument()
     expect(results).toHaveTextContent('4.6(128 ratings)')
     expect(results).toHaveTextContent('Free Wi-Fi, Kitchen, Washing machine, Pets allowed')
-    expect(within(results).getByRole('list', { name: 'Rooms at Sunrise Homestay' })).toHaveTextContent('Double bed2 free · $155.56 a night')
+    expect(results).toHaveTextContent('Double bed6 free · $155.56 a night')
   })
 
-  it('loads more results on demand (PP-SEARCH-M02)', async () => {
+  it('adds the next rooms to the same host (PP-SEARCH-M02)', async () => {
+    add16Rooms()
     renderPage()
-    expect(await resultNames()).toHaveLength(20)
-    await userEvent.click(screen.getByRole('button', { name: 'Show more' }))
-    await waitFor(async () => expect(await resultNames()).toHaveLength(23))
-    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
+    expect(await roomLines()).toHaveLength(20)
+    expect(screen.getByText('20 rooms so far; more load as you scroll.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show more rooms' }))
+    expect(await screen.findByText('23 rooms match.')).toBeInTheDocument()
+    expect(await roomLines()).toHaveLength(23)
+    expect(screen.getAllByRole('heading', { name: 'Sunrise Homestay' })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Show more rooms' })).not.toBeInTheDocument()
+  })
+
+  it('waits as long as the rating can take, and doesn’t ask again by itself', async () => {
+    const get = vi.spyOn(api, 'get')
+    renderPage()
+    await roomLines()
+    expect(get).toHaveBeenCalledWith(endpoints.search, expect.objectContaining({ timeoutMs: 20_000, retries: 0 }))
   })
 
   it('matches any of the amenities picked, and keeps the filters in the URL (PP-SEARCH-M01)', async () => {
     renderPage('/search?city=VN-DL')
-    await screen.findByRole('region', { name: 'Search results' })
-    await userEvent.click(screen.getByRole('button', { name: 'Pets allowed' }))
+    expect(await roomLines()).toHaveLength(4)
+    await userEvent.click(screen.getByRole('button', { name: 'Kitchen' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Washing machine' }))
     await userEvent.click(screen.getByRole('button', { name: 'Search' }))
-    await waitFor(async () => expect(await resultNames()).toEqual(['Sunrise Homestay', 'Đà Lạt Garden Resort']))
-    expect(screen.getByLabelText('url')).toHaveTextContent('city=VN-DL&amenity=PETS_ALLOWED')
-    // The form isn't rebuilt by its own search: focus stays on the button, and the count is read out.
+    expect(await screen.findByText('2 rooms match.')).toHaveAttribute('role', 'status')
+    expect(screen.getByLabelText('url')).toHaveTextContent('city=VN-DL&amenity=KITCHEN&amenity=WASHING_MACHINE')
+    // The form isn't rebuilt by its own search: focus stays on the button.
     expect(screen.getByRole('button', { name: 'Search' })).toHaveFocus()
-    expect(screen.getByText('2 places match.')).toHaveAttribute('role', 'status')
   })
 
-  it('still shows results when ratings couldn’t be read', async () => {
-    renderPage('/search?q=bang')
-    expect(await screen.findByRole('region', { name: 'Search results' })).toHaveTextContent('Ratings unavailable right now')
+  it('still shows the rooms when the rating couldn’t be read', async () => {
+    mockServer.use(
+      http.get(endpoints.search, () =>
+        HttpResponse.json({
+          providers: [
+            {
+              providerId: 'p1',
+              name: 'Sunrise Homestay',
+              logoUrl: null,
+              type: 'Homestay',
+              amenities: [],
+              roomTypes: ['DOUBLE'],
+              roomSummaries: [{ roomId: 'r1', roomType: 'DOUBLE', quantityAvailable: 2, pricePerNight: { amount: 9000, currency: 'USD' } }],
+              rating: { status: 'UNAVAILABLE' },
+            },
+          ],
+          nextCursor: null,
+        }),
+      ),
+    )
+    renderPage()
+    expect(await roomLines()).toHaveLength(1)
+    expect(screen.getByRole('region', { name: 'Search results' })).toHaveTextContent('Ratings unavailable right now')
   })
 
   it('asks guests to check availability when stock isn’t known', async () => {
-    renderPage('/search?q=cloud')
+    db.rooms[0]!.sellable = null
+    renderPage()
     expect(await screen.findByText('Ask about availability')).toBeInTheDocument()
   })
 
   it('checks the dates before searching', async () => {
     renderPage()
-    await screen.findByRole('region', { name: 'Search results' })
+    await roomLines()
     await userEvent.type(screen.getByLabelText('Check-in'), '2027-04-15')
     await userEvent.type(screen.getByLabelText('Check-out'), '2027-04-12')
     await userEvent.click(screen.getByRole('button', { name: 'Search' }))
@@ -90,9 +128,17 @@ describe('SearchPage', () => {
 
   it('explains when nothing matches, and clears the filters', async () => {
     renderPage('/search?q=zzzz')
-    expect(await screen.findByText('No places match')).toBeInTheDocument()
+    expect(await screen.findByText('No rooms match')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    expect(await resultNames()).toHaveLength(20)
+    expect(await roomLines()).toHaveLength(7)
     expect(screen.getByLabelText('Keyword')).toHaveValue('')
+  })
+
+  it('sends a host without a type of place to their profile, because search can’t find them yet', async () => {
+    db.profile.providerType = null
+    renderPage()
+    expect(await screen.findByText('Choose your type of place first')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Go to your profile' })).toHaveAttribute('href', '/profile')
+    expect(screen.queryByText('No rooms match')).not.toBeInTheDocument()
   })
 })

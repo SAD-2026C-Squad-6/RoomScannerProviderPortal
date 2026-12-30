@@ -1,8 +1,10 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
+import { endpoints } from '@/config/endpoints'
 import { db } from '@/mocks'
-import { authorizeMockApi, setupMockApi } from '@/test/mockApi'
+import { authorizeMockApi, http, HttpResponse, mockServer, setupMockApi } from '@/test/mockApi'
 
 import ArchivedRoomsPage from './ArchivedRoomsPage'
 
@@ -27,6 +29,31 @@ describe('ArchivedRoomsPage', () => {
     expect(rows[0]).toHaveTextContent('Archived 2 Nov 2026')
     expect(await within(list).findByText('Sunrise Da Lat, double bed, sleeps 2 guests')).toBeInTheDocument()
     expect(within(list).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('says when more rooms couldn’t load, and tries again', async () => {
+    const [first] = db.archivedRooms
+    db.archivedRooms = Array.from({ length: 21 }, (_, index) => ({ ...first!, roomId: `r-old-${index}`, name: `Old ${index + 1}` }))
+    let failing = true
+    mockServer.use(
+      http.get(endpoints.catalogue.archivedRooms, ({ request }) =>
+        failing && new URL(request.url).searchParams.has('cursor') ? HttpResponse.json({ code: 'INTERNAL', message: 'Boom' }, { status: 500 }) : undefined,
+      ),
+    )
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Show more rooms' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('More rooms couldn’t load.')
+    failing = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Old 21')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('waits for the branches instead of showing rooms without one', async () => {
+    mockServer.use(http.get(endpoints.catalogue.branches, () => HttpResponse.json({ code: 'INTERNAL', message: 'Boom' }, { status: 500 }), { once: true }))
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Sunrise Da Lat, double bed, sleeps 2 guests')).toBeInTheDocument()
   })
 
   it('explains an empty archive', async () => {

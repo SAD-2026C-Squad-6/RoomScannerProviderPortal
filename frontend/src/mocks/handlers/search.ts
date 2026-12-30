@@ -1,13 +1,24 @@
 import { http, HttpResponse } from 'msw'
 
+import { amenityLabels, roomTypeLabels } from '@/config/reference'
 import { endpoints } from '@/config/endpoints'
-import type { SearchPage } from '@/shared/contract'
+import type { SearchPage, SearchRoomSummary } from '@/shared/contract'
 import { matchesSearch } from '@/utils/search'
 
-import { searchProviders } from '../data/seed'
+import { ratingStatistics, type MockRoom } from '../data/seed'
+import { db, hostCategory } from '../db'
 import { apiError, invalidPaging, latency, paginate, requireAuth, serviceDown } from '../respond'
 
-/** Full-text term plus filters; amenities match any of those asked for (OR), as the contract says. */
+function toSummary({ roomId, roomType, sellable }: MockRoom): SearchRoomSummary {
+  return sellable
+    ? { roomId, roomType, quantityAvailable: sellable.baseQuantity, pricePerNight: sellable.pricePerNight }
+    : { roomId, roomType, quantityAvailable: null, pricePerNight: null, availabilityStatus: 'CHECK_AVAILABILITY' }
+}
+
+/**
+ * Only the signed-in host's rooms on sale, like the Catalogue. City, category and guests narrow the rooms; of the
+ * keyword, room type and amenities, one match is enough (OR). A page counts rooms, and each one names the host again.
+ */
 export const searchHandlers = [
   http.get(endpoints.search, async ({ request }) => {
     await latency()
@@ -22,19 +33,47 @@ export const searchHandlers = [
     const guests = query.get('guests')
     if (guests && !(Number.isInteger(Number(guests)) && Number(guests) >= 1)) return apiError(400, 'INVALID_REQUEST', 'Guests must be 1 or more.', [{ field: 'guests', issue: 'At least 1.' }])
 
-    const term = query.get('term')?.trim() ?? ''
+    const { companyName, logoUrl, providerType } = db.profile
+    const category = hostCategory()
+    const cityId = query.get('cityId')
+    const term = query.get('term')?.trim()
+    const roomType = query.get('roomType')
     const amenities = query.getAll('amenities')
-    const matching = searchProviders.filter(
-      (provider) =>
-        (!query.get('cityId') || provider.cityId === query.get('cityId')) &&
-        (!query.get('providerType') || provider.type === query.get('providerType')) &&
-        (!query.get('roomType') || provider.roomTypes.includes(query.get('roomType') as never)) &&
-        (amenities.length === 0 || amenities.some((code) => provider.amenities.includes(code as never))) &&
-        (!term || matchesSearch(term, provider.text)),
+    const cityOf = (room: MockRoom) => db.branches.find((branch) => branch.branchId === room.branchId)?.cityId
+    const fits = (room: MockRoom) =>
+      (!term && !roomType && amenities.length === 0) ||
+      room.roomType === roomType ||
+      room.amenities.some((code) => amenities.includes(code)) ||
+      (Boolean(term) && matchesSearch(term!, companyName, category, roomTypeLabels[room.roomType], ...room.amenities.map((code) => amenityLabels[code])))
+    const matching = db.rooms.filter(
+      (room) =>
+        providerType !== null && // a host without a type of place isn't in search yet
+        room.status === 'ACTIVE' &&
+        (!cityId || cityOf(room) === cityId) &&
+        (!query.get('providerType') || category === query.get('providerType')) &&
+        room.capacity >= Number(guests ?? 1) &&
+        fits(room),
     )
     const page = paginate(matching, url)
     if (!page) return invalidPaging()
-    const body: SearchPage = { providers: page.items.map(({ cityId: _cityId, text: _text, ...provider }) => provider), nextCursor: page.nextCursor }
+    const body: SearchPage = {
+      providers:
+        page.items.length === 0
+          ? []
+          : [
+              {
+                providerId: db.profile.id,
+                name: companyName,
+                logoUrl,
+                type: category,
+                amenities: [...new Set(page.items.flatMap((room) => room.amenities))],
+                roomTypes: [...new Set(page.items.map((room) => room.roomType))],
+                roomSummaries: page.items.map(toSummary),
+                rating: { overall: ratingStatistics.overall! },
+              },
+            ],
+      nextCursor: page.nextCursor,
+    }
     return HttpResponse.json(body)
   }),
 ]

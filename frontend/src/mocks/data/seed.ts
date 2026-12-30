@@ -10,11 +10,9 @@ import type {
   ListingRoom,
   ListingRoomImage,
   ProfileDto,
-  ProviderCategory,
   RatingComment,
   RatingStatistics,
   RoomType,
-  SearchProvider,
   SellableSnapshot,
 } from '@/shared/contract'
 
@@ -197,75 +195,3 @@ export const ratingStatistics: Omit<RatingStatistics, 'comments' | 'commentsCurs
     },
   },
 }
-
-const otherProviders: [string, ProviderCategory, string, AmenityCode[], RoomType[], number | null, number][] = [
-  ['Pine Hill Lodge', 'Hotel', 'VN-DL', ['FREE_WIFI', 'WASHING_MACHINE'], ['DOUBLE', 'SINGLE_TWIN'], 4.4, 212],
-  ['Valley Mist Homestay', 'Homestay', 'VN-DL', ['FREE_WIFI', 'KITCHEN'], ['DOUBLE'], 4.7, 88],
-  ['Đà Lạt Garden Resort', 'Resort', 'VN-DL', ['FREE_WIFI', 'PETS_ALLOWED'], ['DOUBLE'], 4.2, 340],
-  ['Cloud Nine Hostel', 'Motel/Hostel', 'VN-DL', ['FREE_WIFI', 'WASHING_MACHINE', 'KITCHEN'], ['BUNK'], 4.0, 510],
-  ['Seaside Pearl Hotel', 'Hotel', 'VN-NT', ['FREE_WIFI'], ['DOUBLE', 'SINGLE_TWIN'], 4.1, 640],
-  ['Coral Bay Resort', 'Resort', 'VN-NT', ['FREE_WIFI', 'KITCHEN'], ['DOUBLE'], 4.6, 290],
-  ['Nha Trang Backpackers', 'Motel/Hostel', 'VN-NT', ['FREE_WIFI', 'WASHING_MACHINE'], ['BUNK', 'SINGLE_TWIN'], 3.8, 950],
-  ['Lantern House', 'Homestay', 'VN-HA', ['FREE_WIFI', 'KITCHEN', 'PETS_ALLOWED'], ['DOUBLE'], 4.9, 61],
-  ['Riverside Old Town Hotel', 'Hotel', 'VN-HA', ['FREE_WIFI'], ['DOUBLE', 'SINGLE_TWIN'], 4.3, 402],
-  ['An Bàng Beach Villas', 'Resort', 'VN-HA', ['FREE_WIFI', 'KITCHEN'], ['DOUBLE'], null, 0],
-  ['Saigon Riverside Suites', 'Hotel', 'VN-HCM', ['FREE_WIFI', 'WASHING_MACHINE'], ['DOUBLE', 'SINGLE_TWIN'], 4.5, 820],
-  ['District 1 Pods', 'Motel/Hostel', 'VN-HCM', ['FREE_WIFI'], ['BUNK'], 3.9, 1200],
-  ['Thao Dien Homestay', 'Homestay', 'VN-HCM', ['FREE_WIFI', 'KITCHEN', 'WASHING_MACHINE'], ['DOUBLE'], 4.8, 140],
-  ['Old Quarter Inn', 'Hotel', 'VN-HN', ['FREE_WIFI'], ['DOUBLE', 'SINGLE_TWIN'], 4.2, 730],
-  ['West Lake Homestay', 'Homestay', 'VN-HN', ['FREE_WIFI', 'KITCHEN', 'PETS_ALLOWED'], ['DOUBLE', 'SINGLE_TWIN'], 4.6, 205],
-  ['Hoan Kiem Hostel', 'Motel/Hostel', 'VN-HN', ['FREE_WIFI', 'WASHING_MACHINE'], ['BUNK'], 4.1, 1600],
-  ['My Khe Beach Resort', 'Resort', 'VN-DN', ['FREE_WIFI', 'KITCHEN'], ['DOUBLE'], 4.4, 560],
-  ['Dragon Bridge Hotel', 'Hotel', 'VN-DN', ['FREE_WIFI'], ['DOUBLE', 'SINGLE_TWIN'], 4.0, 380],
-  ['Harbour View Hotel', 'Hotel', 'AU-SYD', ['FREE_WIFI', 'WASHING_MACHINE'], ['DOUBLE'], 4.3, 900],
-  ['Bondi Backpackers', 'Motel/Hostel', 'AU-SYD', ['FREE_WIFI', 'KITCHEN', 'WASHING_MACHINE'], ['BUNK', 'SINGLE_TWIN'], 3.7, 1100],
-  ['Laneway Homestay', 'Homestay', 'AU-MEL', ['FREE_WIFI', 'KITCHEN', 'PETS_ALLOWED'], ['DOUBLE'], 4.7, 95],
-  ['Yarra Riverside Resort', 'Resort', 'AU-MEL', ['FREE_WIFI'], ['DOUBLE'], 4.5, 310],
-]
-
-export interface MockSearchProvider extends SearchProvider {
-  cityId: string
-  /** Words full-text search matches against (name, city, description). */
-  text: string
-}
-
-const prices: Record<RoomType, number> = { BUNK: 1500, SINGLE_TWIN: 6500, DOUBLE: 12000 }
-
-export const searchProviders: MockSearchProvider[] = [
-  {
-    providerId: PROVIDER_ID,
-    name: 'Sunrise Homestay',
-    logoUrl: null,
-    type: 'Homestay',
-    amenities: ['FREE_WIFI', 'KITCHEN', 'WASHING_MACHINE', 'PETS_ALLOWED'],
-    roomTypes: ['DOUBLE', 'SINGLE_TWIN', 'BUNK'],
-    roomSummaries: rooms.map((room) => ({ roomId: room.roomId, roomType: room.roomType, quantityAvailable: 2, pricePerNight: room.sellable!.pricePerNight })),
-    rating: { overall: { average: 4.6, count: 128 } },
-    cityId: 'VN-DL',
-    text: 'Sunrise Homestay Da Lat Nha Trang Hoi An lake garden',
-  },
-  ...otherProviders.map(([name, type, cityId, amenities, roomTypes, average, count], index): MockSearchProvider => {
-    const city = referenceData.cities.find((entry) => entry.cityId === cityId)!
-    return {
-      providerId: `sp-${index + 1}`,
-      name,
-      logoUrl: null,
-      type,
-      amenities,
-      roomTypes,
-      roomSummaries: roomTypes.map((roomType, roomIndex) =>
-        index % 7 === 3 && roomIndex === 0
-          ? { roomId: `sp-${index + 1}-r${roomIndex}`, roomType, quantityAvailable: null, pricePerNight: null, availabilityStatus: 'CHECK_AVAILABILITY' as const }
-          : {
-              roomId: `sp-${index + 1}-r${roomIndex}`,
-              roomType,
-              quantityAvailable: (index + roomIndex) % 5,
-              pricePerNight: { amount: prices[roomType] + ((index * 700) % 4000), currency: city.countryCode === 'AU' ? 'AUD' : 'USD' },
-            },
-      ),
-      rating: index === 9 ? { status: 'UNAVAILABLE' as const } : { overall: { average, count } },
-      cityId,
-      text: `${name} ${city.name} ${type}`,
-    }
-  }),
-]

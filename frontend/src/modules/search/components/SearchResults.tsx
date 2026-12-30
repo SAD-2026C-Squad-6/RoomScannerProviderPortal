@@ -7,7 +7,8 @@ import { formatMoney } from '@/utils/money'
 import type { SearchRating, SearchResult, SearchRoomSummary } from '../types'
 
 export interface SearchResultsProps {
-  results: readonly SearchResult[]
+  /** Null when no room matches. */
+  result: SearchResult | null
   hasMore: boolean
   loadingMore: boolean
   loadMoreFailed: boolean
@@ -45,39 +46,33 @@ function RoomLine({ room }: { room: SearchRoomSummary }) {
   )
 }
 
-/** Provider summaries as the Customer Portal shows them: no private data (PP-SEARCH-S02); more load on scroll (M02). */
-export function SearchResults({ results, hasMore, loadingMore, loadMoreFailed, onLoadMore }: SearchResultsProps) {
+/** The host as guests see them in search, with the matching rooms (PP-SEARCH-S02); more rooms load on scroll (M02). */
+export function SearchResults({ result, hasMore, loadingMore, loadMoreFailed, onLoadMore }: SearchResultsProps) {
   const sentinel = useLoadMoreSentinel({ enabled: hasMore && !loadingMore && !loadMoreFailed, onLoadMore })
-  if (results.length === 0) return <EmptyState title="No places match" description="Try fewer filters, another city or a shorter keyword." />
+  if (!result) return <EmptyState title="No rooms match" description="Try fewer filters, another city or a shorter keyword." />
   return (
     <section aria-label="Search results" className="flex flex-col gap-4">
-      <ul className="m-0 grid list-none gap-4 p-0 md:grid-cols-2">
-        {results.map((result) => (
-          <li key={result.providerId} className={cx(cardStyles.base, cardStyles.variants.flat, cardStyles.padding.md, 'flex flex-col gap-3')}>
-            <div className="flex items-start gap-3">
-              <Avatar name={result.name} imageUrl={result.logoUrl} size={48} />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <h3 className="m-0 font-display text-lg font-bold tracking-title">{result.name}</h3>
-                <span className="text-meta text-ink-3">{result.category}</span>
-                <RatingLine rating={result.rating} />
-              </div>
-            </div>
-            {result.amenities.length > 0 && <p className="m-0 text-meta text-ink-3">{result.amenities.map((code) => amenityLabels[code]).join(', ')}</p>}
-            {result.rooms.length > 0 && (
-              <ul aria-label={`Rooms at ${result.name}`} className="m-0 flex list-none flex-col gap-1.5 border-t border-dashed border-line p-0 pt-3">
-                {result.rooms.map((room) => (
-                  <RoomLine key={room.roomId} room={room} />
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+      <div className={cx(cardStyles.base, cardStyles.variants.flat, cardStyles.padding.md, 'flex flex-col gap-3')}>
+        <div className="flex items-start gap-3">
+          <Avatar name={result.name} imageUrl={result.logoUrl} size={48} />
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h3 className="m-0 font-display text-lg font-bold tracking-title">{result.name}</h3>
+            <span className="text-meta text-ink-3">{result.category}</span>
+            <RatingLine rating={result.rating} />
+          </div>
+        </div>
+        {result.amenities.length > 0 && <p className="m-0 text-meta text-ink-3">{result.amenities.map((code) => amenityLabels[code]).join(', ')}</p>}
+        <ul aria-label={`Rooms at ${result.name}`} className="m-0 flex list-none flex-col gap-1.5 border-t border-dashed border-line p-0 pt-3">
+          {result.rooms.map((room) => (
+            <RoomLine key={room.roomId} room={room} />
+          ))}
+        </ul>
+      </div>
       {hasMore && (
         <div ref={sentinel} className="flex flex-col items-center gap-2">
-          {loadMoreFailed && <p className="m-0 text-sm text-danger">More results couldn’t load.</p>}
+          {loadMoreFailed && <p className="m-0 text-sm text-danger">More rooms couldn’t load.</p>}
           <Button variant="secondary" onClick={onLoadMore} loading={loadingMore} loadingText="Loading…">
-            {loadMoreFailed ? 'Try again' : 'Show more'}
+            {loadMoreFailed ? 'Try again' : 'Show more rooms'}
           </Button>
         </div>
       )}

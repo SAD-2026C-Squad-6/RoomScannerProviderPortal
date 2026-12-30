@@ -149,6 +149,8 @@ export const requestPolicies = {
    * On RATINGS_UNAVAILABLE show "Ratings are unavailable right now." with a manual retry.
    */
   ratings: { timeoutMs: 20_000, retries: 0 },
+  /** Search asks CP for the rating inside the same call, so it can take just as long. */
+  search: { timeoutMs: 20_000, retries: 0 },
   /** Archive is documented as repeatable ("returns the current state"), so it may be resent. */
   archiveRoom: { idempotent: true },
   /** Archive and unarchive only set a flag, so resending them is safe. Approve and cancel are not resent. */

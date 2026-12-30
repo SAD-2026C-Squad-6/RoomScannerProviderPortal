@@ -11,11 +11,12 @@ export interface ArchivedRoomListProps {
   branches: readonly Branch[]
   hasMore: boolean
   loadingMore: boolean
+  loadMoreFailed: boolean
   onLoadMore: () => void
 }
 
 /** Rooms taken off sale, read-only (PP-ROOM-S04). */
-export function ArchivedRoomList({ rooms, branches, hasMore, loadingMore, onLoadMore }: ArchivedRoomListProps) {
+export function ArchivedRoomList({ rooms, branches, hasMore, loadingMore, loadMoreFailed, onLoadMore }: ArchivedRoomListProps) {
   if (rooms.length === 0) return <EmptyState title="No archived rooms" description="Rooms you archive show here, with the date they came off sale." />
   const branchOf = (id: string) => branches.find((branch) => branch.id === id)
   return (
@@ -38,9 +39,14 @@ export function ArchivedRoomList({ rooms, branches, hasMore, loadingMore, onLoad
         })}
       </ul>
       {hasMore && (
-        <div className="flex justify-center border-t-[1.5px] border-ink p-4">
+        <div className="flex flex-col items-center gap-2 border-t-[1.5px] border-ink p-4">
+          {loadMoreFailed && (
+            <p role="alert" className="m-0 text-sm text-danger">
+              More rooms couldn’t load.
+            </p>
+          )}
           <Button variant="secondary" onClick={onLoadMore} loading={loadingMore} loadingText="Loading…">
-            Show more
+            {loadMoreFailed ? 'Try again' : 'Show more rooms'}
           </Button>
         </div>
       )}
