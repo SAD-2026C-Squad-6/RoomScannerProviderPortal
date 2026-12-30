@@ -69,7 +69,7 @@ function toSellable(dto: SellableSnapshot): Sellable {
 }
 
 export function toRoomDetails(dto: RoomDetail): RoomDetails {
-  return { ...toRoom(dto), sellable: dto.sellable ? toSellable(dto.sellable) : null, sellableUnavailable: dto.sellableStatus === 'UNAVAILABLE' }
+  return { ...toRoom(dto), sellable: dto.sellable ? toSellable(dto.sellable) : null }
 }
 
 export function toArchivedRoom(dto: ArchivedRoomDto): ArchivedRoom {

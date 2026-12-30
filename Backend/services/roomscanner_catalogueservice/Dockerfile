@@ -27,9 +27,6 @@ RUN addgroup -S spring && adduser -S spring -G spring
 RUN mkdir -p /var/log/catalogue && chown spring:spring /var/log/catalogue
 ENV CATALOGUE_LOG_FILE=/var/log/catalogue/catalogue.log
 
-# Room images when IMAGE_STORAGE is local (development only); mount a volume here to keep them
-RUN mkdir -p /var/lib/catalogue/images && chown spring:spring /var/lib/catalogue/images
-ENV IMAGE_LOCAL_DIR=/var/lib/catalogue/images
 USER spring:spring
 
 # Copy only the built JAR from the build stage

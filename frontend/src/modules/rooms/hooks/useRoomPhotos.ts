@@ -43,8 +43,9 @@ export function useRoomPhotos({ room, onChanged, onConflict }: UseRoomPhotosOpti
   const [note, setNote] = useState<string | null>(null)
   const [errors, setErrors] = useState<string[]>([])
 
+  // The cover is shown large, where the 400-pixel thumbnail would look blurry
   const images: UploaderImage[] = [
-    ...room.photos.map((photo, index) => ({ id: photo.id, url: photo.thumbnailUrl, alt: `Photo ${index + 1} of ${room.name}` })),
+    ...room.photos.map((photo, index) => ({ id: photo.id, url: index === 0 ? photo.fullUrl : photo.thumbnailUrl, alt: `Photo ${index + 1} of ${room.name}` })),
     ...uploading,
   ]
 

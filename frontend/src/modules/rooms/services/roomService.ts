@@ -1,8 +1,8 @@
 /** Catalogue room calls. The only rooms code that knows room URLs and DTOs. */
-import { endpoints } from '@/config/endpoints'
+import { endpoints, requestPolicies } from '@/config/endpoints'
 import type { ArchivedRoom as ArchivedRoomDto, ArchivedRoomPage as ArchivedRoomPageDto, CreateRoomRequest, ListingRoom, ListingRoomImages, ListingRoomPage, PatchRoomRequest, ReorderImagesRequest, RoomDetail } from '@/shared/contract'
 import { toFormRejection, type RejectionRules } from '@/shared/errors'
-import { ApiErrorCode, http, isApiError } from '@/shared/http'
+import { ApiError, ApiErrorCode, http, isApiError } from '@/shared/http'
 
 import { PhotoRejection, RoomConflict, type PhotoRejectionReason } from '../errors'
 import type { ArchivedRoom, ArchivedRoomPage, NewRoom, Room, RoomChanges, RoomDetails, RoomPage, RoomPhoto } from '../types'
@@ -10,9 +10,16 @@ import { toArchivedRoom, toRoom, toRoomDetails, toRoomPhotos } from './mappers'
 
 const ROOM_PAGE_SIZE = 20
 
-/** Wire field → AddRoomForm field. */
+/** Wire field → AddRoomForm field. Catalogue names a refused field by its path in the request body. */
 const createRejections: RejectionRules = {
-  fieldNames: { roomType: 'type', 'sellable.nightlyRate': 'price', 'sellable.baseQuantity': 'units', 'sellable.packageId': 'request' },
+  fieldNames: {
+    roomType: 'type',
+    'sellable.nightlyRate.amount': 'price',
+    'sellable.nightlyRate.currency': 'price', // the form has no currency field, so show it under the price
+    'sellable.baseQuantity': 'units',
+  },
+  // The key was used with other details: an earlier try, whose reply got lost, did save the room
+  codes: { VERSION_CONFLICT: { message: 'This room was already saved with the details you entered first. Reload the page to see it.' } },
 }
 
 /** Archiving finishes in Booking: done at once, or pending while Booking closes the room. */
@@ -54,9 +61,9 @@ export const roomService = {
 
   /**
    * Saves the room; Booking then accepts or refuses its price and units, so it starts as
-   * "setting-up" (PP-ROOM-S02). Not safe to repeat: a retry could add a second room.
+   * "setting-up" (PP-ROOM-S02). Repeating it with the same key adds the room only once.
    */
-  async createRoom(room: NewRoom): Promise<Room> {
+  async createRoom(room: NewRoom, createKey: string): Promise<Room> {
     const body: CreateRoomRequest = {
       name: room.name,
       roomType: room.type,
@@ -65,7 +72,7 @@ export const roomService = {
       sellable: { nightlyRate: room.nightlyRate, baseQuantity: room.units },
     }
     try {
-      return toRoom(await http.post<ListingRoom>(endpoints.catalogue.branchRooms(room.branchId), body))
+      return toRoom(await http.post<ListingRoom>(endpoints.catalogue.branchRooms(room.branchId), body, { headers: { 'Idempotency-Key': createKey } }))
     } catch (error) {
       throw toFormRejection(error, createRejections)
     }
@@ -96,7 +103,13 @@ export const roomService = {
 
   /** The room with Booking's read-only price, units and discount (PP-ROOM-S03). */
   async getRoomDetails(roomId: string, signal?: AbortSignal): Promise<RoomDetails> {
-    return toRoomDetails(await http.get<RoomDetail>(endpoints.catalogue.room(roomId), { signal }))
+    try {
+      return toRoomDetails(await http.get<RoomDetail>(endpoints.catalogue.room(roomId), { signal }))
+    } catch (error) {
+      // Catalogue answers 400 to an ID in the wrong format, e.g. from a cut-off link: that room isn't there either
+      if (isApiError(error) && error.status === 400) throw new ApiError({ kind: 'http', status: 404, code: ApiErrorCode.NOT_FOUND, message: 'Room not found.', cause: error })
+      throw error
+    }
   },
 
   /**
@@ -124,7 +137,7 @@ export const roomService = {
     const form = new FormData()
     form.append('file', file)
     try {
-      return toRoomPhotosResult(await http.post<ListingRoomImages>(endpoints.catalogue.roomImages(roomId), form))
+      return toRoomPhotosResult(await http.post<ListingRoomImages>(endpoints.catalogue.roomImages(roomId), form, requestPolicies.imageUpload))
     } catch (error) {
       const reason = photoReason(error)
       throw reason ? new PhotoRejection(file.name, reason, { cause: error }) : error

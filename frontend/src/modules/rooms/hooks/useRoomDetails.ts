@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react'
 import { invalidateQueries, useApiQuery } from '@/shared/hooks'
 
 import { roomService } from '../services'
-import type { Room, RoomDetails, RoomPhoto } from '../types'
+import type { Room, RoomDetails, RoomPhoto, Sellable } from '../types'
 import { roomsKeys } from './keys'
 
 /** One room with Booking's price, units and discount (PP-ROOM-S03). */
@@ -30,6 +30,12 @@ export function useRoomDetails(roomId: string) {
     [setData],
   )
 
+  /** After the price could be read after all. Only the price, so details being edited stay as they are. */
+  const applyPrice = useCallback(
+    (sellable: Sellable) => setData((current) => (current?.id === roomId ? { ...current, sellable } : current)),
+    [roomId, setData],
+  )
+
   /** Reads the latest room (after a version conflict) and hands it back so a form can restart from it. */
   const reload = useCallback(async (): Promise<RoomDetails | undefined> => {
     setReloading(true)
@@ -44,5 +50,5 @@ export function useRoomDetails(roomId: string) {
     }
   }, [roomId, setData])
 
-  return { ...query, applySaved, applyPhotos, reload, reloading }
+  return { ...query, applySaved, applyPhotos, applyPrice, reload, reloading }
 }

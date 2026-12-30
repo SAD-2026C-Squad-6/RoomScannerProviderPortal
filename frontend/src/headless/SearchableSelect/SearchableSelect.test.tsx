@@ -38,6 +38,21 @@ describe('useSearchableSelect', () => {
     expect(result.current.matches).toHaveLength(3)
   })
 
+  it('puts labels that start with the typed text first', () => {
+    const cities: SearchableOption<string>[] = [
+      { value: 'AU-DRW', label: 'Darwin', description: 'Australia' },
+      { value: 'VN-DLI', label: 'Đà Lạt', description: 'Vietnam' },
+      { value: 'VN-DAD', label: 'Da Nang', description: 'Vietnam' },
+    ]
+    const { result } = renderHook(() => useSearchableSelect(cities))
+    act(() => result.current.setQuery('da n'))
+    expect(result.current.matches.map((option) => option.label)).toEqual(['Da Nang', 'Darwin', 'Đà Lạt'])
+    act(() => result.current.setQuery('da l'))
+    expect(result.current.matches.map((option) => option.label)).toEqual(['Đà Lạt', 'Darwin'])
+    act(() => result.current.setQuery('da'))
+    expect(result.current.matches.map((option) => option.label)).toEqual(['Darwin', 'Đà Lạt', 'Da Nang'])
+  })
+
   it('caps the number of matches', () => {
     const { result } = renderHook(() => useSearchableSelect(countries, 2))
     expect(result.current.matches).toHaveLength(2)

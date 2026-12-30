@@ -1018,8 +1018,8 @@ Stripe calls this endpoint after a payment. **The frontend never calls it.** It 
 Branches, rooms, amenities and room images. Price, quantity, availability and discounts belong to Booking and payment.
 
 - **Contract:** [SwaggerHub](https://app.swaggerhub.com/apis-docs/rmit-271/roomscanner-provider-portal-frontend-api/1.0.0-draft) has every request and reply with examples. This page covers how the service behaves and where it still differs from the contract.
-- **Local address:** `http://localhost:8081`. Once the API Gateway exists, call the gateway instead. The paths are the same.
-- **Who is calling:** every endpoint except `GET /reference-data` needs the header `X-Provider-Id: <provider UUID>`. The gateway will set it from the signed-in account; until then, send it yourself.
+- **Address:** call the API Gateway, `http://localhost:8080`. For a local test the service itself is at `http://localhost:8081`, with the same paths.
+- **Who is calling:** every endpoint except `GET /reference-data` needs a signed-in provider. The API Gateway checks the access token and passes the provider's ID on in the header `X-Provider-Id`. Only when calling the service directly, send that header yourself.
 - **Format:** JSON, except image upload (`multipart/form-data`).
 - **Tracing a call:** send `X-Correlation-Id` (up to 64 letters, digits, `.`, `_`, `:` or `-`) and every log line of that request carries it. Without one, the service makes one. Either way the reply returns it in the same header, so an error in the frontend can be matched to the service's log.
 
@@ -1118,7 +1118,6 @@ Added here, still to be added to the contract:
 In the contract, but not complete here yet:
 
 - `providerCategory` is `null` until the provider's profile arrives from the Account Service (#106).
-- `thumbnailUrl` and `fullUrl` are `https://` links only when the service runs with Cloudinary. Without it they are paths on this service, so add the gateway's address in front. See [Image files](#image-files).
 - `sellable` on `GET /rooms/{roomId}` comes from Booking and payment's read model (below). It is `null`, with `sellableStatus: UNAVAILABLE`, for a room that isn't `ACTIVE`, or when the read model has no price for it or doesn't answer.
 
 ### Room status
@@ -1195,20 +1194,13 @@ The header is optional, but without it every request creates something new.
 
 Each upload is saved in two sizes: a thumbnail (longest side 400 pixels) and a full size (1600 pixels). Small pictures aren't enlarged. Phone photos are turned the right way up, and hidden camera data, such as where the photo was taken, is removed.
 
-The database keeps only a storage key; the files live in the image storage, chosen with `IMAGE_STORAGE`:
+The database keeps only a storage key; the files live in Cloudinary. Links look like `https://res.cloudinary.com/{cloud}/image/upload/{folder}/{roomId}/{imageId}-thumb.jpg`, and the full size ends in `-full.jpg`. PNG pictures end in `.png`. Always use the links as they are in the reply; don't build them yourself.
 
-| `IMAGE_STORAGE` | Files are kept in | Links look like |
-|---|---|---|
-| `cloudinary` | Cloudinary, for the deployment | `https://res.cloudinary.com/{cloud}/image/upload/{folder}/{roomId}/{imageId}-thumb.jpg` |
-| `local` (default) | A folder on the machine, for development without an account | `/api/v1/catalogue/images/{roomId}/{imageId}/thumb` |
+**Set** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` and `CLOUDINARY_FOLDER` in `docker/catalogue/.env`. The first three are the same as in `docker/account/.env`. The service doesn't start if one is missing. Never commit them.
 
-The full size ends in `-full.jpg` or `/full`. Always use the links as they are in the reply; don't build them yourself.
+> **Give every database its own `CLOUDINARY_FOLDER`**, for example `room-photos-prod` or `room-photos-hung`. Every night at 03:30 the service deletes files in its folder that no image in its own database uses and that are older than a day. Two databases sharing a folder would delete each other's images.
 
-**For Cloudinary, set** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` and `CLOUDINARY_FOLDER` in `.env`. The service doesn't start if one is missing. Never commit them.
-
-> **Give every database its own `CLOUDINARY_FOLDER`**, for example `roomscanner-prod` or `roomscanner-hung`. Every night at 03:30 the service deletes files in its folder that no image in its own database uses and that are older than a day. Two databases sharing a folder would delete each other's images.
-
-If the storage is down, an upload answers 503 and nothing is saved. Existing images keep loading.
+If Cloudinary is down, an upload answers 503 and nothing is saved. Existing images keep loading.
 
 Images uploaded before this change (kept in the database until then) are removed by the migration, so upload them again.
 
@@ -1459,7 +1451,6 @@ The request takes the fields of `catalogue.search` plus `providerId`, which is r
 - Rooms come best match first, then the cheapest. `images` are in display order, the cover first.
 - An unknown provider, or one with no room on sale at all, gets `NOT_FOUND`. A provider with nothing free for the dates, or nothing that matches, gets an empty list.
 - `premiumDiscount` is `null` without a package. It is for display only: Booking and payment works out what a premium customer pays.
-- CP can only open the images when `IMAGE_STORAGE=cloudinary`. With `local`, the addresses point at the Catalogue itself.
 
 **`event.favorited`: two providers for an event**
 

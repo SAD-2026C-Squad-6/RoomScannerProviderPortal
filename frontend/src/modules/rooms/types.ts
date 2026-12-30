@@ -116,9 +116,8 @@ export interface Sellable {
 }
 
 export interface RoomDetails extends Room {
-  /** Null while Booking hasn't answered, or when it can't be read (see sellableUnavailable). */
+  /** Null for a room that isn't on sale, and for one on sale while Booking's copy can't be read. */
   sellable: Sellable | null
-  sellableUnavailable: boolean
 }
 
 /** What a host can change on a room (the contract's PatchRoomRequest). */

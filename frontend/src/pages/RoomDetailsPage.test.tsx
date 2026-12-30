@@ -1,8 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import { db, mockTiming } from '@/mocks'
+import { invalidateQueries } from '@/shared/hooks'
 import { authorizeMockApi, http, HttpResponse, mockServer, setupMockApi } from '@/test/mockApi'
 
 import RoomDetailsPage from './RoomDetailsPage'
@@ -65,7 +66,9 @@ describe('RoomDetailsPage', () => {
   it('changes the room’s Premium discount package from its page (PP-DISCOUNT-S01)', async () => {
     renderPage()
     const card = await screen.findByRole('region', { name: 'Discount for Premium members' })
-    await userEvent.click(await within(card).findByRole('button', { name: /Discount package/ }))
+    const picker = await within(card).findByRole('button', { name: /Discount package/ })
+    await waitFor(() => expect(picker).toBeEnabled()) // once the packages are loaded
+    await userEvent.click(picker)
     await userEvent.click(screen.getByRole('option', { name: /Long Stay −15%/ }))
     // A save, then the room and policies read again: allow for a busy test run.
     expect(await within(card).findByText('Deluxe Double is on Long Stay −15% for Premium members.', {}, { timeout: 3000 })).toBeInTheDocument()
@@ -73,22 +76,40 @@ describe('RoomDetailsPage', () => {
     expect(mockRoom('r-deluxe').packageId).toBe('p-longstay')
   })
 
-  it('shows the discounted price beside the full one', async () => {
+  it('shows the full price first, then what Premium members pay (PP-DISCOUNT-S01)', async () => {
     renderPage()
     const price = await screen.findByRole('region', { name: 'What guests pay a night' })
-    expect(price).toHaveTextContent('$140')
-    expect(price).toHaveTextContent('Full price $155.56')
-    expect(price).toHaveTextContent('Winter Saver −10% is on.')
+    expect(price).toHaveTextContent('$155.56Premium members pay $140 with Winter Saver.')
   })
 
-  it('says when Booking can’t be read', async () => {
-    mockServer.use(
-      http.get('/api/v1/catalogue/rooms/:roomId', ({ params }) =>
-        HttpResponse.json({ ...mockRoom(String(params.roomId)), sellable: null, sellableStatus: 'UNAVAILABLE' }),
-      ),
-    )
+  it('asks for a missing price again, and leaves the details being edited alone', async () => {
+    const sellable = mockRoom('r-deluxe').sellable
+    mockRoom('r-deluxe').sellable = null
     renderPage()
-    expect(await screen.findByText(/can’t be shown right now/)).toBeInTheDocument()
+    const price = await screen.findByRole('region', { name: 'What guests pay a night' })
+    expect(price).toHaveTextContent('The price and units can’t be shown right now. The room is still on sale.')
+    await userEvent.type(await screen.findByLabelText('Room name'), ' Plus')
+
+    await userEvent.click(within(price).getByRole('button', { name: 'Try again' }))
+    expect(await within(price).findByText('The price and units still can’t be shown. Try again in a few minutes.')).toBeInTheDocument()
+
+    mockRoom('r-deluxe').sellable = sellable
+    await userEvent.click(within(price).getByRole('button', { name: 'Try again' }))
+    expect(await within(price).findByText('$155.56')).toBeInTheDocument()
+    expect(within(price).queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Room name')).toHaveValue('Deluxe Double Plus')
+  })
+
+  it.each([
+    ['being set up', { status: 'DRAFT' }, 'The price and units show here once the room is on sale.'],
+    ['refused', { status: 'DRAFT', statusReason: 'The price must be in USD.' }, 'There is no price to show, because this room isn’t on sale.'],
+    ['being archived', { status: 'ARCHIVE_PENDING' }, 'There is no price to show, because this room is being archived.'],
+  ] as const)('says why a room %s has no price', async (_state, changes, text) => {
+    Object.assign(mockRoom('r-deluxe'), changes)
+    renderPage()
+    const price = await screen.findByRole('region', { name: 'What guests pay a night' })
+    expect(price).toHaveTextContent(text)
+    expect(within(price).queryByRole('button')).not.toBeInTheDocument()
   })
 
   it('saves only what changed, with the version (PP-ROOM-S03, M01)', async () => {
@@ -127,6 +148,27 @@ describe('RoomDetailsPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Load latest version' }))
     await waitFor(() => expect(screen.getByLabelText('Room name')).toHaveValue('Renamed Elsewhere'))
     expect(screen.queryByText('Someone saved this room while you were editing.')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['being set up', { status: 'DRAFT' }, 'We’re still setting up this room. Wait a moment while it’s being processed, then you can change its details.'],
+    ['refused', { status: 'DRAFT', statusReason: 'The price must be in USD.' }, 'This room isn’t on sale, so its details can’t be changed. Add it again as a new room.'],
+    ['being archived', { status: 'ARCHIVE_PENDING' }, 'This room is being archived and can no longer change.'],
+  ] as const)('locks the details of a room %s, and says why', async (_state, changes, text) => {
+    Object.assign(mockRoom('r-deluxe'), changes)
+    renderPage()
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.getByLabelText('Room name')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  })
+
+  it('unlocks the details once the room is on sale', async () => {
+    mockRoom('r-deluxe').status = 'DRAFT'
+    renderPage()
+    expect(await screen.findByLabelText('Room name')).toBeDisabled()
+    mockRoom('r-deluxe').status = 'ACTIVE'
+    act(() => invalidateQueries(['catalogue', 'rooms']))
+    await waitFor(() => expect(screen.getByLabelText('Room name')).toBeEnabled())
   })
 
   it('makes a photo the cover and keeps the version in step for the next save (PP-ROOM-S05)', async () => {
@@ -169,5 +211,15 @@ describe('RoomDetailsPage', () => {
   it('explains a room that isn’t in the catalogue', async () => {
     renderPage('r-nope')
     expect(await screen.findByRole('link', { name: 'All rooms' })).toHaveAttribute('href', '/rooms')
+  })
+
+  it('says the same for a cut-off link, which the Catalogue answers with a 400', async () => {
+    mockServer.use(
+      http.get('/api/v1/catalogue/rooms/:roomId', () =>
+        HttpResponse.json({ code: 'INVALID_REQUEST', message: 'The value of ‘roomId’ has the wrong format.', details: [{ field: 'roomId', issue: 'The value has the wrong format' }] }, { status: 400 }),
+      ),
+    )
+    renderPage('4ebc68d9')
+    expect(await screen.findByRole('heading', { name: 'This room isn’t in your catalogue' })).toBeInTheDocument()
   })
 })

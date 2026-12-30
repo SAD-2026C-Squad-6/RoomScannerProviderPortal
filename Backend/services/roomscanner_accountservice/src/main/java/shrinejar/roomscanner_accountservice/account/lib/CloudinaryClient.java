@@ -81,6 +81,7 @@ public class CloudinaryClient {
         String storageKey = FOLDER + UUID.randomUUID();
         MultiValueMap<String, Object> form = buildSignedForm(Map.of(
             "public_id", storageKey,
+            "asset_folder", "provider-logos",   // the folder shown in the Cloudinary console
             "transformation", RESIZE,
             "format", FORMAT));
         form.add("file", new ByteArrayResource(image) {

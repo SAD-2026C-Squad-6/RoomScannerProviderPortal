@@ -4,7 +4,7 @@ import java.util.Optional;
 
 import shrinejar.roomscanner_catalogueservice.image.helper.ImageTypes;
 
-/** How both adapters name the two files of a storage key: "{key}-thumb" and "{key}-full". */
+/** Names the two files of a storage key: "{key}-thumb" and "{key}-full". */
 final class FileNames {
 
     private static final String THUMB = "-thumb";

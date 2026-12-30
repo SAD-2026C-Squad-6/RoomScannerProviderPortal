@@ -26,8 +26,7 @@ services:
       READ_MODEL_REDIS_PORT: ${READ_MODEL_REDIS_PORT:-6379}
       SPRING_DATA_REDIS_USERNAME: ${CATALOGUE_READ_MODEL_USERNAME:-}
       SPRING_DATA_REDIS_PASSWORD: ${CATALOGUE_READ_MODEL_PASSWORD:-}
-      # Room images: "cloudinary" in deployment; "local" keeps them in the volume below and needs no account
-      IMAGE_STORAGE: ${IMAGE_STORAGE:-local}
+      # Room images are kept in Cloudinary: the service does not start without these four
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
@@ -39,8 +38,6 @@ services:
       EUREKA_INSTANCE_PREFERIPADDRESS: "true"
       # The address the gateway uses to reach this service
       EUREKA_INSTANCE_IPADDRESS: ${CATALOGUE_HOST:-catalogue-service}
-    volumes:
-      - catalogue_images:/var/lib/catalogue/images
     depends_on:
       catalogue-db:
         condition: service_healthy
@@ -67,9 +64,6 @@ services:
     healthcheck: *postgres-healthcheck
     networks:
       - app-net
-
-volumes:
-  catalogue_images:
 
 networks:
   app-net:

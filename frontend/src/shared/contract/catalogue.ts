@@ -50,7 +50,8 @@ export interface ListingBranch {
   cityName: string
   countryCode: BranchCountry
   timeZone: string
-  providerCategory: ProviderCategory
+  /** Null until the host has chosen a business type on their profile. */
+  providerCategory: ProviderCategory | null
   version: number
   createdAt: UtcTimestamp
   updatedAt: UtcTimestamp
@@ -82,7 +83,8 @@ export interface ListingRoom {
   status: RoomStatus
   /** Why Booking refused a DRAFT, otherwise null. */
   statusReason: string | null
-  providerCategory: ProviderCategory
+  /** Null until the host has chosen a business type on their profile. */
+  providerCategory: ProviderCategory | null
   version: number
   createdAt: UtcTimestamp
   updatedAt: UtcTimestamp

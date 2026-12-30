@@ -21,7 +21,7 @@ class CorsConfig {
         CorsConfiguration rules = new CorsConfiguration();
         rules.setAllowedOrigins(properties.allowedOrigins());
         rules.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
-        rules.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        rules.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
         rules.setExposedHeaders(List.of("Retry-After")); 
         rules.setAllowCredentials(true);
         rules.setMaxAge(Duration.ofHours(1));

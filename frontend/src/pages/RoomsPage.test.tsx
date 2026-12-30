@@ -64,6 +64,13 @@ describe('RoomsPage', () => {
     expect(await screen.findByRole('link', { name: 'Add photos to Attic Single' })).toHaveAttribute('href', '/rooms/r-attic')
   })
 
+  it('doesn’t offer to add photos to a room that is still being set up', async () => {
+    db.rooms.find((room) => room.roomId === 'r-attic')!.status = 'DRAFT'
+    renderPage('/rooms?branch=b-dalat')
+    expect(await screen.findByText('No photos yet')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Add photos to Attic Single' })).not.toBeInTheDocument()
+  })
+
   it('adds a room, waits for it to go on sale, and marks it New (PP-ROOM-S02)', async () => {
     renderPage('/rooms?branch=b-hoian')
     await userEvent.click(await screen.findByRole('button', { name: 'Add room' }))
@@ -76,6 +83,21 @@ describe('RoomsPage', () => {
     expect(await screen.findByText('Garden Twin is on sale at Sunrise Hoi An. Add photos so guests can see it.', {}, { timeout: 4000 })).toBeInTheDocument()
     expect(await roomNames()).toContain('Garden TwinNew')
     expect(screen.queryByRole('button', { name: 'Save room' })).not.toBeInTheDocument()
+  })
+
+  it('keeps adding a new room’s photos while the host opens another form (PP-ROOM-S05)', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:preview')
+    URL.revokeObjectURL = vi.fn()
+    renderPage('/rooms?branch=b-hoian')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add room' }))
+    await userEvent.upload(await screen.findByLabelText(/Add photos/), new File(['x'], 'front.jpg', { type: 'image/jpeg' }))
+    await userEvent.type(screen.getByLabelText('Room name'), 'Garden Twin')
+    await userEvent.type(screen.getByLabelText('Price a night (USD)'), '40')
+    await userEvent.click(screen.getByRole('button', { name: 'Save room' }))
+    expect(await screen.findByText(/Garden Twin is saved/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add branch' }))
+    expect(await screen.findByText('Garden Twin is on sale at Sunrise Hoi An with 1 photo.', {}, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.getByLabelText('Branch name')).toBeInTheDocument()
   })
 
   it('opens Add room for a branch just added', async () => {
@@ -133,6 +155,26 @@ describe('RoomsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Add your first branch' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Add room' })).not.toBeInTheDocument()
+  })
+
+  it('says when more rooms don’t load, keeps the ones shown, and tries again', async () => {
+    let down = true
+    mockServer.use(
+      http.get('/api/v1/catalogue/rooms', ({ request }) => {
+        if (!new URL(request.url).searchParams.has('cursor')) return HttpResponse.json({ items: db.rooms.slice(0, 2), nextCursor: 'next' })
+        if (down) return HttpResponse.json({ code: 'SERVICE_UNAVAILABLE', message: 'Down' }, { status: 503 })
+        return HttpResponse.json({ items: db.rooms.slice(2, 3), nextCursor: null })
+      }),
+    )
+    renderPage()
+    await userEvent.click(await screen.findByRole('button', { name: 'Show more rooms' }))
+    expect(await screen.findByRole('alert', {}, { timeout: 8000 })).toHaveTextContent('More rooms couldn’t load.')
+    expect(await roomNames()).toHaveLength(2)
+
+    down = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(async () => expect(await roomNames()).toHaveLength(3))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('offers Try again when branches don’t load', async () => {

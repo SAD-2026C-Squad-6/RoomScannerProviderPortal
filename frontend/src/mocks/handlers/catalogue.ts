@@ -32,7 +32,7 @@ function toListing({ sellable: _sellable, packageId: _packageId, ...room }: Mock
 
 /** Booking's discount snapshot follows the package on the room (mock: always up to date). */
 function toDetail(room: MockRoom): RoomDetail {
-  if (!room.sellable) return { ...toListing(room), sellable: null }
+  if (room.status !== 'ACTIVE' || !room.sellable) return { ...toListing(room), sellable: null, sellableStatus: 'UNAVAILABLE' }
   const pkg = room.packageId ? db.discounts.find((entry) => entry.packageId === room.packageId && entry.status === 'ACTIVE') : undefined
   const discount = pkg ? { packageId: pkg.packageId, name: pkg.name, type: pkg.type, value: pkg.value, currency: pkg.currency, effectiveUntil: null } : null
   return { ...toListing(room), sellable: { ...room.sellable, discount } }
@@ -133,7 +133,7 @@ export const catalogueHandlers = [
     const body = (await readJson<CreateRoomRequest>(request)) ?? {}
     const issues = roomIssues(body, false)
     const rate = body.sellable?.nightlyRate
-    if (!rate || !Number.isInteger(rate.amount) || rate.amount < 0) issues.push({ field: 'sellable.nightlyRate', issue: 'Enter a price.' })
+    if (!rate || !Number.isInteger(rate.amount) || rate.amount < 0) issues.push({ field: 'sellable.nightlyRate.amount', issue: 'Enter a price.' })
     if (!Number.isInteger(body.sellable?.baseQuantity) || body.sellable!.baseQuantity < 1)
       issues.push({ field: 'sellable.baseQuantity', issue: 'At least 1 unit.' })
     if (issues.length) return apiError(400, 'INVALID_REQUEST', 'Some details are not valid.', issues)

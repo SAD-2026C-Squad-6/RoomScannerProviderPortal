@@ -9,7 +9,7 @@ export interface NewRoomNoteProps {
   branches: readonly Branch[]
 }
 
-/** One line under the page title saying where a just-saved room is (design "Success: New room"). */
+/** One line per room under the page title, saying where a just-saved room is (design "Success: New room"). */
 export function NewRoomNote({ progress, branches }: NewRoomNoteProps) {
   const { room } = progress
   const at = branches.find((branch) => branch.id === room.branchId)?.name
@@ -32,7 +32,7 @@ export function NewRoomNote({ progress, branches }: NewRoomNoteProps) {
       text = `${room.name} isn’t on sale. ${room.statusReason ?? 'Its price or units were refused.'}`
       break
     default:
-      text = `${room.name} is saved and still being set up. Check back in a minute.`
+      text = `${room.name} is saved and still being set up. Check back in a minute${progress.photosLeft > 0 ? ', then add its photos on the room’s page' : ''}.`
   }
-  return <span className={cx(progress.stage === 'refused' && 'text-danger')}>{text}</span>
+  return <span className={cx('block', progress.stage === 'refused' && 'text-danger')}>{text}</span>
 }

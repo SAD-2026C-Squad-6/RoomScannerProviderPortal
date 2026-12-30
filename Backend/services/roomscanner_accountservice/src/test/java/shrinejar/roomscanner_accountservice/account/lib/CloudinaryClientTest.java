@@ -52,8 +52,9 @@ class CloudinaryClientTest {
         assertThat(key).matches("provider-logos/[0-9a-f-]{36}");
         assertThat(sentBody).contains("image-bytes").doesNotContain("my-secret");
         assertThat(readField("public_id")).isEqualTo(key);
+        assertThat(readField("asset_folder")).isEqualTo("provider-logos");
         assertThat(readField("api_key")).isEqualTo("my-key");
-        assertThat(readField("signature")).isEqualTo(sha1("format=webp&public_id=" + key + "&timestamp=" + readField("timestamp")
+        assertThat(readField("signature")).isEqualTo(sha1("asset_folder=provider-logos&format=webp&public_id=" + key + "&timestamp=" + readField("timestamp")
             + "&transformation=c_limit,h_256,q_80,w_256" + "my-secret"));
     }
 

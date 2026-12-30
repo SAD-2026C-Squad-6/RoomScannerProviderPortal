@@ -12,7 +12,11 @@ import { toBranch, toCatalogueReference } from './mappers'
 const BRANCH_PAGE_SIZE = 50
 const MAX_BRANCH_PAGES = 20
 
-const branchRejections: RejectionRules = { fieldNames: { cityId: 'city' } }
+const branchRejections: RejectionRules = {
+  fieldNames: { cityId: 'city' },
+  // The key was used with other details: an earlier try, whose reply got lost, did save the branch
+  codes: { VERSION_CONFLICT: { message: 'This branch was already saved with the details you entered first. Reload the page to see it.' } },
+}
 
 export const catalogueService = {
   async getReference(signal?: AbortSignal): Promise<CatalogueReference> {
@@ -34,11 +38,14 @@ export const catalogueService = {
     return branches
   },
 
-  /** PP-ROOM-S01. Rejects with a FormRejection naming the form's fields (name, city, address). */
-  async createBranch(branch: NewBranch): Promise<Branch> {
+  /**
+   * PP-ROOM-S01. Rejects with a FormRejection naming the form's fields (name, city, address).
+   * Repeating it with the same key adds the branch only once.
+   */
+  async createBranch(branch: NewBranch, createKey: string): Promise<Branch> {
     const body: CreateBranchRequest = { name: branch.name, address: branch.address, cityId: branch.cityId }
     try {
-      return toBranch(await http.post<ListingBranch>(endpoints.catalogue.branches, body))
+      return toBranch(await http.post<ListingBranch>(endpoints.catalogue.branches, body, { headers: { 'Idempotency-Key': createKey } }))
     } catch (error) {
       throw toFormRejection(error, branchRejections)
     }

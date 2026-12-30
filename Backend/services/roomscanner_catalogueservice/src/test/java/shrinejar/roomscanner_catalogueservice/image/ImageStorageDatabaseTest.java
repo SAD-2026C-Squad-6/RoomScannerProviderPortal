@@ -12,17 +12,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 
-import java.nio.file.Path;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -37,7 +36,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import shrinejar.roomscanner_catalogueservice.image.dto.ImageResultStatus;
-import shrinejar.roomscanner_catalogueservice.image.storage.ImageStorage;
 import shrinejar.roomscanner_catalogueservice.image.storage.ImageStorageException;
 import shrinejar.roomscanner_catalogueservice.shared.web.ApiPaths;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
@@ -48,13 +46,11 @@ import tools.jackson.databind.json.JsonMapper;
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = { "app.outbox.relay-enabled=false", "spring.kafka.listener.auto-startup=false" })
 @AutoConfigureMockMvc
+@Import(MemoryImageStorage.class)
 class ImageStorageDatabaseTest {
 
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
-
-    @TempDir
-    private static Path images;
 
     @Autowired
     private MockMvc mockMvc;
@@ -75,7 +71,7 @@ class ImageStorageDatabaseTest {
     private PlatformTransactionManager transactions;
 
     @MockitoSpyBean
-    private ImageStorage imageStorage;
+    private MemoryImageStorage imageStorage;
 
     private final UUID provider = UUID.randomUUID();
     private final UUID room = UUID.randomUUID();
@@ -85,7 +81,6 @@ class ImageStorageDatabaseTest {
         registry.add("app.db.url", POSTGRES::getJdbcUrl);
         registry.add("app.db.username", POSTGRES::getUsername);
         registry.add("app.db.password", POSTGRES::getPassword);
-        registry.add("app.images.local.directory", images::toString);
     }
 
     @BeforeEach
@@ -147,7 +142,7 @@ class ImageStorageDatabaseTest {
         read(200, delete(roomUrl("/images/" + imageId)));
         assertThat(rows()).isZero();
         verify(imageStorage).delete(keyOf(image));
-        assertThat(call(get(image.get("fullUrl").asString())).getStatus()).isEqualTo(404);
+        assertThat(load(image, "fullUrl")).isNull();
     }
 
     // The storage calls both files old, so only the rows decide which one goes
@@ -162,12 +157,6 @@ class ImageStorageDatabaseTest {
         verify(imageStorage).delete(orphan);
         verify(imageStorage, never()).delete(keyOf(image));
         assertThat(load(image, "fullUrl")).isNotEmpty();
-    }
-
-    @Test
-    void aLocalFileAddressTakesOnlyIds() throws Exception {
-        assertThat(call(get(ApiPaths.CATALOGUE + "/images/{room}/{file}/full", room, "pom.xml")).getStatus()).isEqualTo(400);
-        assertThat(call(get(ApiPaths.CATALOGUE + "/images/{room}/{file}/full", room, UUID.randomUUID())).getStatus()).isEqualTo(404);
     }
 
     // ---------- Helpers ----------
@@ -188,12 +177,8 @@ class ImageStorageDatabaseTest {
         return db.sql("SELECT count(*) FROM room_image WHERE room_id = ?").param(room).query(Integer.class).single();
     }
 
-    // As a browser does: no provider header
-    private byte[] load(JsonNode image, String size) throws Exception {
-        MockHttpServletResponse response = mockMvc.perform(get(image.get(size).asString())).andReturn().getResponse();
-        assertThat(response.getStatus()).isEqualTo(200);
-        assertThat(response.getContentType()).isEqualTo(image.get("contentType").asString());
-        return response.getContentAsByteArray();
+    private byte[] load(JsonNode image, String size) {
+        return imageStorage.fileAt(image.get(size).asString());
     }
 
     private MockHttpServletResponse call(AbstractMockHttpServletRequestBuilder<?> request) throws Exception {

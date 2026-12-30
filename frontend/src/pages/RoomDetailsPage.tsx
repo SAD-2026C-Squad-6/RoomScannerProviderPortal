@@ -92,7 +92,7 @@ export default function RoomDetailsPage() {
                 <RoomBookingHistory roomId={room.id} />
               </div>
               <div className="flex flex-col gap-6">
-                <RoomPriceCard room={room} />
+                <RoomPriceCard room={room} onFound={details.applyPrice} />
                 {room.status === 'on-sale' && room.sellable && (
                   <RoomPackageCard roomId={room.id} roomName={room.name} packageId={room.sellable.discount?.packageId ?? null} price={room.sellable.pricePerNight} />
                 )}

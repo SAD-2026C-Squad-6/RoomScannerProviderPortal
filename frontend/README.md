@@ -185,7 +185,7 @@ http.get<RatingStatistics>(endpoints.ratings, { query: { scope: scopes.join(',')
 | Concern | Behaviour |
 |---|---|
 | URL | `env.gatewayUrl` (origin only, `VITE_GATEWAY_URL`) + full contract path (`/api/v1/...`). Endpoint builders URL-encode IDs. Array query values repeat the key (`amenities`); comma lists are joined by the caller (`scope`) |
-| Headers | Only `Accept` and the Bearer JWE (unless `auth: false`). The contract declares no custom headers, and sending extra ones cross-origin would also need the gateway's CORS to allow them |
+| Headers | `Accept` and the Bearer JWE (unless `auth: false`). Adding a branch or a room also sends `Idempotency-Key` (`useCreateKey`), so saving the form again never adds it twice. Any other header must first be allowed in the gateway's `CorsConfig` |
 | Concurrency | `version` goes **in the body** (PATCH room, PUT image order). A stale version returns 409 `VERSION_CONFLICT`: `error.isVersionConflict` |
 | Paging | Cursor-based: `{ cursor, limit ≤ 50 }` → `CursorPage<T>` `{ items, nextCursor }`. Pass `nextCursor` back until it is `null` |
 | Body | Objects as JSON. `FormData` sent as multipart (`file` field for room images) |

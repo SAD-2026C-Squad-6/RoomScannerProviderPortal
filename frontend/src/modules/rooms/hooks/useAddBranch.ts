@@ -1,6 +1,6 @@
 import { useForm } from '@/headless'
 import { toSubmitFailure } from '@/shared/errors'
-import { invalidateQueries } from '@/shared/hooks'
+import { invalidateQueries, useCreateKey } from '@/shared/hooks'
 import { validateRequired } from '@/utils/validation'
 
 import { catalogueService } from '../services'
@@ -21,6 +21,7 @@ interface UseAddBranchOptions {
 
 /** Add a branch in a sub-region city (PP-ROOM-S01). */
 export function useAddBranch({ branches, onAdded }: UseAddBranchOptions) {
+  const createKey = useCreateKey()
   return useForm<AddBranchValues>({
     initialValues: { name: '', city: null, address: '' },
     idPrefix: 'branch',
@@ -34,7 +35,7 @@ export function useAddBranch({ branches, onAdded }: UseAddBranchOptions) {
       address: (value) => validateRequired(value, 'Enter the street address guests arrive at.'),
     },
     onSubmit: async (values) => {
-      const branch = await catalogueService.createBranch({ name: values.name.trim(), address: values.address.trim(), cityId: values.city! })
+      const branch = await catalogueService.createBranch({ name: values.name.trim(), address: values.address.trim(), cityId: values.city! }, createKey)
       invalidateQueries(roomsKeys.branches)
       onAdded(branch)
     },

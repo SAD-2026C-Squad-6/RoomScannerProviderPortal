@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 
 import { invalidateQueries } from '@/shared/hooks'
 
@@ -11,42 +11,38 @@ export type NewRoomProgress =
   | { stage: 'adding-photos'; room: Room; done: number; total: number }
   | { stage: 'on-sale'; room: Room; photosAdded: number; photosFailed: string[] }
   | { stage: 'refused'; room: Room }
-  | { stage: 'still-setting-up'; room: Room }
+  | { stage: 'still-setting-up'; room: Room; photosLeft: number }
+
+const isWorking = ({ stage }: NewRoomProgress) => stage === 'setting-up' || stage === 'adding-photos'
 
 /**
- * Follows a just-saved room: waits for Booking to put it on sale (or refuse it), then adds the
- * photos picked in the form, which the Catalogue accepts only for rooms on sale.
+ * Follows just-saved rooms: waits for Booking to put each one on sale (or refuse it), then adds the
+ * photos picked in its form, which the Catalogue accepts only for rooms on sale. The photos exist
+ * only in this browser, so the work carries on while the host opens another form or page.
  */
 export function useNewRoomTracker({ intervalMs }: { intervalMs?: number } = {}) {
-  const [progress, setProgress] = useState<NewRoomProgress | null>(null)
-  const controller = useRef<AbortController | null>(null)
-  useEffect(() => () => controller.current?.abort(), [])
+  /** One entry per room, oldest first. */
+  const [rooms, setRooms] = useState<NewRoomProgress[]>([])
 
   const track = useCallback(
     async (room: Room, photos: readonly File[]) => {
-      controller.current?.abort()
-      const abort = new AbortController()
-      controller.current = abort
-      const update = (next: NewRoomProgress) => {
-        if (!abort.signal.aborted) setProgress(next)
-      }
-      update({ stage: 'setting-up', room })
+      const update = (next: NewRoomProgress) => setRooms((current) => current.map((entry) => (entry.room.id === room.id ? next : entry)))
+      setRooms((current) => [...current, { stage: 'setting-up', room }])
       invalidateQueries(roomsKeys.rooms)
       let settled: Room
       try {
-        settled = await roomService.waitUntilSettled(room.id, { signal: abort.signal, intervalMs })
+        settled = await roomService.waitUntilSettled(room.id, { intervalMs })
       } catch {
-        update({ stage: 'still-setting-up', room })
+        update({ stage: 'still-setting-up', room, photosLeft: photos.length })
         return
       }
       if (settled.status === 'refused') {
         update({ stage: 'refused', room: settled })
       } else if (settled.status !== 'on-sale') {
-        update({ stage: 'still-setting-up', room: settled })
+        update({ stage: 'still-setting-up', room: settled, photosLeft: photos.length })
       } else {
         const failed: string[] = []
         for (const [index, file] of photos.entries()) {
-          if (abort.signal.aborted) return
           update({ stage: 'adding-photos', room: settled, done: index, total: photos.length })
           try {
             await roomService.addPhoto(settled.id, file)
@@ -56,15 +52,13 @@ export function useNewRoomTracker({ intervalMs }: { intervalMs?: number } = {}) 
         }
         update({ stage: 'on-sale', room: settled, photosAdded: photos.length - failed.length, photosFailed: failed })
       }
-      if (!abort.signal.aborted) invalidateQueries(roomsKeys.rooms)
+      invalidateQueries(roomsKeys.rooms)
     },
     [intervalMs],
   )
 
-  const clear = useCallback(() => {
-    controller.current?.abort()
-    setProgress(null)
-  }, [])
+  /** Takes away the rooms that are done. One still being set up stays until it is. */
+  const clear = useCallback(() => setRooms((current) => current.filter(isWorking)), [])
 
-  return { progress, track, clear }
+  return { rooms, track, clear }
 }

@@ -76,9 +76,10 @@ class CloudinaryImageStorageTest {
         assertThat(calls).extracting(Call::uri).containsExactly("/v1_1/demo/image/upload", "/v1_1/demo/image/upload");
         Map<String, String> full = multipartFields(calls.get(0).body());
         assertThat(full).containsEntry("public_id", "roomscanner-test/room/image-full").containsEntry("api_key", "test-key")
-            .containsEntry("file", "large");
+            .containsEntry("asset_folder", "roomscanner-test").containsEntry("file", "large");
         assertThat(full.get("signature")).isEqualTo(CloudinaryImageStorage.sign(
-            Map.of("public_id", full.get("public_id"), "overwrite", full.get("overwrite"), "timestamp", full.get("timestamp")), SECRET));
+            Map.of("public_id", full.get("public_id"), "overwrite", full.get("overwrite"), "asset_folder", full.get("asset_folder"),
+                "timestamp", full.get("timestamp")), SECRET));
         assertThat(multipartFields(calls.get(1).body())).containsEntry("public_id", "roomscanner-test/room/image-thumb")
             .containsEntry("file", "small");
         assertThat(calls).noneMatch(call -> call.body().contains(SECRET));

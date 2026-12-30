@@ -7,7 +7,7 @@ import { Button, Card, TextField } from '@/ui'
 import { cx } from '@/utils/cx'
 
 import { useEditRoom } from '../../hooks'
-import type { Amenity, CatalogueReference, Room, RoomType } from '../../types'
+import type { Amenity, CatalogueReference, Room, RoomStatus, RoomType } from '../../types'
 
 export interface EditRoomFormProps {
   room: Room
@@ -16,6 +16,14 @@ export interface EditRoomFormProps {
   /** Reload the room after someone else saved it. */
   onReload: () => Promise<Room | undefined> | void
   reloading?: boolean
+}
+
+/** Why the details can't change now. The Catalogue only takes changes to a room on sale. */
+const lockedText: Record<RoomStatus, string | null> = {
+  'on-sale': null,
+  'setting-up': 'We’re still setting up this room. Wait a moment while it’s being processed, then you can change its details.',
+  refused: 'This room isn’t on sale, so its details can’t be changed. Add it again as a new room.',
+  archiving: 'This room is being archived and can no longer change.',
 }
 
 /** Room details: name, type, guests and amenities (PP-ROOM-S03, S06, M01). */
@@ -27,7 +35,8 @@ export function EditRoomForm({ room, reference, onSaved, onReload, reloading }: 
     () => reference.amenities.map((amenity) => ({ value: amenity.code, label: amenity.label || amenityLabels[amenity.code] })),
     [reference.amenities],
   )
-  const locked = room.status === 'archiving'
+  const lockedBecause = lockedText[room.status]
+  const locked = lockedBecause !== null
 
   return (
     <Card as="section" variant="raised" padding="lg" aria-labelledby="room-details-title">
@@ -71,8 +80,8 @@ export function EditRoomForm({ room, reference, onSaved, onReload, reloading }: 
               Discard changes
             </Button>
           )}
-          <p role="status" className={cx('m-0 text-sm font-semibold text-sage-800 empty:hidden')}>
-            {locked ? 'This room is being archived and can no longer change.' : note}
+          <p role="status" className={cx('m-0 text-sm empty:hidden', locked ? 'text-ink-2' : 'font-semibold text-sage-800')}>
+            {lockedBecause ?? note}
           </p>
         </div>
       </form>

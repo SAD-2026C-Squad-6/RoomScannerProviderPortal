@@ -39,20 +39,20 @@ describe('catalogueService', () => {
   })
 
   it('adds a branch (PP-ROOM-S01)', async () => {
-    const branch = await catalogueService.createBranch({ name: 'Sunrise Da Nang', address: '1 Bach Dang', cityId: 'VN-DN' })
+    const branch = await catalogueService.createBranch({ name: 'Sunrise Da Nang', address: '1 Bach Dang', cityId: 'VN-DN' }, 'key-1')
     expect(branch).toMatchObject({ name: 'Sunrise Da Nang', cityId: 'VN-DN', cityName: 'Da Nang' })
     expect(db.branches).toHaveLength(4)
   })
 
   it('names the form’s fields when a branch is refused', async () => {
-    const missing = await catalogueService.createBranch({ name: '', address: '', cityId: 'nowhere' }).catch((error: unknown) => error)
+    const missing = await catalogueService.createBranch({ name: '', address: '', cityId: 'nowhere' }, 'key-1').catch((error: unknown) => error)
     expect(missing).toBeInstanceOf(FormRejection)
     expect((missing as FormRejection).fields).toEqual({
       name: 'Give the branch a name guests will see.',
       address: 'Enter the street address guests arrive at.',
       city: 'Choose a city.',
     })
-    const taken = await catalogueService.createBranch({ name: 'sunrise da lat', address: '2 Le Loi', cityId: 'VN-DL' }).catch((error: unknown) => error)
+    const taken = await catalogueService.createBranch({ name: 'sunrise da lat', address: '2 Le Loi', cityId: 'VN-DL' }, 'key-2').catch((error: unknown) => error)
     expect((taken as FormRejection).fields).toEqual({ name: 'You already have a branch with this name.' })
   })
 })

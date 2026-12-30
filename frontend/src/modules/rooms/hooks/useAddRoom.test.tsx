@@ -99,6 +99,48 @@ describe('useAddRoom (PP-ROOM-S02, S05, S06)', () => {
     expect(result.current.form.submitting).toBe(false)
   })
 
+  it('shows a refused price and refused units under their fields', async () => {
+    const refuse = (field: string, issue: string) =>
+      mockServer.use(http.post(`${endpoints.catalogue.branches}/:branchId/rooms`, () => HttpResponse.json({ code: 'INVALID_REQUEST', message: 'Refused.', details: [{ field, issue }] }, { status: 422 })))
+    const { result } = setup()
+    fill(result, { name: 'Garden Twin', price: '45' })
+    for (const [field, shownUnder] of [
+      ['sellable.nightlyRate.amount', 'price'],
+      ['sellable.nightlyRate.currency', 'price'],
+      ['sellable.baseQuantity', 'units'],
+    ] as const) {
+      refuse(field, 'Not this one.')
+      await submit(result)
+      expect(result.current.form.errors).toEqual({ [shownUnder]: 'Not this one.' })
+    }
+  })
+
+  it('sends the same key when the room is saved again after a lost reply', async () => {
+    const keys: (string | null)[] = []
+    mockServer.use(
+      http.post(`${endpoints.catalogue.branches}/:branchId/rooms`, ({ request }) => {
+        keys.push(request.headers.get('Idempotency-Key'))
+        return keys.length === 1 ? HttpResponse.error() : undefined
+      }),
+    )
+    const { result, onSaved } = setup()
+    fill(result, { name: 'Garden Twin', price: '45' })
+    await submit(result)
+    expect(onSaved).not.toHaveBeenCalled()
+    await submit(result)
+    expect(onSaved).toHaveBeenCalledTimes(1)
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(keys[1]).toBe(keys[0])
+  })
+
+  it('says so when an earlier try had already saved the room with other details', async () => {
+    mockServer.use(http.post(`${endpoints.catalogue.branches}/:branchId/rooms`, () => HttpResponse.json({ code: 'VERSION_CONFLICT', message: 'Reused.', details: [] }, { status: 409 })))
+    const { result } = setup()
+    fill(result, { name: 'Garden Twin', price: '45' })
+    await submit(result)
+    expect(result.current.form.formError).toBe('This room was already saved with the details you entered first. Reload the page to see it.')
+  })
+
   it('lets the photo previews go when the form closes', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL')
     const { result, unmount } = setup()

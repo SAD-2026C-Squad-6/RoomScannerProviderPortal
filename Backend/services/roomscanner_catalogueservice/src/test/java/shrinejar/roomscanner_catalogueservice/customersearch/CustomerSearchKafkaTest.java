@@ -55,6 +55,7 @@ class CustomerSearchKafkaTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Duration WAIT = Duration.ofSeconds(60);
+    private static final String IMAGE_LINK = "https://res.cloudinary.com/test-cloud/image/upload/test-folder/";
     private static final LocalDate CHECK_IN = LocalDate.now().plusDays(30);
 
     @Container
@@ -283,8 +284,8 @@ class CustomerSearchKafkaTest {
 
         assertThat(roomIds(reply)).containsExactly(room.toString());
         JsonNode shown = reply.get("data").get("rooms").get(0);
-        assertThat(shown.get("images").valueStream().map(JsonNode::stringValue))   // full web addresses with Cloudinary
-            .containsExactly("/api/v1/catalogue/images/photo-1/full", "/api/v1/catalogue/images/photo-2/full");
+        assertThat(shown.get("images").valueStream().map(JsonNode::stringValue))
+            .containsExactly(IMAGE_LINK + "photo-1-full.jpg", IMAGE_LINK + "photo-2-full.jpg");
         assertThat(((ObjectNode) shown).without("images")).isEqualTo(JSON.readTree("""
             {"roomId": "%s", "branchId": "%s", "branchName": "Riverside", "branchAddress": "1 Le Loi", "cityId": "VN-HCM",
              "cityName": "Ho Chi Minh City", "name": "River view", "roomType": "DOUBLE", "capacity": 2,

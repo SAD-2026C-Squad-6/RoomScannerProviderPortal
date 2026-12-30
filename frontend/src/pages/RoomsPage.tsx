@@ -102,7 +102,9 @@ export default function RoomsPage() {
       />
       <p ref={note} tabIndex={-1} role="status" className="m-0 text-sm font-semibold text-sage-800 outline-none empty:hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink">
         {branchNote}
-        {tracker.progress && <NewRoomNote progress={tracker.progress} branches={list} />}
+        {tracker.rooms.map((progress) => (
+          <NewRoomNote key={progress.room.id} progress={progress} branches={list} />
+        ))}
       </p>
       <AsyncContent status={branches.status} error={branches.error} onRetry={branches.refetch}>
         {formOpen && (
@@ -130,8 +132,9 @@ export default function RoomsPage() {
               branch={current}
               hasMore={rooms.hasMore}
               loadingMore={rooms.loadingMore}
+              loadMoreFailed={Boolean(rooms.loadMoreError)}
               onLoadMore={rooms.loadMore}
-              newRoomId={tracker.progress?.room.id}
+              newRoomId={tracker.rooms.at(-1)?.room.id}
               onArchived={onArchived}
             />
           </AsyncContent>

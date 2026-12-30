@@ -16,7 +16,6 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -36,7 +35,6 @@ import tools.jackson.databind.json.JsonMapper;
  * does not know, so two databases must never share a folder.
  */
 @Component
-@ConditionalOnProperty(name = "app.images.storage", havingValue = "cloudinary")
 class CloudinaryImageStorage implements ImageStorage {
 
     private static final int LIST_PAGE = 500;   // the most Cloudinary returns at once
@@ -73,7 +71,7 @@ class CloudinaryImageStorage implements ImageStorage {
 
     private static String required(String variable, String value) {
         if (value == null || value.isBlank()) {
-            throw new IllegalStateException("IMAGE_STORAGE is cloudinary, so " + variable + " must be set");
+            throw new IllegalStateException(variable + " must be set: room images are kept in Cloudinary");
         }
         return value;
     }
@@ -86,7 +84,8 @@ class CloudinaryImageStorage implements ImageStorage {
 
     private void upload(String name, byte[] bytes) {
         MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
-        signed(Map.of("public_id", publicId(name), "overwrite", "true")).forEach(form::add);
+        // asset_folder is the folder shown in the Cloudinary console; the slashes in public_id do not make one
+        signed(Map.of("public_id", publicId(name), "overwrite", "true", "asset_folder", folder)).forEach(form::add);
         form.add("file", new ByteArrayResource(bytes) {
             @Override
             public String getFilename() {

@@ -60,6 +60,16 @@ describe('useRoomDetails (PP-ROOM-S03)', () => {
     expect(result.current.reloading).toBe(false)
   })
 
+  it('takes only the price when it could be read after all', async () => {
+    const room = db.rooms.find((entry) => entry.roomId === 'r-deluxe')!
+    room.sellable = null
+    const { result } = await loaded()
+    expect(result.current.data?.sellable).toBeNull()
+    const sellable = { pricePerNight: { amount: 4550, currency: 'USD' }, units: 2, discount: null, asOf: '2026-12-30T05:00:00Z' }
+    act(() => result.current.applyPrice(sellable))
+    expect(result.current.data).toMatchObject({ name: 'Deluxe Double', version: 1, sellable })
+  })
+
   it('reports a room that is not in the catalogue', async () => {
     const { result } = renderHook(() => useRoomDetails('r-nope'))
     await waitFor(() => expect(result.current.status).toBe('error'))

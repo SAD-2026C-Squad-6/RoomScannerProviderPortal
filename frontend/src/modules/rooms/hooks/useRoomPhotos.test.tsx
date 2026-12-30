@@ -28,6 +28,17 @@ describe('useRoomPhotos (PP-ROOM-S05)', () => {
     expect(result.current.busy).toBe(false)
   })
 
+  it('shows the cover in full size and the others as thumbnails', async () => {
+    const { result } = await setup('r-twin', (room) => ({
+      ...room,
+      photos: [
+        { id: 'a', thumbnailUrl: 'a-thumb.jpg', fullUrl: 'a-full.jpg' },
+        { id: 'b', thumbnailUrl: 'b-thumb.jpg', fullUrl: 'b-full.jpg' },
+      ],
+    }))
+    expect(result.current.images.map((image) => image.url)).toEqual(['a-full.jpg', 'b-thumb.jpg'])
+  })
+
   it('uploads accepted photos one at a time and says how many more fit', async () => {
     const { result, onChanged } = await setup('r-twin')
     await act(async () => {

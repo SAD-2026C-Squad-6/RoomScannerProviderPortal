@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { imageLimits, listingCurrency, roomLimits } from '@/config/limits'
 import { checkImages, useForm, type UploaderImage } from '@/headless'
 import { toSubmitFailure } from '@/shared/errors'
+import { useCreateKey } from '@/shared/hooks'
 import { minorDigits, parseMoney } from '@/utils/money'
 import { validateRequired } from '@/utils/validation'
 
@@ -40,6 +41,7 @@ const priceMessage = `From $${roomLimits.minPrice} to $${roomLimits.maxPrice.toL
 
 /** Add a room to a branch with its price, units, amenities and photos (PP-ROOM-S02, S05, S06). */
 export function useAddRoom({ branchId, onSaved }: UseAddRoomOptions) {
+  const createKey = useCreateKey()
   const [photos, setPhotos] = useState<PickedPhoto[]>([])
   const [photoErrors, setPhotoErrors] = useState<string[]>([])
   const photosRef = useRef(photos)
@@ -65,15 +67,18 @@ export function useAddRoom({ branchId, onSaved }: UseAddRoomOptions) {
       units: (value) => wholeNumber(value, roomLimits.minUnits, roomLimits.maxUnits, `${roomLimits.minUnits} to ${roomLimits.maxUnits}.`),
     },
     onSubmit: async (values) => {
-      const room = await roomService.createRoom({
-        branchId: values.branchId!,
-        name: values.name.trim(),
-        type: values.type,
-        capacity: Number(values.capacity),
-        amenities: values.amenities,
-        nightlyRate: { amount: parseMoney(values.price, listingCurrency)!, currency: listingCurrency },
-        units: Number(values.units),
-      })
+      const room = await roomService.createRoom(
+        {
+          branchId: values.branchId!,
+          name: values.name.trim(),
+          type: values.type,
+          capacity: Number(values.capacity),
+          amenities: values.amenities,
+          nightlyRate: { amount: parseMoney(values.price, listingCurrency)!, currency: listingCurrency },
+          units: Number(values.units),
+        },
+        createKey,
+      )
       onSaved(
         room,
         photosRef.current.map((photo) => photo.file),

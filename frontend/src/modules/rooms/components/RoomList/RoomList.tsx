@@ -18,6 +18,7 @@ export interface RoomListProps {
   branch: Branch | null
   hasMore: boolean
   loadingMore: boolean
+  loadMoreFailed: boolean
   onLoadMore: () => void
   /** The just-added room gets a New badge. */
   newRoomId?: string | null
@@ -41,6 +42,8 @@ function RoomRow({ room, branchName, isNew, onArchived }: RoomRowProps) {
       <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-4 px-4 py-4 sm:grid-cols-[112px_minmax(0,1fr)_auto_auto] sm:px-6">
         {cover ? (
           <img src={cover.thumbnailUrl} alt="" className="aspect-[4/3] w-full rounded-xl object-cover" />
+        ) : room.status !== 'on-sale' ? (
+          <span className="flex aspect-[4/3] w-full items-center justify-center rounded-xl bg-sunken text-center text-xs text-ink-3">No photos yet</span>
         ) : (
           <Link
             to={paths.room(room.id)}
@@ -92,7 +95,7 @@ function RoomRow({ room, branchName, isNew, onArchived }: RoomRowProps) {
 }
 
 /** Rooms with their cover, branch, bed, guests, amenities and status (PP-ROOM-S03), each with Archive (S04). */
-export function RoomList({ rooms, branches, branch, hasMore, loadingMore, onLoadMore, newRoomId, onArchived }: RoomListProps) {
+export function RoomList({ rooms, branches, branch, hasMore, loadingMore, loadMoreFailed, onLoadMore, newRoomId, onArchived }: RoomListProps) {
   if (rooms.length === 0)
     return (
       <EmptyState
@@ -110,9 +113,14 @@ export function RoomList({ rooms, branches, branch, hasMore, loadingMore, onLoad
         ))}
       </ul>
       {hasMore && (
-        <div className="flex justify-center border-t-[1.5px] border-ink p-4">
+        <div className="flex flex-col items-center gap-2 border-t-[1.5px] border-ink p-4">
+          {loadMoreFailed && (
+            <p role="alert" className="m-0 text-sm text-danger">
+              More rooms couldn’t load.
+            </p>
+          )}
           <Button variant="secondary" onClick={onLoadMore} loading={loadingMore} loadingText="Loading…">
-            Show more rooms
+            {loadMoreFailed ? 'Try again' : 'Show more rooms'}
           </Button>
         </div>
       )}

@@ -8,16 +8,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -29,6 +28,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import shrinejar.roomscanner_catalogueservice.image.MemoryImageStorage;
 import shrinejar.roomscanner_catalogueservice.image.TestImages;
 import shrinejar.roomscanner_catalogueservice.shared.web.ApiPaths;
 import shrinejar.roomscanner_catalogueservice.shared.web.ProviderIdHeader;
@@ -43,12 +43,10 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(properties = { "app.outbox.relay-enabled=false", "spring.kafka.listener.auto-startup=false",
     "spring.profiles.active=dev" })
 @AutoConfigureMockMvc
+@Import(MemoryImageStorage.class)
 class CatalogueApiTest {
 
     private static final byte[] PNG = TestImages.png(500, 250);
-
-    @TempDir
-    private static Path images;
 
     @Container
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
@@ -62,6 +60,9 @@ class CatalogueApiTest {
     @Autowired
     private JdbcClient db;
 
+    @Autowired
+    private MemoryImageStorage imageStorage;
+
     private final UUID provider = UUID.randomUUID();   // a new one per test, so tests do not see each other's rows
 
     @DynamicPropertySource
@@ -69,7 +70,6 @@ class CatalogueApiTest {
         registry.add("app.db.url", POSTGRES::getJdbcUrl);
         registry.add("app.db.username", POSTGRES::getUsername);
         registry.add("app.db.password", POSTGRES::getPassword);
-        registry.add("app.images.local.directory", images::toString);
     }
 
     @Test
@@ -193,8 +193,8 @@ class CatalogueApiTest {
 
     // ---------- Helpers ----------
 
-    private int widthOf(JsonNode image, String size) throws Exception {
-        return TestImages.read(call(get(image.get(size).asString())).getContentAsByteArray()).getWidth();
+    private int widthOf(JsonNode image, String size) {
+        return TestImages.read(imageStorage.fileAt(image.get(size).asString())).getWidth();
     }
 
     private static String url(String path) {
