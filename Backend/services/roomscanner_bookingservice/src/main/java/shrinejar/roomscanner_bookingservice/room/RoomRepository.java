@@ -1,6 +1,7 @@
 package shrinejar.roomscanner_bookingservice.room;
 
 import java.sql.Types;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -92,6 +93,28 @@ class RoomRepository {
             .param("packageId", packageId, Types.OTHER)
             .param("roomId", roomId)
             .update();
+    }
+
+    /** Returns false when it was closed before, or is unknown. Waits for a booking that is just being made. */
+    boolean closeIfOnSale(short shardId, UUID providerId, UUID roomId, OffsetDateTime closedAt) {
+        return shardClients.get(shardId)
+            .sql("""
+                UPDATE room SET status = 'CLOSED', closed_at = :closedAt
+                WHERE room_id = :roomId AND provider_id = :providerId AND status = 'ON_SALE'
+                """)
+            .param("closedAt", closedAt)
+            .param("roomId", roomId)
+            .param("providerId", providerId)
+            .update() == 1;
+    }
+
+    Optional<OffsetDateTime> findClosedAt(short shardId, UUID providerId, UUID roomId) {
+        return shardClients.get(shardId)
+            .sql("SELECT closed_at FROM room WHERE room_id = :roomId AND provider_id = :providerId")
+            .param("roomId", roomId)
+            .param("providerId", providerId)
+            .query(OffsetDateTime.class)
+            .optional();
     }
 
     void clearPackage(short shardId, UUID providerId, UUID packageId) {

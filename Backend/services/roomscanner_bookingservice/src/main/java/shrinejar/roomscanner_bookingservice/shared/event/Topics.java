@@ -12,6 +12,9 @@ public final class Topics {
     /** To the Catalogue: the answer to room.created. Keyed by roomId. */
     public static final String ROOM_SELLABLE = "provider.room.sellable";
 
+    /** To the Catalogue: the answer to room.archive-requested. Keyed by roomId. */
+    public static final String ROOM_CLOSED = "provider.room.closed";
+
     /** From the Customer Portal: its requests to us, the Catalogue's too. */
     public static final String PARTNER_REQUESTS = "pp.requests";
 

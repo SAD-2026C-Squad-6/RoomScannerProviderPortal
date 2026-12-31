@@ -1,5 +1,7 @@
 package shrinejar.roomscanner_bookingservice.room;
 
+import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -8,11 +10,14 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import shrinejar.roomscanner_bookingservice.outbox.OutboxExternalApi;
+import shrinejar.roomscanner_bookingservice.room.dto.RoomArchiveRequestedMessage;
+import shrinejar.roomscanner_bookingservice.room.dto.RoomClosedMessage;
 import shrinejar.roomscanner_bookingservice.room.dto.RoomCreatedMessage;
 import shrinejar.roomscanner_bookingservice.room.dto.RoomSellableMessage;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
@@ -27,16 +32,22 @@ class RoomService implements RoomExternalApi {
 
     private final RoomRepository roomRepository;
     private final OutboxExternalApi outboxExternalApi;
+    private final ApplicationEventPublisher eventPublisher;
     private final Map<Short, PlatformTransactionManager> shardTransactionManagers;
+    private final Clock clock;
 
     RoomService(
         RoomRepository roomRepository,
         OutboxExternalApi outboxExternalApi,
-        @Qualifier("bookingDBTransactionManagers") Map<Short, PlatformTransactionManager> shardTransactionManagers
+        ApplicationEventPublisher eventPublisher,
+        @Qualifier("bookingDBTransactionManagers") Map<Short, PlatformTransactionManager> shardTransactionManagers,
+        Clock clock
     ) {
         this.roomRepository = roomRepository;
         this.outboxExternalApi = outboxExternalApi;
+        this.eventPublisher = eventPublisher;
         this.shardTransactionManagers = shardTransactionManagers;
+        this.clock = clock;
     }
 
     /**
@@ -58,6 +69,24 @@ class RoomService implements RoomExternalApi {
         } else {
             log.info("Room {} {} on shard {}", event.roomId(), saved ? "put on sale" : "was already saved", shardId);
         }
+    }
+
+    /**
+     * Takes the room off sale for good and answers the Catalogue, in one transaction. A repeated request finds the
+     * room closed and only gets the answer again, in case the first one was lost.
+     */
+    void close(short shardId, RoomArchiveRequestedMessage event) {
+        new TransactionTemplate(shardTransactionManagers.get(shardId)).executeWithoutResult(status -> {
+            OffsetDateTime now = OffsetDateTime.now(clock);
+            if (roomRepository.closeIfOnSale(shardId, event.providerId(), event.roomId(), now)) {
+                eventPublisher.publishEvent(new RoomClosedEvent(shardId, event.roomId()));
+                log.info("Room {} closed", event.roomId());
+            }
+            // A room Booking never had is not on sale either. Without an answer it could never be archived
+            OffsetDateTime closedAt = roomRepository.findClosedAt(shardId, event.providerId(), event.roomId()).orElse(now);
+            outboxExternalApi.record(shardId, Topics.ROOM_CLOSED, event.roomId().toString(),
+                new RoomClosedMessage(event.roomId(), event.requestId(), closedAt));
+        });
     }
 
     @Override
