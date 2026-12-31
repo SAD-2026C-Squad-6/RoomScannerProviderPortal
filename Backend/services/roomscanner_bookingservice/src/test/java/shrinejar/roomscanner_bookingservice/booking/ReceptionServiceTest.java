@@ -74,7 +74,7 @@ class ReceptionServiceTest {
     private static ReceivedBookingModel booking(StayStatus status, OffsetDateTime archivedAt) {
         return new ReceivedBookingModel(BOOKING_ID, PROVIDER_ID, UUID.randomUUID(), UUID.randomUUID(), LocalDate.of(2027, 2, 1),
             LocalDate.of(2027, 2, 3), 1, 2, 0, false, 10_000, null, null, 0, 20_000, "USD", "Lan Tran", "order-1", "pi_123",
-            status, NOW.minusDays(1), null, archivedAt);
+            status, NOW.minusDays(1), null, archivedAt, null, null);
     }
 
     private void saved(ReceivedBookingModel booking) {

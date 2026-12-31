@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import shrinejar.roomscanner_bookingservice.booking.dto.StayStatus;
+import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 
 /** A booking for the receptionist's lists, with the status worked out for today. Amounts are in cents. */
@@ -31,7 +32,9 @@ public record ReceivedBookingModel(
     StayStatus status,
     OffsetDateTime createdAt,
     OffsetDateTime decidedAt,
-    OffsetDateTime archivedAt) {
+    OffsetDateTime archivedAt,
+    CancelledBy cancelledBy,
+    String cancelReason) {
 
     /** What the receptionist and the Customer Portal call it. */
     public ShardedId bookingRef() {
