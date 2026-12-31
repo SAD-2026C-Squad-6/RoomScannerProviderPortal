@@ -106,6 +106,30 @@ class CustomerCancelsDatabaseTest extends DatabaseTest {
     }
 
     @Test
+    void cancellingAgainGetsTheSameAnswer() {
+        BookingModel booking = pay(PROVIDER_ON_SHARD_1, TODAY.plusDays(1));
+
+        CancellationReply first = cancel(booking, "Flight cancelled");
+
+        assertThat(cancel(booking, "Changed my mind")).isEqualTo(first);
+        assertThat(held(booking)).as("freed once").containsExactly(0, 0);
+        assertThat(receptionInternalApi.get(PROVIDER_ON_SHARD_1, bookingRef(booking)).cancelReason()).isEqualTo("Flight cancelled");
+    }
+
+    @Test
+    void aBookingTheReceptionistCancelledIsAnsweredAsTheirs() {
+        BookingModel booking = pay(PROVIDER_ON_SHARD_1, TODAY.plusDays(1));
+        receptionInternalApi.cancel(PROVIDER_ON_SHARD_1, bookingRef(booking), "The room is being repaired.");
+
+        CancellationReply reply = cancel(booking, null);
+
+        assertThat(reply.cancelledBy()).isEqualTo("RECEPTIONIST");
+        assertThat(reply.version()).as("the one CP was told").isEqualTo(2);
+        assertThat(reply.returnPayout().amount()).isEqualTo(new Money(20_010, "USD"));
+        assertThat(held(booking)).containsExactly(0, 0);
+    }
+
+    @Test
     void onTheFirstDayNothingIsCancelled() {
         BookingModel booking = pay(PROVIDER_ON_SHARD_1, TODAY);
 

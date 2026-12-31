@@ -78,7 +78,8 @@ class CancellationService {
 
     /**
      * Cancels a booking for its customer, who can do so until its first day starts. The reply to the request tells CP, so
-     * no other message is sent. Call it inside a transaction on the shard.
+     * no other message is sent. One that is already cancelled, by either side, stays as it is: the customer has what they
+     * asked for. Call it inside a transaction on the shard.
      *
      * @param reason the customer's own note, or null
      * @throws PartnerException NOT_FOUND unless it is this customer's booking of this order, CANCELLATION_CLOSED when it
@@ -91,10 +92,12 @@ class CancellationService {
             .filter(booking -> booking.cpOrderId().equals(cpOrderId) && booking.guestId().equalsIgnoreCase(customerId))
             .orElseThrow(PartnerException::unknownBooking);
         LockedStay stay = lock(shardId, found);
-        if (stay.started() || stay.booking().status() == BookingStatus.CANCELLED) {
-            throw new PartnerException(PartnerError.CANCELLATION_CLOSED, "The booking can no longer be cancelled");
+        if (stay.booking().status() != BookingStatus.CANCELLED) {
+            if (stay.started()) {
+                throw new PartnerException(PartnerError.CANCELLATION_CLOSED, "The booking can no longer be cancelled");
+            }
+            cancel(shardId, stay.booking(), CancelledBy.CUSTOMER, reason);
         }
-        cancel(shardId, stay.booking(), CancelledBy.CUSTOMER, reason);
         return bookingRepository.findCancelled(shardId, bookingRef.id());
     }
 

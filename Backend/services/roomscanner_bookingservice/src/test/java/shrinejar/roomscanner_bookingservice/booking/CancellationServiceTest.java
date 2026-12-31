@@ -196,6 +196,20 @@ class CancellationServiceTest {
         verifyNoInteractions(inventoryExternalApi);
     }
 
+    // Even after the first day has started: it was cancelled in time
+    @Test
+    void aBookingThatIsAlreadyCancelledStaysAsItIs() {
+        BookingModel booking = saved(BookingStatus.CANCELLED);
+        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.PROVIDER, NOW, "pi_order-1", 20_000, "USD", 3);
+        when(bookingRepository.findCancelled(SHARD, booking.bookingId())).thenReturn(cancelled);
+
+        assertThat(serviceAt(OffsetDateTime.parse("2027-02-01T00:00:00Z")).cancelForCustomer(SHARD, bookingRef(booking), "order-1", "guest-1", "Late"))
+            .isEqualTo(cancelled);
+
+        verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
+        verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
+    }
+
     @Test
     void onlyTheCustomersOwnBookingIsFound() {
         BookingModel booking = booking("order-1", 1, BookingStatus.CONFIRMED);
