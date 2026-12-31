@@ -21,8 +21,25 @@ public final class PartnerFields {
             .filter(field -> PartnerMessages.text(data, field) == null)
             .map(field -> new PartnerError.Detail(field, "Is required")).toList();
         if (!missing.isEmpty()) {
-            throw new PartnerException(new PartnerError(PartnerError.INVALID_REQUEST, "The request is not valid", missing));
+            throw invalid(missing);
         }
+    }
+
+    /**
+     * Reads a text that may be left out, without the spaces around it. Null when there is nothing in it.
+     *
+     * @throws PartnerException INVALID_REQUEST when it is not a text or too long
+     */
+    public static String optionalText(JsonNode data, String field, int maxLength) {
+        JsonNode value = data.path(field);
+        if (value.isMissingNode() || value.isNull()) {
+            return null;
+        }
+        String text = value.isString() ? value.stringValue().strip() : null;
+        if (text == null || text.length() > maxLength) {
+            throw invalid(List.of(new PartnerError.Detail(field, "Must be a text of at most " + maxLength + " characters")));
+        }
+        return text.isEmpty() ? null : text;
     }
 
     /**
@@ -36,5 +53,9 @@ public final class PartnerFields {
         } catch (IllegalArgumentException ex) {
             throw PartnerException.unknownBooking();
         }
+    }
+
+    private static PartnerException invalid(List<PartnerError.Detail> details) {
+        return new PartnerException(new PartnerError(PartnerError.INVALID_REQUEST, "The request is not valid", details));
     }
 }

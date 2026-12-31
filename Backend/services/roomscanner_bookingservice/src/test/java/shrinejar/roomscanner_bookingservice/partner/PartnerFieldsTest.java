@@ -34,6 +34,21 @@ class PartnerFieldsTest {
     }
 
     @Test
+    void anOptionalTextIsTrimmedAndNullWhenThereIsNone() {
+        assertThat(PartnerFields.optionalText(data("{\"reason\": \" Flight cancelled \"}"), "reason", 16)).isEqualTo("Flight cancelled");
+        for (String none : new String[] {"{}", "{\"reason\": null}", "{\"reason\": \"  \"}"}) {
+            assertThat(PartnerFields.optionalText(data(none), "reason", 16)).isNull();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"reason\": \"Flight cancelled!\"}", "{\"reason\": 5}", "{\"reason\": {}}"})
+    void anOptionalTextThatIsTooLongOrNoTextIsRefused(String json) {
+        assertThatExceptionOfType(PartnerException.class).isThrownBy(() -> PartnerFields.optionalText(data(json), "reason", 16))
+            .satisfies(ex -> assertThat(ex.error().details()).extracting(PartnerError.Detail::field).containsExactly("reason"));
+    }
+
+    @Test
     void aBookingRefLeadsToItsShard() {
         assertThat(PartnerFields.bookingRef(data("{\"bookingRef\": \"" + BOOKING_REF + "\"}"))).hasToString(BOOKING_REF)
             .satisfies(bookingRef -> assertThat(bookingRef.shardId()).isEqualTo((short) 1));
