@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +31,7 @@ import shrinejar.roomscanner_bookingservice.shared.RefusalException;
 import shrinejar.roomscanner_bookingservice.shared.dto.FieldError;
 import shrinejar.roomscanner_bookingservice.shared.dto.Money;
 import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
+import shrinejar.roomscanner_bookingservice.shared.helper.RoomDate;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
 
 @Service
@@ -142,7 +142,7 @@ class InventoryService implements InventoryInternalApi, InventoryExternalApi {
     }
 
     private LocalDate today(RoomModel room) {
-        return LocalDate.now(clock.withZone(ZoneId.of(room.timeZone())));
+        return RoomDate.at(clock.instant(), room.timeZone());
     }
 
     private static void checkStay(StayRequest stay, LocalDate today) {

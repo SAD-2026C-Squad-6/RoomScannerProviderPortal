@@ -2,8 +2,6 @@ package shrinejar.roomscanner_bookingservice.booking;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.stream.Stream;
@@ -18,6 +16,7 @@ import shrinejar.roomscanner_bookingservice.partner.PartnerException;
 import shrinejar.roomscanner_bookingservice.partner.PartnerRequest;
 import shrinejar.roomscanner_bookingservice.partner.PartnerRequestHandler;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
+import shrinejar.roomscanner_bookingservice.shared.helper.RoomDate;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 import tools.jackson.databind.JsonNode;
 
@@ -75,9 +74,7 @@ class ReviewEligibilityHandler implements PartnerRequestHandler {
         if (stay.status() != BookingStatus.CONFIRMED) {
             return Reason.NOT_CONFIRMED;
         }
-        // From midnight of the first day where the room is
-        LocalDate today = LocalDate.ofInstant(now, ZoneId.of(stay.timeZone()));
-        return today.isBefore(stay.checkIn()) ? Reason.STAY_NOT_STARTED : null;
+        return RoomDate.hasStarted(stay.checkIn(), now, stay.timeZone()) ? null : Reason.STAY_NOT_STARTED;
     }
 
     private static ShardedId readBookingRef(JsonNode data) {

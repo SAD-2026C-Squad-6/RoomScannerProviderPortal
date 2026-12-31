@@ -1,8 +1,6 @@
 package shrinejar.roomscanner_bookingservice.booking;
 
 import java.time.Clock;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +23,7 @@ import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 import shrinejar.roomscanner_bookingservice.shared.enums.RejectReason;
 import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
+import shrinejar.roomscanner_bookingservice.shared.helper.RoomDate;
 
 @Service
 class BookingService implements BookingInternalApi {
@@ -104,7 +103,7 @@ class BookingService implements BookingInternalApi {
             return RejectReason.QUOTE_EXPIRED;
         }
         // Today, not orderedAt: an order sent in time can still be read after the stay
-        if (!quote.checkOut().isAfter(LocalDate.now(clock.withZone(ZoneId.of(room.timeZone()))))) {
+        if (!quote.checkOut().isAfter(RoomDate.at(clock.instant(), room.timeZone()))) {
             return RejectReason.STAY_OVER;
         }
         if (order.paid().amount() != quote.totalAmount() || !quote.currency().equals(order.paid().currency())) {
