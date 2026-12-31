@@ -60,16 +60,18 @@ class BookingService implements BookingInternalApi {
             // Locked before anything is checked, so orders for one room are handled one after the other
             RoomModel room = roomExternalApi.lock(shardId, quote.providerId(), quote.roomId()).orElseThrow();
 
-            return bookingRepository.findByPaymentReference(shardId, order.providerId(), order.paymentReference())
+            return bookingRepository.findByCpOrderId(shardId, order.cpOrderId())
+                .or(() -> bookingRepository.findByPaymentReference(shardId, order.providerId(), order.paymentReference()))
                 .map(booked -> checkSameOrder(booked, order))
                 .orElseGet(() -> book(shardId, order, quote, room));
         });
     }
 
     private static BookingModel checkSameOrder(BookingModel booked, BookingOrder order) {
-        if (!booked.quoteId().equals(order.quoteId())) {
+        boolean sameId = booked.cpOrderId().equals(order.cpOrderId());
+        if (!sameId || !booked.paymentReference().equals(order.paymentReference()) || !booked.quoteId().equals(order.quoteId())) {
             throw new PartnerException(new PartnerError(PartnerError.INVALID_REQUEST, "The order is not valid",
-                List.of(new PartnerError.Detail("paymentReference", "Was already used for another quote"))));
+                List.of(new PartnerError.Detail(sameId ? "cpOrderId" : "paymentReference", "Was already used for another order"))));
         }
         return booked;
     }
@@ -84,8 +86,8 @@ class BookingService implements BookingInternalApi {
         BookingModel booking = new BookingModel(UUID.randomUUID(), quote.providerId(), quote.roomId(), room.branchId(),
             quote.quoteId(), quote.checkIn(), quote.checkOut(), quote.roomQuantity(), quote.adults(), quote.children(),
             quote.premium(), quote.nightlyRate(), quote.packageId(), quote.packageName(), quote.discountAmount(),
-            quote.totalAmount(), quote.currency(), order.guestId(), order.guestName(), order.paymentReference(),
-            order.paid().amount(), order.paid().currency(),
+            quote.totalAmount(), quote.currency(), order.guestId(), order.guestName(), order.cpOrderId(),
+            order.paymentReference(), order.paid().amount(), order.paid().currency(),
             rejectReason == null ? BookingStatus.PENDING_APPROVAL : BookingStatus.REJECTED, rejectReason);
         bookingRepository.insert(shardId, booking);
         log.info("Booking {} for room {}: {} {}", booking.bookingId(), booking.roomId(), booking.status(),

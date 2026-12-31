@@ -18,6 +18,7 @@ import shrinejar.roomscanner_bookingservice.booking.dto.BookingFilter;
 import shrinejar.roomscanner_bookingservice.booking.dto.BookingSummary;
 import shrinejar.roomscanner_bookingservice.booking.dto.StayStatus;
 import shrinejar.roomscanner_bookingservice.shared.dto.Page;
+import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 
 /** The receptionist's bookings, on the paths the website calls (frontend/src/config/endpoints.ts). */
 @RestController
@@ -58,22 +59,22 @@ class BookingController {
     }
 
     @GetMapping("/bookings/{bookingRef}")
-    BookingDetail getBooking(@RequestHeader(PROVIDER_ID_HEADER) UUID providerId, @PathVariable UUID bookingRef) {
+    BookingDetail getBooking(@RequestHeader(PROVIDER_ID_HEADER) UUID providerId, @PathVariable ShardedId bookingRef) {
         return receptionInternalApi.get(providerId, bookingRef);
     }
 
     @PostMapping("/bookings/{bookingRef}/approve")
-    BookingDetail approve(@RequestHeader(PROVIDER_ID_HEADER) UUID providerId, @PathVariable UUID bookingRef) {
+    BookingDetail approve(@RequestHeader(PROVIDER_ID_HEADER) UUID providerId, @PathVariable ShardedId bookingRef) {
         return receptionInternalApi.approve(providerId, bookingRef);
     }
 
     @PostMapping("/bookings/{bookingRef}/archive")
-    BookingDetail archive(@RequestHeader(PROVIDER_ID_HEADER) UUID providerId, @PathVariable UUID bookingRef) {
+    BookingDetail archive(@RequestHeader(PROVIDER_ID_HEADER) UUID providerId, @PathVariable ShardedId bookingRef) {
         return receptionInternalApi.archive(providerId, bookingRef);
     }
 
     @PostMapping("/bookings/{bookingRef}/unarchive")
-    BookingDetail unarchive(@RequestHeader(PROVIDER_ID_HEADER) UUID providerId, @PathVariable UUID bookingRef) {
+    BookingDetail unarchive(@RequestHeader(PROVIDER_ID_HEADER) UUID providerId, @PathVariable ShardedId bookingRef) {
         return receptionInternalApi.unarchive(providerId, bookingRef);
     }
 

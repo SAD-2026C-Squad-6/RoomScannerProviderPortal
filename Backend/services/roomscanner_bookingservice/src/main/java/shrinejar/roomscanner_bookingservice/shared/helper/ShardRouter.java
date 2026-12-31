@@ -14,10 +14,21 @@ public final class ShardRouter {
 
     private ShardRouter() {}
 
-    // Buckets 0-31 are on shard 0 and 32-63 on shard 1
     public static short getDestinationShard(UUID providerId) {
+        return getShardOfBucket(getBucket(providerId));
+    }
+
+    /** From 0 to 63. IDs we give to the Customer Portal carry it (see ShardedId). */
+    public static int getBucket(UUID providerId) {
         // floorMod, not %, because a hashCode can be negative
-        int bucket = Math.floorMod(providerId.hashCode(), BUCKETS);
+        return Math.floorMod(providerId.hashCode(), BUCKETS);
+    }
+
+    // Buckets 0-31 are on shard 0 and 32-63 on shard 1
+    public static short getShardOfBucket(int bucket) {
+        if (bucket < 0 || bucket >= BUCKETS) {
+            throw new IllegalArgumentException("No bucket " + bucket);
+        }
         return (short) (bucket / BUCKETS_PER_SHARD);
     }
 }

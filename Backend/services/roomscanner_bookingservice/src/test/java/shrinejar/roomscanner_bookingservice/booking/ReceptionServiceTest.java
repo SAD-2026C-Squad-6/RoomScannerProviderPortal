@@ -37,9 +37,13 @@ import shrinejar.roomscanner_bookingservice.booking.dto.BookingFilter;
 import shrinejar.roomscanner_bookingservice.booking.dto.BookingSummary;
 import shrinejar.roomscanner_bookingservice.booking.dto.StayStatus;
 import shrinejar.roomscanner_bookingservice.booking.model.ReceivedBookingModel;
+import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
+import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
 import shrinejar.roomscanner_bookingservice.shared.FieldErrorsException;
 import shrinejar.roomscanner_bookingservice.shared.RefusalException;
 import shrinejar.roomscanner_bookingservice.shared.dto.Page;
+import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
+import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 
 @ExtendWith(MockitoExtension.class)
 class ReceptionServiceTest {
@@ -47,10 +51,14 @@ class ReceptionServiceTest {
     private static final short SHARD = 0;
     private static final UUID PROVIDER_ID = UUID.fromString("9daf4ec4-f022-5c60-857c-7075316d9512");   // on shard 0
     private static final UUID BOOKING_ID = UUID.randomUUID();
+    private static final ShardedId BOOKING_REF = ShardedId.of(PROVIDER_ID, BOOKING_ID);
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2027-01-10T14:00:00Z");
 
     @Mock
     private ReceptionRepository receptionRepository;
+
+    @Mock
+    private OutcomeExternalApi outcomeExternalApi;
 
     @Mock
     private PlatformTransactionManager transactionManager;
@@ -59,14 +67,14 @@ class ReceptionServiceTest {
 
     @BeforeEach
     void setUp() {
-        receptionService = new ReceptionService(receptionRepository, Map.of(SHARD, transactionManager),
+        receptionService = new ReceptionService(receptionRepository, outcomeExternalApi, Map.of(SHARD, transactionManager),
             Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
     }
 
     private static ReceivedBookingModel booking(StayStatus status, OffsetDateTime archivedAt) {
-        return new ReceivedBookingModel(BOOKING_ID, UUID.randomUUID(), UUID.randomUUID(), LocalDate.of(2027, 2, 1),
-            LocalDate.of(2027, 2, 3), 1, 2, 0, false, 10_000, null, null, 0, 20_000, "USD", "Lan Tran", "pi_123", status,
-            NOW.minusDays(1), null, archivedAt);
+        return new ReceivedBookingModel(BOOKING_ID, PROVIDER_ID, UUID.randomUUID(), UUID.randomUUID(), LocalDate.of(2027, 2, 1),
+            LocalDate.of(2027, 2, 3), 1, 2, 0, false, 10_000, null, null, 0, 20_000, "USD", "Lan Tran", "order-1", "pi_123",
+            status, NOW.minusDays(1), null, archivedAt);
     }
 
     private void saved(ReceivedBookingModel booking) {
@@ -74,16 +82,19 @@ class ReceptionServiceTest {
     }
 
     @Test
-    void aWaitingBookingIsLockedReadAndThenConfirmed() {
+    void aWaitingBookingIsLockedReadConfirmedAndToldToCp() {
         saved(booking(StayStatus.PENDING_APPROVAL, null));
+        when(receptionRepository.confirm(SHARD, BOOKING_ID, NOW)).thenReturn(2);
 
-        receptionService.approve(PROVIDER_ID, BOOKING_ID);
+        receptionService.approve(PROVIDER_ID, BOOKING_REF);
 
-        InOrder steps = inOrder(receptionRepository);
+        InOrder steps = inOrder(receptionRepository, outcomeExternalApi, transactionManager);
         steps.verify(receptionRepository).lock(SHARD, PROVIDER_ID, BOOKING_ID);
         steps.verify(receptionRepository).find(SHARD, PROVIDER_ID, NOW, BOOKING_ID);
         steps.verify(receptionRepository).confirm(SHARD, BOOKING_ID, NOW);
-        verify(transactionManager).commit(any());
+        steps.verify(outcomeExternalApi).record(SHARD, new BookingOutcome(
+            PROVIDER_ID, BOOKING_ID, "order-1", 2, BookingStatus.CONFIRMED, null, null, "pi_123", NOW));
+        steps.verify(transactionManager).commit(any());
     }
 
     @ParameterizedTest
@@ -91,7 +102,7 @@ class ReceptionServiceTest {
     void anAnsweredBookingCannotBeApproved(StayStatus status) {
         saved(booking(status, null));
 
-        assertThatExceptionOfType(RefusalException.class).isThrownBy(() -> receptionService.approve(PROVIDER_ID, BOOKING_ID))
+        assertThatExceptionOfType(RefusalException.class).isThrownBy(() -> receptionService.approve(PROVIDER_ID, BOOKING_REF))
             .satisfies(refusal -> {
                 assertThat(refusal.getStatus().value()).isEqualTo(409);
                 assertThat(refusal.getCode()).isEqualTo("BOOKING_STATE_CHANGED");
@@ -99,6 +110,7 @@ class ReceptionServiceTest {
                     current -> assertThat(current.summary().status()).isEqualTo(status));
             });
         verify(receptionRepository, never()).confirm(anyShort(), any(), any());
+        verifyNoInteractions(outcomeExternalApi);
         verify(transactionManager).rollback(any());
     }
 
@@ -108,10 +120,10 @@ class ReceptionServiceTest {
         saved(booking(status, null));
 
         if (allowed) {
-            receptionService.archive(PROVIDER_ID, BOOKING_ID);
+            receptionService.archive(PROVIDER_ID, BOOKING_REF);
             verify(receptionRepository).setArchivedAt(SHARD, BOOKING_ID, NOW);
         } else {
-            assertThatExceptionOfType(RefusalException.class).isThrownBy(() -> receptionService.archive(PROVIDER_ID, BOOKING_ID));
+            assertThatExceptionOfType(RefusalException.class).isThrownBy(() -> receptionService.archive(PROVIDER_ID, BOOKING_REF));
             verify(receptionRepository, never()).setArchivedAt(anyShort(), any(), any());
         }
     }
@@ -120,7 +132,7 @@ class ReceptionServiceTest {
     void archivingAgainKeepsTheFirstTime() {
         saved(booking(StayStatus.CANCELLED, NOW.minusDays(3)));
 
-        assertThat(receptionService.archive(PROVIDER_ID, BOOKING_ID).summary().archivedAt()).isEqualTo(NOW.minusDays(3));
+        assertThat(receptionService.archive(PROVIDER_ID, BOOKING_REF).summary().archivedAt()).isEqualTo(NOW.minusDays(3));
         verify(receptionRepository, never()).setArchivedAt(anyShort(), any(), any());
     }
 

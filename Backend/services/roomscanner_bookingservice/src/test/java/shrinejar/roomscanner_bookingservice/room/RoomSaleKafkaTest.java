@@ -103,7 +103,8 @@ class RoomSaleKafkaTest {
         asAdmin("CREATE DATABASE shard_0");
         asAdmin("CREATE DATABASE shard_1");
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
-            admin.createTopics(List.of(Topics.ROOM_EVENTS, Topics.ROOM_SELLABLE, Topics.SHARD_0, Topics.SHARD_1, Topics.DEAD_LETTER)
+            admin.createTopics(List.of(Topics.ROOM_EVENTS, Topics.ROOM_SELLABLE, Topics.PARTNER_ANSWERS, Topics.SHARD_0, Topics.SHARD_1,
+                Topics.DEAD_LETTER)
                 .stream().map(name -> new NewTopic(name, 3, (short) 1)).toList()).all().get();
         }
     }

@@ -5,10 +5,12 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import shrinejar.roomscanner_bookingservice.booking.dto.StayStatus;
+import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 
 /** A booking for the receptionist's lists, with the status worked out for today. Amounts are in cents. */
 public record ReceivedBookingModel(
     UUID bookingId,
+    UUID providerId,
     UUID roomId,
     UUID branchId,
     LocalDate checkIn,
@@ -24,8 +26,15 @@ public record ReceivedBookingModel(
     long totalAmount,
     String currency,
     String guestName,
+    String cpOrderId,
     String paymentReference,
     StayStatus status,
     OffsetDateTime createdAt,
     OffsetDateTime decidedAt,
-    OffsetDateTime archivedAt) {}
+    OffsetDateTime archivedAt) {
+
+    /** What the receptionist and the Customer Portal call it. */
+    public ShardedId bookingRef() {
+        return ShardedId.of(providerId, bookingId);
+    }
+}
