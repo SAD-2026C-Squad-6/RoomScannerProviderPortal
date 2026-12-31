@@ -1,6 +1,8 @@
 package shrinejar.roomscanner_bookingservice.booking;
 
 import java.sql.Types;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,6 +14,7 @@ import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
 import shrinejar.roomscanner_bookingservice.booking.model.ReviewedStay;
+import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
 
 @Repository
 class BookingRepository {
@@ -57,6 +60,33 @@ class BookingRepository {
             .param("paymentReference", paymentReference)
             .query(BookingModel.class)
             .optional();
+    }
+
+    /** The room's requests that nobody has answered yet. No one else can answer them until the caller's transaction ends. */
+    List<BookingModel> lockWaiting(short shardId, UUID roomId) {
+        return shardClients.get(shardId)
+            .sql("SELECT * FROM booking WHERE room_id = :roomId AND status = 'PENDING_APPROVAL' ORDER BY booking_id FOR UPDATE")
+            .param("roomId", roomId)
+            .query(BookingModel.class)
+            .list();
+    }
+
+    /** Returns the outcome's version, for the message that tells the Customer Portal. */
+    int cancel(short shardId, UUID bookingId, CancelledBy cancelledBy, String reason, OffsetDateTime decidedAt) {
+        return shardClients.get(shardId)
+            .sql("""
+                UPDATE booking
+                SET status = 'CANCELLED', cancelled_by = :cancelledBy, cancel_reason = :reason, decided_at = :decidedAt,
+                    outcome_version = outcome_version + 1
+                WHERE booking_id = :bookingId
+                RETURNING outcome_version
+                """)
+            .param("cancelledBy", cancelledBy.name())
+            .param("reason", reason)
+            .param("decidedAt", decidedAt)
+            .param("bookingId", bookingId)
+            .query(Integer.class)
+            .single();
     }
 
     // A rejected order leaves its quote free, so the guest can still pay it correctly
