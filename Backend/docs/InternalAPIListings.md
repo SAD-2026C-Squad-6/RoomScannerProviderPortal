@@ -1536,7 +1536,7 @@ Booking and payment writes two kinds of key for every room:
 
 ### Local testing only
 
-Booking and payment now answers `room.created` itself. It fills its read model too, but does not send `room.closed` yet. These stand in for it when Booking is not running. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
+Booking and payment does all of this itself now: it answers `room.created`, sends `room.closed` and fills its read model. These stand in for it when Booking is not running. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
 
 | Method | Path | Body | Stands in for |
 |---|---|---|---|
@@ -1634,7 +1634,7 @@ The website's types are in `frontend/src/shared/contract/booking.ts`.
 - **Rejected orders** are never shown, because they did not become bookings.
 - **`roomName`, `roomType` and `branchName`** are `null`, because `room.created` does not send them.
 - **`payment.status`** stays `HELD` after an approval, because nothing pays the provider yet.
-- **`cancelledBy` and `cancelReason`** are `null`: declining and cancelling are not built yet.
+- **`cancelledBy` and `cancelReason`** are `SYSTEM` and the reason when a request was declined because its room was archived. Otherwise they are `null`: a person cannot decline or cancel yet.
 - **An approval is told to the Customer Portal** in the background, so the answer does not wait for CP ([how](#telling-the-customer-portal-about-a-booking)).
 
 ### Errors
@@ -1702,11 +1702,22 @@ Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Req
 - **Refused:** a price below 0, a currency other than `USD` or a quantity below 1 is answered with `accepted: false` and a reason, and the room is not saved.
 - **The same message twice:** the saved room stays as it is, and the answer is sent again.
 - **Not checked:** `packageId` is saved as it comes. A package that is cancelled, unknown or another provider's gives no discount.
-- **Not handled yet:** `room.archive-requested` is skipped. The Catalogue keeps asking, so none is lost.
+
+### Taking a room off sale
+
+The Catalogue sends `room.archive-requested` when a provider archives a room. It takes the same way to the provider's shard. In one transaction, Booking:
+
+1. Closes the room. From then on it gives no quotes, and a paid order for it is rejected as `OFF_SALE`.
+2. Declines every request that is still waiting: `CANCELLED`, with `cancelledBy: SYSTEM` and a `cancelReason`. Its rooms are free again and [CP is told](#telling-the-customer-portal-about-a-booking). Paying the guest back is not built yet.
+3. Saves the answer for `provider.room.closed` ([format](#from-booking-and-payment-providerroomclosed)).
+
+- **Confirmed stays** are kept.
+- **The same message twice:** nothing changes, and the answer is sent again with the first `closedAt`.
+- **A room Booking does not know** is answered too, so that the Catalogue can archive it.
 
 ### Telling the Customer Portal about a booking
 
-An approval is sent to CP as `booking.outcome.record` on `booking.outcome`, keyed by `cpOrderId`. The format is part 7e of CP's contract (`SharedDocumentation`, `Team12_API_Contract_External.md`). Example of `data`:
+An approval, or a request declined because its room was archived, is sent to CP as `booking.outcome.record` on `booking.outcome`, keyed by `cpOrderId`. The format is part 7e of CP's contract (`SharedDocumentation`, `Team12_API_Contract_External.md`). Example of `data`:
 
 ```json
 {
@@ -1722,7 +1733,9 @@ An approval is sent to CP as `booking.outcome.record` on `booking.outcome`, keye
 }
 ```
 
-1. The approval and the message are saved in one transaction, the message in `outcome_message`.
+`cancelledBy` is `RECEPTIONIST` for a declined request, because CP only knows `CUSTOMER` and `RECEPTIONIST`.
+
+1. The change and the message are saved in one transaction, the message in `outcome_message`.
 2. A job sends it, and sends the identical message again until CP confirms it on `cp.responses`: after 5, 1, 3 and 9 seconds, then every minute.
 3. When CP confirms, it stops. When CP answers `INVALID_REQUEST` or `NOT_FOUND`, or has not confirmed after 64 sends (about an hour), it also stops, and the log gets an `ATTENTION` line with `OUTCOME_NOT_CONFIRMED`. The row keeps the reason in `failure`. A confirmation that comes later still counts.
 
