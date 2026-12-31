@@ -1507,15 +1507,17 @@ The answer's `data`:
 
 The Catalogue never stores prices or free rooms. It reads them from Booking and payment's Redis on every call, with a user that may only read these keys (for example `ACL SETUSER catalogue on >... %R~price:v1:* %R~avail:v1:* +@read +@connection`). In `docker/catalogue/.env`, that user is `CATALOGUE_READ_MODEL_USERNAME` and `CATALOGUE_READ_MODEL_PASSWORD`, and the address is `READ_MODEL_REDIS_HOST` and `READ_MODEL_REDIS_PORT`.
 
-Booking and payment writes two keys for every room it sells:
+Booking and payment writes two kinds of key for every room:
 
 | Key | Type | Holds |
 |---|---|---|
 | `price:v1:{roomId}` | string (JSON) | What the room sells for now, in the frontend's `sellable` shape |
-| `avail:v1:{roomId}:{yyyy-mm}` | hash | One field per night of that month (`2027-01-15`), holding how many rooms are still free that night |
+| `avail:v1:{roomId}:{yyyy-mm}` | hash | One field per night of that month (`2027-01-15`), holding how many rooms are still free that night, and the same `version` as the price |
 
 ```json
 {
+  "version": 7,
+  "closed": false,
   "pricePerNight": { "amount": 12000, "currency": "USD" },
   "baseQuantity": 3,
   "discount": { "packageId": "4f1d2c3b-0000-4000-8000-000000000010", "name": "Spring Premium 10%", "type": "PERCENT", "value": 10, "currency": null, "effectiveUntil": null },
@@ -1526,11 +1528,15 @@ Booking and payment writes two keys for every room it sells:
 - **One round trip:** a page reads all its rooms in one pipelined Redis call. For a stay, a room's free count is its lowest over the stay's nights (check-in up to the night before check-out), and a provider's is the sum over its rooms.
 - **Missing key:** the room still shows, as "check availability", and the log gets one `ATTENTION` `READ_MODEL_KEY_MISSING` line per page listing every missing key. Booking and payment should keep both keys for every room on sale.
 - **Redis slow or down:** after 0.5 s the rooms show as "check availability", with a WARN line and no attention entry.
+- **How far ahead:** this month and the 12 after it, in the room's time zone. A month's key disappears one day after the month ends.
+- **When Booking writes:** within about a second of a change to the price, quantity, package, held nights or status. It also writes every room again when it starts and every day at 00:05 UTC, which repairs lost keys.
+- **`version`** goes up with every change. An older version never replaces a newer one, so two copies of Booking can write at the same time. When a restored database is behind Redis, Booking raises the room's version above the one in Redis, writes the room again and logs a warning.
+- **A room that is off sale** has `closed: true` and 0 free rooms on every night.
 - **Format change:** add `v2` keys beside the `v1` ones, so the Catalogue can move over when it is ready.
 
 ### Local testing only
 
-Booking and payment now answers `room.created` itself. It does not send `room.closed` or fill its read model yet, so these still stand in for it. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
+Booking and payment now answers `room.created` itself. It fills its read model too, but does not send `room.closed` yet. These stand in for it when Booking is not running. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
 
 | Method | Path | Body | Stands in for |
 |---|---|---|---|

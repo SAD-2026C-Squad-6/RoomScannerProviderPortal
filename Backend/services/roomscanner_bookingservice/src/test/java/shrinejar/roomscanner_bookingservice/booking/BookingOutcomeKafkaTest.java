@@ -64,10 +64,11 @@ import tools.jackson.databind.json.JsonMapper;
     "eureka.client.enabled=false",
     "spring.data.redis.password=not-used",
     "spring.kafka.properties.security.protocol=PLAINTEXT",
-    "app.outcome.first-waits=1500ms,500ms",
+    "app.outcome.first-waits=3s,500ms",
     "app.outcome.later-wait=700ms",
     "app.outcome.max-sends=4",
-    "app.outcome.check-delay-ms=100"
+    "app.outcome.check-delay-ms=100",
+    "app.read-model.writer-enabled=false"
 })
 class BookingOutcomeKafkaTest {
 
