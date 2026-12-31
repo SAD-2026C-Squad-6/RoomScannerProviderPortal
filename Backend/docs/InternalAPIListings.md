@@ -1548,7 +1548,7 @@ Booking and payment now answers `room.created` itself. It fills its read model t
 
 ## Booking and Payment Service
 
-It puts new rooms on sale, manages discount packages and quantities, has the logic for quotes and paid bookings, and lets the receptionist answer bookings. The API Gateway has no route to it yet, and the Customer Portal's quote and booking requests are not connected yet (see [Requests from the Customer Portal](#requests-from-the-customer-portal)).
+It puts new rooms on sale, manages discount packages and quantities, has the logic for quotes and paid bookings, and lets the receptionist answer bookings. The API Gateway has no route to it yet, and of the Customer Portal's requests only the review check is connected (see [Requests from the Customer Portal](#requests-from-the-customer-portal)).
 
 Every endpoint takes the provider from `X-Provider-Id`, which the gateway sets. Something of another provider answers `404`. Amounts are in cents.
 
@@ -1666,11 +1666,31 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 
 Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Request and reply with the Customer Portal](#request-and-reply-with-the-customer-portal). It passes each request on to its provider's shard first.
 
-- **The same request again** gets the very same reply, and its work is not done twice. A new `sentAt` does not matter. The same `messageId` with another `operation` or other `data` is refused with `INVALID_REQUEST`.
+- **The same change again** (a quote or a booking) gets the very same reply, and its work is not done twice. A new `sentAt` does not matter. The same `messageId` with another `operation` or other `data` is refused with `INVALID_REQUEST`.
+- **The same read again** (the review check) runs again and shows how things are now. Nothing is saved.
 - **While a database is down**, its requests wait and are answered later, so no paid order is lost.
 - **Any other fault** answers `INTERNAL`, and CP can ask again.
 
-**No operation is connected yet.** For `booking.quote.create` and `booking.create`, CP still has to tell us the fields of `data` in the request and the reply, the error codes (`SOLD_OUT` is ours so far), and which field names the provider, because that decides the shard. Each operation then needs one bean that implements `PartnerRequestHandler`.
+**`booking.eligibility.get`: may this customer review the stay?** Part 6c of CP's contract. `data` is `bookingRef` and `customerId`, and the `bookingRef` alone leads to the shard. The reply:
+
+```json
+{
+  "bookingRef": "52-3f9a0b27-c4e1-4d2a-8b6f-0a1b2c3d4e5f",
+  "customerId": "457dc4b2-c157-57ca-8516-15ec868bbb99",
+  "providerId": "7e9b81f4-2b89-4888-acc1-923a5d5261b2",
+  "eligible": false,
+  "eligibleFrom": "2027-04-12",
+  "timeZone": "Asia/Ho_Chi_Minh",
+  "reason": "STAY_NOT_STARTED",
+  "checkedAt": "2027-04-10T03:00:00Z"
+}
+```
+
+- **Allowed** for an approved stay from midnight of its first day, in the room's time zone, with no end. `reason` is `null` then.
+- **Otherwise `reason`** is the first of these that is true: `NOT_OWNER`, `BOOKING_CANCELLED`, `NOT_CONFIRMED` (still waiting), `STAY_NOT_STARTED`.
+- **Errors:** `NOT_FOUND` for an unknown `bookingRef` or a rejected order, and `INVALID_REQUEST` when a field is missing.
+
+**Not connected yet:** `booking.quote.create` and `booking.create` (parts 7a and 7c of CP's contract). Each needs one bean that implements `PartnerRequestHandler`. Its `shardOf` finds the shard: with `ShardRouter` from a `providerId`, or with `ShardedId` from a `bookingRef`. `booking.create` has only a `quoteId`, which is a UUID in the contract, so a way to carry the shard in it still has to be built.
 
 ### Putting a room on sale
 

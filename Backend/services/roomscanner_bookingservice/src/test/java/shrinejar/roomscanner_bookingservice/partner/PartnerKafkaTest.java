@@ -31,6 +31,7 @@ import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
 import shrinejar.roomscanner_bookingservice.inventory.dto.StayRequest;
 import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
 import shrinejar.roomscanner_bookingservice.shared.event.Topics;
+import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -68,7 +69,11 @@ class PartnerKafkaTest extends DatabaseTest {
                 }
 
                 @Override
-                public UUID providerOf(JsonNode data) {
+                public short shardOf(JsonNode data) {
+                    return ShardRouter.getDestinationShard(providerOf(data));
+                }
+
+                private UUID providerOf(JsonNode data) {
                     return UUID.fromString(data.get("provider").stringValue());
                 }
 
@@ -85,7 +90,7 @@ class PartnerKafkaTest extends DatabaseTest {
     @DynamicPropertySource
     static void kafka(DynamicPropertyRegistry registry) throws Exception {
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
-            admin.createTopics(List.of(Topics.ROOM_EVENTS, Topics.PARTNER_REQUESTS, Topics.PARTNER_REPLIES, Topics.SHARD_0,
+            admin.createTopics(List.of(Topics.ROOM_EVENTS, Topics.PARTNER_REQUESTS, Topics.PARTNER_REPLIES, Topics.PARTNER_ANSWERS, Topics.SHARD_0,
                 Topics.SHARD_1, Topics.DEAD_LETTER).stream().map(name -> new NewTopic(name, 1, (short) 1)).toList()).all().get();
         }
         registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);

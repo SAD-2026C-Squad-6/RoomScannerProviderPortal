@@ -7,7 +7,6 @@ import static org.mockito.Mockito.when;
 
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,7 +64,7 @@ class PartnerRequestServiceTest {
             }
 
             @Override
-            public UUID providerOf(JsonNode data) {
+            public short shardOf(JsonNode data) {
                 throw new UnsupportedOperationException("PartnerRequestListener calls it");
             }
 

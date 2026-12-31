@@ -1,12 +1,10 @@
 package shrinejar.roomscanner_bookingservice.partner;
 
-import java.util.UUID;
-
 import tools.jackson.databind.JsonNode;
 
 /**
  * Answers one operation the Customer Portal asks for. A feature adds a bean of this type and the request reaches it.
- * Reading the message, finding the shard, repeating the reply of a repeated request and sending it are done here.
+ * Reading the message, finding the shard, repeating the reply of a repeated change and sending it are done here.
  */
 public interface PartnerRequestHandler {
 
@@ -14,11 +12,20 @@ public interface PartnerRequestHandler {
     String operation();
 
     /**
-     * The provider the request is about, which decides the shard.
+     * The shard the request belongs to. Ask ShardRouter when the data names the provider, and ShardedId when it only has
+     * a bookingRef.
      *
      * @throws PartnerException when the data does not say it
      */
-    UUID providerOf(JsonNode data);
+    short shardOf(JsonNode data);
+
+    /**
+     * Whether it only reads. The same read again runs again and shows how things are now, and nothing is saved. The same
+     * change again gets its first reply.
+     */
+    default boolean isRead() {
+        return false;
+    }
 
     /**
      * Returns the reply's {@code data}. It runs in one transaction on the shard, together with saving the reply.
