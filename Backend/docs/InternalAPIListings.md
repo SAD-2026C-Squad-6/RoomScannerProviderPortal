@@ -1648,6 +1648,24 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 | `500` | `INTERNAL` | Something failed on the server |
 | `503` | `SERVICE_UNAVAILABLE` | A database cannot be reached. Sending the request again later is safe |
 
+### Quotes and paid bookings
+
+- **A quote** is valid for 15 minutes and holds no rooms. The stay starts today or later in the room's time zone, and has at most as many rooms as adults and children together.
+- **Guests per room** are not checked by Booking: `room.created` sends no capacity. The Customer Portal must offer only rooms that fit the guests (not yet agreed with CP).
+- **A paid order** for a quote holds its rooms on every night and waits as `PENDING_APPROVAL`. It never expires by itself.
+- **The same payment again** gives the same booking.
+- **A paid order that cannot be booked** is kept as `REJECTED`, so that the guest can be paid back (not built yet). The reason is `SOLD_OUT`, `WRONG_AMOUNT`, `QUOTE_EXPIRED`, `STAY_OVER` (Booking read the order on or after the check-out date in the room's time zone), `QUOTE_USED` (another payment already booked the quote) or `OFF_SALE`. Whether a quote has expired depends on when CP sent the order, not on when Booking read it.
+
+### Requests from the Customer Portal
+
+Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Request and reply with the Customer Portal](#request-and-reply-with-the-customer-portal). It passes each request on to its provider's shard first.
+
+- **The same request again** gets the very same reply, and its work is not done twice. A new `sentAt` does not matter. The same `messageId` with another `operation` or other `data` is refused with `INVALID_REQUEST`.
+- **While a database is down**, its requests wait and are answered later, so no paid order is lost.
+- **Any other fault** answers `INTERNAL`, and CP can ask again.
+
+**No operation is connected yet.** For `booking.quote.create` and `booking.create`, CP still has to tell us the fields of `data` in the request and the reply, the error codes (`SOLD_OUT` is ours so far), and which field names the provider, because that decides the shard. Each operation then needs one bean that implements `PartnerRequestHandler`.
+
 ### Putting a room on sale
 
 1. The Catalogue sends `room.created` on `provider.catalogue.room-events` ([format](#events-to-booking-and-payment)).
