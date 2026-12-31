@@ -1591,6 +1591,10 @@ A room:
 - A page is `{ "items": [...], "nextCursor": null }`. For now everything is on one page, and `limit` and `cursor` are ignored.
 - **Missing:** the Discounts screen also expects `roomName` and `branchName`. Booking does not know them, because `room.created` does not carry them.
 
+### Change how many of a room exist
+
+`PATCH /api/v1/rooms/{roomId}/sellable` with `{ "baseQuantity": 3 }`, from 1 to 1000. The answer has `roomId`, `pricePerNight` and `baseQuantity`. The number cannot go below the rooms guests already hold on any night from today on, in the room's time zone.
+
 ### Endpoints for the receptionist
 
 The website's types are in `frontend/src/shared/contract/booking.ts`.
@@ -1639,6 +1643,8 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 | `409` | `VERSION_CONFLICT` | The package was changed in the meantime. `current` is the package as it is now |
 | `409` | `PACKAGE_CANCELLED` | A cancelled package cannot be changed or put on a room |
 | `409` | `BOOKING_STATE_CHANGED` | The booking's status does not allow it. `current` is the booking as it is now |
+| `409` | `QUANTITY_BELOW_HELD` | Guests already hold more of this room on one night |
+| `409` | `ROOM_CLOSED` | The room is no longer on sale |
 | `500` | `INTERNAL` | Something failed on the server |
 | `503` | `SERVICE_UNAVAILABLE` | A database cannot be reached. Sending the request again later is safe |
 

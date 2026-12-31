@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,7 +26,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.PlatformTransactionManager;
 
+import shrinejar.roomscanner_bookingservice.inventory.dto.QuantityRequest;
 import shrinejar.roomscanner_bookingservice.inventory.dto.StayRequest;
 import shrinejar.roomscanner_bookingservice.inventory.model.DiscountPackageModel;
 import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
@@ -33,6 +37,8 @@ import shrinejar.roomscanner_bookingservice.partner.PartnerError;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
 import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
+import shrinejar.roomscanner_bookingservice.shared.FieldErrorsException;
+import shrinejar.roomscanner_bookingservice.shared.RefusalException;
 import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
 
 @ExtendWith(MockitoExtension.class)
@@ -59,13 +65,17 @@ class InventoryServiceTest {
     @Mock
     private DiscountRepository discountRepository;
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
     private InventoryService inventoryService;
 
     @BeforeEach
     void setUp() {
         inventoryService = new InventoryService(roomExternalApi, nightRepository, quoteRepository, discountRepository,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC), Map.of(SHARD, transactionManager));
         lenient().when(roomExternalApi.find(SHARD, PROVIDER_ID, ROOM_ID)).thenReturn(Optional.of(room(RoomStatus.ON_SALE)));
+        lenient().when(roomExternalApi.lock(SHARD, PROVIDER_ID, ROOM_ID)).thenReturn(Optional.of(room(RoomStatus.ON_SALE)));
     }
 
     private static RoomModel room(RoomStatus status) {
@@ -162,5 +172,38 @@ class InventoryServiceTest {
 
         assertThat(inventoryService.hold(SHARD, room(RoomStatus.ON_SALE), TODAY, TODAY.plusDays(2), 2)).isTrue();
         verify(nightRepository).hold(SHARD, ROOM_ID, TODAY, TODAY.plusDays(2), 2);
+    }
+
+    @Test
+    void theQuantityMayGoDownToTheRoomsAlreadyHeldButNotBelow() {
+        when(nightRepository.findMostHeldFrom(SHARD, ROOM_ID, TODAY)).thenReturn(2);
+
+        assertThat(inventoryService.changeQuantity(PROVIDER_ID, ROOM_ID, new QuantityRequest(2)).baseQuantity()).isEqualTo(2);
+        verify(roomExternalApi).setQuantity(SHARD, ROOM_ID, 2);
+
+        assertThatExceptionOfType(RefusalException.class)
+            .isThrownBy(() -> inventoryService.changeQuantity(PROVIDER_ID, ROOM_ID, new QuantityRequest(1)))
+            .satisfies(ex -> {
+                assertThat(ex.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                assertThat(ex.getCode()).isEqualTo("QUANTITY_BELOW_HELD");
+            });
+        verify(roomExternalApi, never()).setQuantity(SHARD, ROOM_ID, 1);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"null", "0", "1001"}, nullValues = "null")
+    void aQuantityOutsideTheLimitsIsRefused(Integer quantity) {
+        assertThatExceptionOfType(FieldErrorsException.class)
+            .isThrownBy(() -> inventoryService.changeQuantity(PROVIDER_ID, ROOM_ID, new QuantityRequest(quantity)))
+            .satisfies(ex -> assertThat(ex.getErrors().getFirst().field()).isEqualTo("baseQuantity"));
+    }
+
+    @Test
+    void theQuantityOfAClosedRoomCannotChange() {
+        when(roomExternalApi.lock(SHARD, PROVIDER_ID, ROOM_ID)).thenReturn(Optional.of(room(RoomStatus.CLOSED)));
+
+        assertThatExceptionOfType(RefusalException.class)
+            .isThrownBy(() -> inventoryService.changeQuantity(PROVIDER_ID, ROOM_ID, new QuantityRequest(5)))
+            .satisfies(ex -> assertThat(ex.getCode()).isEqualTo("ROOM_CLOSED"));
     }
 }
