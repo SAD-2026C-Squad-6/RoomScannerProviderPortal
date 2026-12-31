@@ -1635,7 +1635,7 @@ The website's types are in `frontend/src/shared/contract/booking.ts`.
 - **Rejected orders** are never shown, because they did not become bookings.
 - **`roomName`, `roomType` and `branchName`** are `null`, because `room.created` does not send them.
 - **`payment.status`** stays `HELD` after an approval, because nothing pays the provider yet.
-- **`cancelledBy`** is `PROVIDER` when the receptionist declined or cancelled, `SYSTEM` when a request was declined because its room was archived, and `null` when the booking is not cancelled. `cancelReason` is the reason, or `null` when none was given.
+- **`cancelledBy`** is `PROVIDER` when the receptionist declined or cancelled, `CUSTOMER` when the guest did on the Customer Portal, `SYSTEM` when a request was declined because its room was archived, and `null` when the booking is not cancelled. `cancelReason` is the reason, or `null` when none was given.
 - **An approval is told to the Customer Portal** in the background, so the answer does not wait for CP ([how](#telling-the-customer-portal-about-a-booking)).
 
 **Cancelling:** the body is optional, `{ "reason": "The room is being repaired." }` with at most 500 characters.
@@ -1675,7 +1675,7 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 
 Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Request and reply with the Customer Portal](#request-and-reply-with-the-customer-portal). It passes each request on to its provider's shard first.
 
-- **The same change again** (a quote or a booking) gets the very same reply, and its work is not done twice. A new `sentAt` does not matter. The same `messageId` with another `operation` or other `data` is refused with `INVALID_REQUEST`.
+- **The same change again** (a quote, a booking or a cancellation) gets the very same reply, and its work is not done twice. A new `sentAt` does not matter. The same `messageId` with another `operation` or other `data` is refused with `INVALID_REQUEST`.
 - **The same read again** (the review check) runs again and shows how things are now. Nothing is saved.
 - **While a database is down**, its requests wait and are answered later, so no paid order is lost.
 - **Any other fault** answers `INTERNAL`, and CP can ask again.
@@ -1698,6 +1698,31 @@ Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Req
 - **Allowed** for an approved stay from midnight of its first day, in the room's time zone, with no end. `reason` is `null` then.
 - **Otherwise `reason`** is the first of these that is true: `NOT_OWNER`, `BOOKING_CANCELLED`, `NOT_CONFIRMED` (still waiting), `STAY_NOT_STARTED`.
 - **Errors:** `NOT_FOUND` for an unknown `bookingRef` or a rejected order, and `INVALID_REQUEST` when a field is missing.
+
+**`booking.cancel`: the customer cancels.** Part 7d of CP's contract. `data` is `bookingRef`, `cpOrderId`, `customerId` and an optional `reason` of at most 500 characters. The reply:
+
+```json
+{
+  "bookingRef": "52-3f9a0b27-c4e1-4d2a-8b6f-0a1b2c3d4e5f",
+  "bookingStatus": "CANCELLED",
+  "cancelledBy": "CUSTOMER",
+  "cancelledAt": "2027-03-20T02:10:00Z",
+  "originalPaymentRef": "pi_01HQd90X",
+  "version": 3,
+  "returnPayout": {
+    "payoutRef": null,
+    "status": "PENDING",
+    "amount": { "amount": 12600, "currency": "USD" },
+    "failureReason": null
+  }
+}
+```
+
+- **Allowed** for a waiting or confirmed booking until midnight before its first day, in the room's time zone. Its rooms are free again in the same transaction.
+- **Already cancelled**, by the customer or the receptionist: the reply shows that cancellation, with its own `cancelledBy` and `version`, and nothing changes. The contract does not say this in words (to confirm with CP).
+- **The reply is what tells CP.** No `booking.outcome.record` is sent for it.
+- **`returnPayout`** is always `PENDING` with the full amount paid. Paying it back is not built yet.
+- **Errors:** `CANCELLATION_CLOSED` when the first day has started, `NOT_FOUND` for an unknown `bookingRef`, a rejected order, or another customer's or order's booking, and `INVALID_REQUEST` when a field is missing or wrong.
 
 **Not connected yet:** `booking.quote.create` and `booking.create` (parts 7a and 7c of CP's contract). Each needs one bean that implements `PartnerRequestHandler`. Its `shardOf` finds the shard: with `ShardRouter` from a `providerId`, or with `ShardedId` from a `bookingRef`. `booking.create` has only a `quoteId`, which is a UUID in the contract, so a way to carry the shard in it still has to be built.
 
@@ -1750,6 +1775,7 @@ An approval, a cancellation by the receptionist, or a request declined because i
 
 - **`version`** counts per order: 1 when the order arrives, and one more for each outcome (`booking.outcome_version`).
 - **A send that does not reach Kafka** is not counted.
+- **A cancellation by the customer** is not sent here: the reply to [`booking.cancel`](#requests-from-the-customer-portal) tells CP, and takes the next `version` too.
 - **For rejected orders:** call `OutcomeExternalApi.record` in the transaction of the change. That is not connected yet.
 
 ### Which database a provider is in
