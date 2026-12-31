@@ -2,6 +2,8 @@ package shrinejar.roomscanner_bookingservice.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,6 +14,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,13 +30,16 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import shrinejar.roomscanner_bookingservice.booking.dto.BookingDetail;
 import shrinejar.roomscanner_bookingservice.booking.dto.BookingOrder;
+import shrinejar.roomscanner_bookingservice.booking.dto.StayStatus;
 import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
 import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
 import shrinejar.roomscanner_bookingservice.inventory.dto.StayRequest;
 import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
 import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
+import shrinejar.roomscanner_bookingservice.shared.RefusalException;
 import shrinejar.roomscanner_bookingservice.shared.dto.Money;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 import tools.jackson.databind.JsonNode;
@@ -44,6 +55,9 @@ class CancelBookingDatabaseTest extends DatabaseTest {
 
     @Autowired
     private BookingInternalApi bookingInternalApi;
+
+    @Autowired
+    private ReceptionInternalApi receptionInternalApi;
 
     @Autowired
     private InventoryExternalApi inventoryExternalApi;
@@ -184,6 +198,76 @@ class CancelBookingDatabaseTest extends DatabaseTest {
         }
 
         assertThat(savedStatus(booking)).isEqualTo("PENDING_APPROVAL");
+        assertThat(held()).containsExactly(1, 1);
+    }
+
+    // Starts the second while the first is not saved yet, and checks that it waits
+    private <T> T atTheSameMoment(Runnable first, Callable<T> second) throws Exception {
+        try (ExecutorService other = Executors.newSingleThreadExecutor()) {
+            Future<T> answer = transaction(SHARD).execute(status -> {
+                first.run();
+                Future<T> waiting = other.submit(second);
+                assertThatThrownBy(() -> waiting.get(700, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                return waiting;
+            });
+            return answer.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private static ShardedId bookingRef(BookingModel booking) {
+        return ShardedId.of(PROVIDER, booking.bookingId());
+    }
+
+    @Test
+    void aCancellationWaitsForAnApprovalAndThenCancelsTheConfirmedStay() throws Exception {
+        BookingModel booking = pay(quote());
+
+        BookingDetail answer = atTheSameMoment(
+            () -> receptionInternalApi.approve(PROVIDER, bookingRef(booking)),
+            () -> receptionInternalApi.cancel(PROVIDER, bookingRef(booking), null));
+
+        assertThat(answer.summary().status()).isEqualTo(StayStatus.CANCELLED);
+        assertThat(held()).containsExactly(0, 0);
+        assertThat(toldToCp(booking)).extracting(outcome -> outcome.get("version").intValue()).containsExactly(2, 3);
+    }
+
+    @Test
+    void anApprovalWaitsForACancellationAndIsThenRefused() throws Exception {
+        BookingModel booking = pay(quote());
+
+        Throwable refusal = atTheSameMoment(
+            () -> receptionInternalApi.cancel(PROVIDER, bookingRef(booking), null),
+            () -> catchThrowable(() -> receptionInternalApi.approve(PROVIDER, bookingRef(booking))));
+
+        assertThat(refusal).isInstanceOfSatisfying(RefusalException.class,
+            ex -> assertThat(ex.getCode()).isEqualTo("BOOKING_STATE_CHANGED"));
+        assertThat(savedStatus(booking)).isEqualTo("CANCELLED");
+        assertThat(toldToCp(booking)).hasSize(1);
+    }
+
+    @Test
+    void ofSeveralReceptionistsCancellingAtOnceOneSucceedsAndTheRoomsAreFreedOnce() throws Exception {
+        BookingModel booking = pay(quote());
+        Callable<Integer> cancel = () -> cancel(booking).andReturn().getResponse().getStatus();
+
+        try (ExecutorService receptionists = Executors.newFixedThreadPool(4)) {
+            assertThat(receptionists.invokeAll(List.of(cancel, cancel, cancel, cancel)).stream().map(Future::resultNow))
+                .containsExactlyInAnyOrder(200, 409, 409, 409);
+        }
+        assertThat(held()).containsExactly(0, 0);
+        assertThat(toldToCp(booking)).hasSize(1);
+    }
+
+    @Test
+    void anOrderForTheLastRoomWaitsForItsCancellationAndGetsTheRoom() throws Exception {
+        QuoteModel nextGuest = quote();
+        BookingModel booking = pay(quote());
+
+        BookingModel next = atTheSameMoment(
+            () -> receptionInternalApi.cancel(PROVIDER, bookingRef(booking), null),
+            () -> pay(nextGuest));
+
+        assertThat(next.rejectReason()).isNull();
         assertThat(held()).containsExactly(1, 1);
     }
 }
