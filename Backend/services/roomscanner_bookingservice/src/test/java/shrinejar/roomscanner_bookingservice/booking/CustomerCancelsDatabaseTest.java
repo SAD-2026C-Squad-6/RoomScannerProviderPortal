@@ -2,6 +2,8 @@ package shrinejar.roomscanner_bookingservice.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -9,6 +11,12 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,6 +34,7 @@ import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
 import shrinejar.roomscanner_bookingservice.partner.PartnerRequest;
 import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
+import shrinejar.roomscanner_bookingservice.shared.RefusalException;
 import shrinejar.roomscanner_bookingservice.shared.dto.Money;
 import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
@@ -138,5 +147,46 @@ class CustomerCancelsDatabaseTest extends DatabaseTest {
 
         assertThat(receptionInternalApi.get(PROVIDER_ON_SHARD_1, bookingRef(booking)).summary().status()).isEqualTo(StayStatus.PENDING_APPROVAL);
         assertThat(held(booking)).containsExactly(1, 1);
+    }
+
+    // Starts the second while the first is not saved yet, and checks that it waits
+    private <T> T atTheSameMoment(Runnable first, Callable<T> second) throws Exception {
+        try (ExecutorService other = Executors.newSingleThreadExecutor()) {
+            Future<T> answer = transaction(1).execute(status -> {
+                first.run();
+                Future<T> waiting = other.submit(second);
+                assertThatThrownBy(() -> waiting.get(700, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                return waiting;
+            });
+            return answer.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void ifTheReceptionistCancelsFirstTheCustomerGetsThatCancellation() throws Exception {
+        BookingModel booking = pay(PROVIDER_ON_SHARD_1, TODAY.plusDays(1));
+
+        CancellationReply reply = atTheSameMoment(
+            () -> receptionInternalApi.cancel(PROVIDER_ON_SHARD_1, bookingRef(booking), null),
+            () -> cancel(booking, null));
+
+        assertThat(reply.cancelledBy()).isEqualTo("RECEPTIONIST");
+        assertThat(reply.version()).isEqualTo(2);
+        assertThat(held(booking)).as("freed once").containsExactly(0, 0);
+        assertThat(messagesToCp(booking)).isEqualTo(1);
+    }
+
+    @Test
+    void ifTheCustomerCancelsFirstTheReceptionistSeesIt() throws Exception {
+        BookingModel booking = pay(PROVIDER_ON_SHARD_1, TODAY.plusDays(1));
+
+        Throwable refusal = atTheSameMoment(
+            () -> cancel(booking, null),
+            () -> catchThrowable(() -> receptionInternalApi.cancel(PROVIDER_ON_SHARD_1, bookingRef(booking), null)));
+
+        assertThat(refusal).isInstanceOfSatisfying(RefusalException.class, ex -> assertThat(ex.getCurrent())
+            .isInstanceOfSatisfying(BookingDetail.class, current -> assertThat(current.summary().cancelledBy()).isEqualTo(CancelledBy.CUSTOMER)));
+        assertThat(held(booking)).as("freed once").containsExactly(0, 0);
+        assertThat(messagesToCp(booking)).isZero();
     }
 }
