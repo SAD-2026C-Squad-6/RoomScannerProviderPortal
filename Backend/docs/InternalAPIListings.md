@@ -1542,7 +1542,7 @@ Booking and payment now answers `room.created` itself. It does not send `room.cl
 
 ## Booking and Payment Service
 
-It puts new rooms on sale, manages discount packages and quantities, and has the logic for quotes and paid bookings. The API Gateway has no route to it yet, and the Customer Portal's quote and booking requests are not connected yet (see [Requests from the Customer Portal](#requests-from-the-customer-portal)).
+It puts new rooms on sale, manages discount packages and quantities, has the logic for quotes and paid bookings, and lets the receptionist answer bookings. The API Gateway has no route to it yet, and the Customer Portal's quote and booking requests are not connected yet (see [Requests from the Customer Portal](#requests-from-the-customer-portal)).
 
 Every endpoint takes the provider from `X-Provider-Id`, which the gateway sets. Something of another provider answers `404`. Amounts are in cents.
 
@@ -1595,6 +1595,42 @@ A room:
 
 `PATCH /api/v1/rooms/{roomId}/sellable` with `{ "baseQuantity": 3 }`, from 1 to 1000. The answer has `roomId`, `pricePerNight` and `baseQuantity`. The number cannot go below the rooms guests already hold on any night from today on, in the room's time zone.
 
+### Endpoints for the receptionist
+
+The website's types are in `frontend/src/shared/contract/booking.ts`.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/v1/bookings` | One list of bookings, in pages |
+| GET | `/api/v1/bookings/counts` | How many bookings each list holds. `branchId` counts one branch |
+| GET | `/api/v1/bookings/{bookingRef}` | One booking with its price, discount and payment |
+| POST | `/api/v1/bookings/{bookingRef}/approve` | Confirms a waiting booking |
+| POST | `/api/v1/bookings/{bookingRef}/archive` | Puts a completed or cancelled booking away from the lists |
+| POST | `/api/v1/bookings/{bookingRef}/unarchive` | Puts it back |
+| GET | `/api/v1/rooms/{roomId}/bookings` | All bookings of one room, archived ones too, the latest stay first |
+
+`bookingRef` is the booking's ID. The four requests about one booking answer 200 with that booking.
+
+**Filters of `GET /api/v1/bookings`**, all optional:
+
+| Parameter | Meaning |
+|---|---|
+| `status` | `PENDING_APPROVAL`, `CONFIRMED`, `COMPLETED` or `CANCELLED` |
+| `archived` | `true` shows only archived bookings. Otherwise they are left out |
+| `branchId` | One branch |
+| `q` | Up to 100 characters. Every word must be in the guest's name or the reference, ignoring case and accents |
+| `from`, `to` | Dates. Keeps stays with a night from `from` up to, not including, `to` |
+| `cursor`, `limit` | The `nextCursor` of the page before, and 1 to 50 bookings a page (20 when left out). They work for a room's bookings too |
+
+**Order:** the newest request first for `PENDING_APPROVAL`, the next arrival first for `CONFIRMED`, the last archived first for `archived=true`, and the latest stay first for the rest.
+
+- **`COMPLETED`** is worked out, not saved: a confirmed stay from the day after check-out, in the room's time zone.
+- **Rejected orders** are never shown, because they did not become bookings.
+- **`roomName`, `roomType` and `branchName`** are `null`, because `room.created` does not send them.
+- **`payment.status`** stays `HELD` after an approval, because nothing pays the provider yet.
+- **`cancelledBy` and `cancelReason`** are `null`: declining and cancelling are not built yet.
+- **The Customer Portal is not told about an approval yet.** The message for `booking.outcome` still has to be agreed.
+
 ### Errors
 
 Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Account Service.
@@ -1602,10 +1638,11 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 | Status | `code` | When |
 |---|---|---|
 | `400` | `INVALID_REQUEST` | A field is missing or wrong, or the request cannot be read |
-| `404` | `NOT_FOUND` | No such package or room of this provider |
+| `404` | `NOT_FOUND` | No such package, room or booking of this provider |
 | `409` | `NAME_TAKEN` | A running package has this name. Upper and lower case are the same |
 | `409` | `VERSION_CONFLICT` | The package was changed in the meantime. `current` is the package as it is now |
 | `409` | `PACKAGE_CANCELLED` | A cancelled package cannot be changed or put on a room |
+| `409` | `BOOKING_STATE_CHANGED` | The booking's status does not allow it. `current` is the booking as it is now |
 | `409` | `QUANTITY_BELOW_HELD` | Guests already hold more of this room on one night |
 | `409` | `ROOM_CLOSED` | The room is no longer on sale |
 | `500` | `INTERNAL` | Something failed on the server |
