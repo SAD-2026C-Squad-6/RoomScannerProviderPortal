@@ -7,13 +7,14 @@ import java.util.UUID;
 
 import shrinejar.roomscanner_bookingservice.booking.model.ReceivedBookingModel;
 import shrinejar.roomscanner_bookingservice.shared.dto.Money;
+import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
 
 /**
  * One booking in a list, with the field names the website reads.
  *
  * @param roomName null, like roomType and branchName: room.created does not send them yet
  * @param checkOut the morning the guest leaves
- * @param cancelledBy null until bookings can be cancelled
+ * @param cancelledBy null unless it is cancelled
  */
 public record BookingSummary(
     String bookingRef,
@@ -33,13 +34,13 @@ public record BookingSummary(
     Money total,
     OffsetDateTime receivedAt,
     OffsetDateTime archivedAt,
-    String cancelledBy) {
+    CancelledBy cancelledBy) {
 
     public static BookingSummary of(ReceivedBookingModel booking) {
         return new BookingSummary(booking.bookingRef().toString(), booking.status(), booking.guestName(), booking.roomId(),
             null, null, booking.branchId(), null, booking.checkIn(), booking.checkOut(),
             ChronoUnit.DAYS.between(booking.checkIn(), booking.checkOut()), booking.adults(), booking.children(),
             booking.roomQuantity(), new Money(booking.totalAmount(), booking.currency()), booking.createdAt(),
-            booking.archivedAt(), null);
+            booking.archivedAt(), booking.cancelledBy());
     }
 }

@@ -4,9 +4,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -15,9 +20,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import shrinejar.roomscanner_bookingservice.outbox.OutboxExternalApi;
+import shrinejar.roomscanner_bookingservice.room.dto.RoomArchiveRequestedMessage;
+import shrinejar.roomscanner_bookingservice.room.dto.RoomClosedMessage;
 import shrinejar.roomscanner_bookingservice.room.dto.RoomCreatedMessage;
 import shrinejar.roomscanner_bookingservice.room.dto.RoomSellableMessage;
 import shrinejar.roomscanner_bookingservice.shared.event.Topics;
@@ -27,6 +35,8 @@ class RoomServiceTest {
 
     private static final short SHARD = 1;
     private static final UUID ROOM_ID = UUID.randomUUID();
+    private static final UUID PROVIDER_ID = UUID.randomUUID();
+    private static final OffsetDateTime NOW = OffsetDateTime.parse("2027-01-10T03:00:00Z");
 
     @Mock
     private RoomRepository roomRepository;
@@ -35,10 +45,18 @@ class RoomServiceTest {
     private OutboxExternalApi outboxExternalApi;
 
     @Mock
+    private ApplicationEventPublisher eventPublisher;
+
+    @Mock
     private PlatformTransactionManager transactionManager;
 
+    private RoomService roomService() {
+        return new RoomService(roomRepository, outboxExternalApi, eventPublisher, Map.of(SHARD, transactionManager),
+            Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+    }
+
     private void putOnSale(RoomCreatedMessage event) {
-        new RoomService(roomRepository, outboxExternalApi, Map.of(SHARD, transactionManager)).putOnSale(SHARD, event);
+        roomService().putOnSale(SHARD, event);
     }
 
     private static RoomCreatedMessage event(long nightlyPrice, String currency, int quantity) {
@@ -71,5 +89,37 @@ class RoomServiceTest {
 
         verify(roomRepository, never()).insertIfNew(anyShort(), any());
         verifyAnswer(false, reason);
+    }
+
+    private void close(boolean closedNow, OffsetDateTime closedAt) {
+        RoomArchiveRequestedMessage event = new RoomArchiveRequestedMessage(ROOM_ID, PROVIDER_ID, UUID.randomUUID());
+        when(roomRepository.closeIfOnSale(SHARD, PROVIDER_ID, ROOM_ID, NOW)).thenReturn(closedNow);
+        when(roomRepository.findClosedAt(SHARD, PROVIDER_ID, ROOM_ID)).thenReturn(Optional.ofNullable(closedAt));
+
+        roomService().close(SHARD, event);
+
+        verify(outboxExternalApi).record(SHARD, Topics.ROOM_CLOSED, ROOM_ID.toString(),
+            new RoomClosedMessage(ROOM_ID, event.requestId(), closedAt == null ? NOW : closedAt));
+    }
+
+    @Test
+    void closesTheRoomTellsTheOtherPackagesAndAnswers() {
+        close(true, NOW);
+
+        verify(eventPublisher).publishEvent(new RoomClosedEvent(SHARD, ROOM_ID));
+    }
+
+    @Test
+    void aRepeatedArchiveRequestIsOnlyAnsweredAgainWithTheFirstTime() {
+        close(false, NOW.minusMinutes(5));
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void aRoomBookingNeverHadIsAnsweredTooSoTheCatalogueCanArchiveIt() {
+        close(false, null);
+
+        verifyNoInteractions(eventPublisher);
     }
 }

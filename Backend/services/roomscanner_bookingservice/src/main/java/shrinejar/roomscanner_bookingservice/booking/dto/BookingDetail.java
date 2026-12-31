@@ -13,7 +13,7 @@ import shrinejar.roomscanner_bookingservice.shared.dto.Money;
  *
  * @param subtotal the price before the discount
  * @param discount null without a discount package
- * @param cancelReason null until bookings can be cancelled
+ * @param cancelReason null when none was given, or when it is not cancelled
  * @param decidedAt null while the booking is waiting
  */
 public record BookingDetail(
@@ -39,7 +39,7 @@ public record BookingDetail(
         String paymentStatus = booking.status() == StayStatus.CANCELLED ? "REFUND_PENDING" : "HELD";
         return new BookingDetail(BookingSummary.of(booking), new Money(booking.nightlyRate(), currency),
             new Money(booking.totalAmount() + booking.discountAmount(), currency), discount,
-            booking.premium() ? "PREMIUM" : "STANDARD", null,
+            booking.premium() ? "PREMIUM" : "STANDARD", booking.cancelReason(),
             new Payment(paymentStatus, booking.paymentReference(), null), booking.decidedAt());
     }
 }

@@ -26,6 +26,7 @@ class ReceptionRepository {
             SELECT b.booking_id, b.provider_id, b.room_id, b.branch_id, b.check_in, b.check_out, b.room_quantity,
                    b.adults, b.children, b.premium, b.nightly_rate, b.package_id, b.package_name, b.discount_amount, b.total_amount, b.currency,
                    b.guest_name, b.cp_order_id, b.payment_reference, b.created_at, b.decided_at, b.archived_at,
+                   b.cancelled_by, b.cancel_reason,
                    CASE WHEN b.status = 'CONFIRMED'
                              AND b.check_out < CAST(CAST(:now AS timestamptz) AT TIME ZONE r.time_zone AS date)
                         THEN 'COMPLETED' ELSE b.status END AS status

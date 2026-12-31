@@ -1,11 +1,14 @@
 package shrinejar.roomscanner_bookingservice.room;
 
+import java.util.UUID;
+
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
+import shrinejar.roomscanner_bookingservice.room.dto.RoomArchiveRequestedMessage;
 import shrinejar.roomscanner_bookingservice.room.dto.RoomCreatedMessage;
 import shrinejar.roomscanner_bookingservice.shared.event.Topics;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
@@ -35,13 +38,17 @@ class RoomEventListener implements ShardMessageHandler {
     @KafkaListener(id = "room-events", idIsGroup = false, topics = Topics.ROOM_EVENTS)
     void onRoomEvent(ConsumerRecord<String, String> record) {
         String type = roomEventReader.readType(record.value());
-        if (!RoomCreatedMessage.TYPE.equals(type)) {
-            // room.archive-requested is not handled yet. The Catalogue asks again until it gets an answer, so none is lost
+        UUID providerId = switch (type) {
+            case RoomCreatedMessage.TYPE -> roomEventReader.readRoomCreated(record.value()).providerId();
+            case RoomArchiveRequestedMessage.TYPE -> roomEventReader.readArchiveRequested(record.value()).providerId();
+            default -> null;
+        };
+        if (providerId == null) {
             log.info("Skipped {} for room {}", type, record.key());
             return;
         }
-        RoomCreatedMessage event = roomEventReader.readRoomCreated(record.value());
-        shardForwarder.forward(record, ShardRouter.getDestinationShard(event.providerId()));
+
+        shardForwarder.forward(record, ShardRouter.getDestinationShard(providerId));
     }
 
     @Override
@@ -49,9 +56,13 @@ class RoomEventListener implements ShardMessageHandler {
         return Topics.ROOM_EVENTS;
     }
 
-    // Only room.created gets this far
+    // Only the two events that onRoomEvent passes on get this far
     @Override
     public void handle(short shardId, String message) {
-        roomService.putOnSale(shardId, roomEventReader.readRoomCreated(message));
+        if (RoomArchiveRequestedMessage.TYPE.equals(roomEventReader.readType(message))) {
+            roomService.close(shardId, roomEventReader.readArchiveRequested(message));
+        } else {
+            roomService.putOnSale(shardId, roomEventReader.readRoomCreated(message));
+        }
     }
 }
