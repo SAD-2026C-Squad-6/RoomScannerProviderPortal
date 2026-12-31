@@ -1,7 +1,12 @@
 package shrinejar.roomscanner_bookingservice.booking;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -11,11 +16,15 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -24,8 +33,11 @@ import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
 import shrinejar.roomscanner_bookingservice.room.RoomClosedEvent;
+import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
+import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
+import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
 
 @ExtendWith(MockitoExtension.class)
 class CancellationServiceTest {
@@ -40,6 +52,9 @@ class CancellationServiceTest {
     private BookingRepository bookingRepository;
 
     @Mock
+    private RoomExternalApi roomExternalApi;
+
+    @Mock
     private InventoryExternalApi inventoryExternalApi;
 
     @Mock
@@ -49,14 +64,32 @@ class CancellationServiceTest {
 
     @BeforeEach
     void setUp() {
-        cancellationService = new CancellationService(bookingRepository, inventoryExternalApi, outcomeExternalApi,
-            Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+        cancellationService = serviceAt(NOW);
+    }
+
+    private CancellationService serviceAt(OffsetDateTime now) {
+        return new CancellationService(bookingRepository, roomExternalApi, inventoryExternalApi, outcomeExternalApi,
+            Clock.fixed(now.toInstant(), ZoneOffset.UTC));
     }
 
     private static BookingModel waiting(String cpOrderId, int roomQuantity) {
+        return booking(cpOrderId, roomQuantity, BookingStatus.PENDING_APPROVAL);
+    }
+
+    private static BookingModel booking(String cpOrderId, int roomQuantity, BookingStatus status) {
         return new BookingModel(UUID.randomUUID(), PROVIDER_ID, ROOM_ID, UUID.randomUUID(), UUID.randomUUID(), CHECK_IN,
             CHECK_IN.plusDays(2), roomQuantity, 2, 0, false, 10_000, null, null, 0, 20_000, "USD", "guest-1", "Lan Tran",
-            cpOrderId, "pi_" + cpOrderId, 20_000, "USD", BookingStatus.PENDING_APPROVAL, null);
+            cpOrderId, "pi_" + cpOrderId, 20_000, "USD", status, null);
+    }
+
+    // In Ho Chi Minh City, where the stay starts at 17:00 UTC the day before
+    private BookingModel saved(BookingStatus status) {
+        BookingModel booking = booking("order-1", 2, status);
+        when(bookingRepository.find(SHARD, booking.bookingId())).thenReturn(Optional.of(booking));
+        when(roomExternalApi.lock(SHARD, PROVIDER_ID, ROOM_ID)).thenReturn(Optional.of(new RoomModel(ROOM_ID, PROVIDER_ID,
+            UUID.randomUUID(), "Asia/Ho_Chi_Minh", 10_000, "USD", 5, null, RoomStatus.ON_SALE)));
+        when(bookingRepository.lock(SHARD, booking.bookingId())).thenReturn(booking);
+        return booking;
     }
 
     private void verifyDeclined(BookingModel booking, int version) {
@@ -87,5 +120,38 @@ class CancellationServiceTest {
         cancellationService.declineWaiting(new RoomClosedEvent(SHARD, ROOM_ID));
 
         verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
+    }
+
+    @Test
+    void theReceptionistsCancellationLocksTheRoomFirstThenFreesItAndTellsCp() {
+        BookingModel booking = saved(BookingStatus.CONFIRMED);
+        when(bookingRepository.cancel(SHARD, booking.bookingId(), CancelledBy.PROVIDER, "Closed for repairs.", NOW)).thenReturn(3);
+
+        assertThat(cancellationService.cancelForProvider(SHARD, booking.bookingId(), "Closed for repairs.")).isTrue();
+
+        InOrder steps = inOrder(roomExternalApi, bookingRepository);
+        steps.verify(roomExternalApi).lock(SHARD, PROVIDER_ID, ROOM_ID);
+        steps.verify(bookingRepository).lock(SHARD, booking.bookingId());
+        steps.verify(bookingRepository).cancel(SHARD, booking.bookingId(), CancelledBy.PROVIDER, "Closed for repairs.", NOW);
+        verifyDeclined(booking, 3);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        // The last second before the first day where the room is, and its start
+        "CONFIRMED, 2027-01-31T16:59:59Z, true",
+        "CONFIRMED, 2027-01-31T17:00:00Z, false",
+        // A request can always be declined: nobody has answered the guest yet
+        "PENDING_APPROVAL, 2027-02-20T00:00:00Z, true",
+        "CANCELLED, 2027-01-10T00:00:00Z, false"})
+    void aConfirmedStayIsCancelledOnlyBeforeItsFirstDay(BookingStatus status, OffsetDateTime now, boolean cancelled) {
+        BookingModel booking = saved(status);
+
+        assertThat(serviceAt(now).cancelForProvider(SHARD, booking.bookingId(), null)).isEqualTo(cancelled);
+
+        if (!cancelled) {
+            verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
+            verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
+        }
     }
 }

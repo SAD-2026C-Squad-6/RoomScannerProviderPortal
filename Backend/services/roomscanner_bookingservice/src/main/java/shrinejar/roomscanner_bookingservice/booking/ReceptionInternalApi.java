@@ -26,6 +26,14 @@ interface ReceptionInternalApi {
     /** Confirms a waiting booking and tells the Customer Portal. It already holds its rooms, so nothing has to be free. */
     BookingDetail approve(UUID providerId, ShardedId bookingRef);
 
+    /**
+     * Declines a waiting booking, or cancels a confirmed one before the first day of the stay. Its rooms are free again
+     * and the Customer Portal is told.
+     *
+     * @param reason null or blank when the receptionist gave none
+     */
+    BookingDetail cancel(UUID providerId, ShardedId bookingRef, String reason);
+
     /** Puts a completed or cancelled booking away from the lists. Doing it again changes nothing. */
     BookingDetail archive(UUID providerId, ShardedId bookingRef);
 
