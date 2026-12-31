@@ -18,7 +18,6 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
 import shrinejar.roomscanner_bookingservice.shared.event.Topics;
-import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
 import shrinejar.roomscanner_bookingservice.shared.kafka.InvalidMessageException;
 import shrinejar.roomscanner_bookingservice.shared.kafka.ShardForwarder;
 import shrinejar.roomscanner_bookingservice.shared.kafka.ShardMessageHandler;
@@ -78,9 +77,9 @@ class PartnerRequestListener implements ShardMessageHandler {
 
     private static short findShard(PartnerRequestHandler handler, JsonNode message) {
         try {
-            return ShardRouter.getDestinationShard(handler.providerOf(message.path("data")));
+            return handler.shardOf(message.path("data"));
         } catch (PartnerException ex) {
-            return 0;   // no provider to go by: any shard can answer that the request is wrong
+            return 0;   // any shard can answer that the request is wrong
         }
     }
 

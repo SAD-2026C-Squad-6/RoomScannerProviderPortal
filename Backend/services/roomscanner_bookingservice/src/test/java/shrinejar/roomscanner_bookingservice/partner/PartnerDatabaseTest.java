@@ -38,13 +38,37 @@ class PartnerDatabaseTest extends DatabaseTest {
             }
 
             @Override
-            public UUID providerOf(JsonNode data) {
-                return PROVIDER_ON_SHARD_1;
+            public short shardOf(JsonNode data) {
+                return SHARD;
             }
 
             @Override
             public Object handle(short shardId, PartnerRequest request) {
                 roomId = saveRoom(shardId, PROVIDER_ON_SHARD_1, 1, null);
+                return answer.get();
+            }
+        };
+    }
+
+    private static PartnerRequestHandler read(Supplier<Object> answer) {
+        return new PartnerRequestHandler() {
+            @Override
+            public String operation() {
+                return "test.read";
+            }
+
+            @Override
+            public short shardOf(JsonNode data) {
+                return SHARD;
+            }
+
+            @Override
+            public boolean isRead() {
+                return true;
+            }
+
+            @Override
+            public Object handle(short shardId, PartnerRequest request) {
                 return answer.get();
             }
         };
@@ -108,6 +132,19 @@ class PartnerDatabaseTest extends DatabaseTest {
         assertThat(savedRooms()).isEqualTo(saved);
         // Asked again when a room would be free: still the first reply
         assertThat(partnerRequestService.answer(SHARD, handler(() -> Map.of()), request("Lan"))).isEqualTo(refusal);
+    }
+
+    @Test
+    void theSameReadAgainShowsHowThingsAreNowAndNothingIsSaved() {
+        JsonNode refusal = answer(read(() -> {
+            throw new PartnerException(PartnerError.NOT_FOUND, "Not there yet");
+        }), request("Lan"));
+
+        assertThat(refusal.get("error").get("code").stringValue()).isEqualTo("NOT_FOUND");
+        assertThat(answer(read(() -> Map.of("free", 2)), request("Lan")).get("data").get("free").intValue()).isEqualTo(2);
+        assertThat(answer(read(() -> Map.of("free", 1)), request("Lan")).get("data").get("free").intValue()).isEqualTo(1);
+        assertThat(db(SHARD).sql("SELECT count(*) FROM processed_request WHERE message_id = :messageId")
+            .param("messageId", messageId).query(Long.class).single()).isZero();
     }
 
     @Test

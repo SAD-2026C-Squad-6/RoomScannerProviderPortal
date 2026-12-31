@@ -25,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.core.KafkaTemplate;
 
+import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
 import shrinejar.roomscanner_bookingservice.shared.kafka.InvalidMessageException;
 import shrinejar.roomscanner_bookingservice.shared.kafka.ShardForwarder;
 import tools.jackson.databind.JsonNode;
@@ -55,11 +56,11 @@ class PartnerRequestListenerTest {
         }
 
         @Override
-        public UUID providerOf(JsonNode data) {
+        public short shardOf(JsonNode data) {
             if (!data.path("providerId").isString()) {
                 throw new PartnerException(PartnerError.INVALID_REQUEST, "providerId is required");
             }
-            return UUID.fromString(data.get("providerId").stringValue());
+            return ShardRouter.getDestinationShard(UUID.fromString(data.get("providerId").stringValue()));
         }
 
         @Override

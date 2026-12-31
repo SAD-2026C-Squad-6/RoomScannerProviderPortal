@@ -21,8 +21,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Answers a request of the Customer Portal once. CP sends the request again when a reply is late: that gets the saved
- * reply. The reply is saved in the transaction of the work, so there is never one without the other.
+ * Answers a request of the Customer Portal. CP sends it again when a reply is late: a change is done once and gets the
+ * saved reply, a read runs again. The reply is saved in the transaction of the work, so there is never one without the
+ * other.
  */
 @Service
 class PartnerRequestService {
@@ -57,7 +58,9 @@ class PartnerRequestService {
 
         // Not the whole message: a resend may carry a new sentAt
         String bodyHash = hash(handler.operation() + message.path("data"));
-        Optional<ProcessedRequest> processed = processedRequestRepository.find(shardId, messageId);
+        Optional<ProcessedRequest> processed = handler.isRead()
+            ? Optional.empty()
+            : processedRequestRepository.find(shardId, messageId);
         if (processed.isPresent()) {
             return processed.get().bodyHash().equals(bodyHash)
                 ? processed.get().reply()
@@ -68,12 +71,12 @@ class PartnerRequestService {
         try {
             return new TransactionTemplate(shardTransactionManagers.get(shardId)).execute(status -> {
                 String reply = messages.reply(correlationId, handler.operation(), handler.handle(shardId, request));
-                processedRequestRepository.insert(shardId, messageId, bodyHash, reply);
+                save(handler, shardId, messageId, bodyHash, reply);
                 return reply;
             });
         } catch (PartnerException ex) {
             String refusal = refuse(correlationId, handler, ex.error());
-            processedRequestRepository.insert(shardId, messageId, bodyHash, refusal);
+            save(handler, shardId, messageId, bodyHash, refusal);
             return refusal;
         } catch (CannotCreateTransactionException | TransactionSystemException | DataAccessResourceFailureException ex) {
             throw ex;   // the shard is down: the request waits in Kafka until it is back, so no paid order is lost
@@ -82,6 +85,12 @@ class PartnerRequestService {
             // Not saved, so CP can ask again
             return messages.errorReply(correlationId, handler.operation(), new PartnerError(PartnerError.INTERNAL,
                 "The Provider Portal could not answer. Try again later.", List.of()));
+        }
+    }
+
+    private void save(PartnerRequestHandler handler, short shardId, String messageId, String bodyHash, String reply) {
+        if (!handler.isRead()) {
+            processedRequestRepository.insert(shardId, messageId, bodyHash, reply);
         }
     }
 

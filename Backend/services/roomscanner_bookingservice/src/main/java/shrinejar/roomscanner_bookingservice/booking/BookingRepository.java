@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
+import shrinejar.roomscanner_bookingservice.booking.model.ReviewedStay;
 
 @Repository
 class BookingRepository {
@@ -65,5 +66,19 @@ class BookingRepository {
             .param("quoteId", quoteId)
             .query(Boolean.class)
             .single();
+    }
+
+    // CP never got a reference for a rejected order, so for CP there is no such booking
+    Optional<ReviewedStay> findReviewedStay(short shardId, UUID bookingId) {
+        return shardClients.get(shardId)
+            .sql("""
+                SELECT b.provider_id, b.guest_id, b.status, b.check_in, r.time_zone
+                FROM booking b
+                JOIN room r ON r.room_id = b.room_id
+                WHERE b.booking_id = :bookingId AND b.status <> 'REJECTED'
+                """)
+            .param("bookingId", bookingId)
+            .query(ReviewedStay.class)
+            .optional();
     }
 }
