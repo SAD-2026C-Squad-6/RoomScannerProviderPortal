@@ -1,6 +1,7 @@
 package shrinejar.roomscanner_bookingservice.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -19,25 +20,30 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
+import shrinejar.roomscanner_bookingservice.booking.model.CancelledBookingModel;
 import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
+import shrinejar.roomscanner_bookingservice.partner.PartnerException;
 import shrinejar.roomscanner_bookingservice.room.RoomClosedEvent;
 import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
 import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
+import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 
 @ExtendWith(MockitoExtension.class)
 class CancellationServiceTest {
@@ -153,5 +159,56 @@ class CancellationServiceTest {
             verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
             verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
         }
+    }
+
+    private static ShardedId bookingRef(BookingModel booking) {
+        return ShardedId.of(PROVIDER_ID, booking.bookingId());
+    }
+
+    private static void refused(String code, ThrowingCallable cancellation) {
+        assertThatExceptionOfType(PartnerException.class).isThrownBy(cancellation)
+            .satisfies(ex -> assertThat(ex.error().code()).isEqualTo(code));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = BookingStatus.class, names = {"PENDING_APPROVAL", "CONFIRMED"})
+    void theCustomersCancellationFreesTheRoomsAndIsToldOnlyInTheReply(BookingStatus status) {
+        BookingModel booking = saved(status);
+        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.CUSTOMER, NOW, "pi_order-1", 20_000, "USD", 3);
+        when(bookingRepository.cancel(SHARD, booking.bookingId(), CancelledBy.CUSTOMER, "Flight cancelled", NOW)).thenReturn(3);
+        when(bookingRepository.findCancelled(SHARD, booking.bookingId())).thenReturn(cancelled);
+
+        assertThat(cancellationService.cancelForCustomer(SHARD, bookingRef(booking), "order-1", "GUEST-1", "Flight cancelled")).isEqualTo(cancelled);
+
+        verify(inventoryExternalApi).release(SHARD, ROOM_ID, CHECK_IN, CHECK_IN.plusDays(2), 2);
+        verifyNoInteractions(outcomeExternalApi);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = BookingStatus.class, names = {"PENDING_APPROVAL", "CONFIRMED"})
+    void onceTheFirstDayHasStartedTheCustomerCannotCancel(BookingStatus status) {
+        BookingModel booking = saved(status);
+        CancellationService onTheFirstDay = serviceAt(OffsetDateTime.parse("2027-01-31T17:00:00Z"));
+
+        refused("CANCELLATION_CLOSED", () -> onTheFirstDay.cancelForCustomer(SHARD, bookingRef(booking), "order-1", "guest-1", null));
+
+        verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
+        verifyNoInteractions(inventoryExternalApi);
+    }
+
+    @Test
+    void onlyTheCustomersOwnBookingIsFound() {
+        BookingModel booking = booking("order-1", 1, BookingStatus.CONFIRMED);
+        BookingModel rejected = booking("order-2", 1, BookingStatus.REJECTED);
+        when(bookingRepository.find(SHARD, booking.bookingId())).thenReturn(Optional.of(booking));
+        when(bookingRepository.find(SHARD, rejected.bookingId())).thenReturn(Optional.of(rejected));
+        ShardedId otherBucket = new ShardedId((bookingRef(booking).bucket() + 1) % 64, booking.bookingId());
+
+        refused("NOT_FOUND", () -> cancellationService.cancelForCustomer(SHARD, bookingRef(booking), "order-1", "guest-2", null));
+        refused("NOT_FOUND", () -> cancellationService.cancelForCustomer(SHARD, bookingRef(booking), "order-9", "guest-1", null));
+        refused("NOT_FOUND", () -> cancellationService.cancelForCustomer(SHARD, otherBucket, "order-1", "guest-1", null));
+        refused("NOT_FOUND", () -> cancellationService.cancelForCustomer(SHARD, bookingRef(rejected), "order-2", "guest-1", null));
+        refused("NOT_FOUND", () -> cancellationService.cancelForCustomer(SHARD, ShardedId.of(PROVIDER_ID, UUID.randomUUID()), "order-1", "guest-1", null));
+        verifyNoInteractions(roomExternalApi, inventoryExternalApi);
     }
 }
