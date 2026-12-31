@@ -56,7 +56,8 @@ import tools.jackson.databind.json.JsonMapper;
     "spring.kafka.properties.security.protocol=PLAINTEXT",
     "app.db.pool.connection-timeout-ms=1000",
     "app.kafka.retry.interval-ms=100",
-    "app.outbox.relay-delay-ms=200"
+    "app.outbox.relay-delay-ms=200",
+    "app.read-model.writer-enabled=false"
 })
 class RoomSaleKafkaTest {
 
