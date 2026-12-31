@@ -21,8 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Answers a request of the Customer Portal once. CP sends the identical message again when a reply is late: that gets
- * the saved reply. The reply is saved in the transaction of the work, so there is never one without the other.
+ * Answers a request of the Customer Portal once. CP sends the request again when a reply is late: that gets the saved
+ * reply. The reply is saved in the transaction of the work, so there is never one without the other.
  */
 @Service
 class PartnerRequestService {
@@ -55,7 +55,8 @@ class PartnerRequestService {
             return refuse(correlationId, handler, invalid("schemaVersion", "Must be " + PartnerMessages.SCHEMA_VERSION));
         }
 
-        String bodyHash = hash(value);
+        // Not the whole message: a resend may carry a new sentAt
+        String bodyHash = hash(handler.operation() + message.path("data"));
         Optional<ProcessedRequest> processed = processedRequestRepository.find(shardId, messageId);
         if (processed.isPresent()) {
             return processed.get().bodyHash().equals(bodyHash)

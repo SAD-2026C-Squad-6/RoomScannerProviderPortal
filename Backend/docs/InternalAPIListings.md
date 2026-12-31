@@ -1660,7 +1660,7 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 
 Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Request and reply with the Customer Portal](#request-and-reply-with-the-customer-portal). It passes each request on to its provider's shard first.
 
-- **The same request again** gets the very same reply, and its work is not done twice. The same `messageId` with another body is refused with `INVALID_REQUEST`.
+- **The same request again** gets the very same reply, and its work is not done twice. A new `sentAt` does not matter. The same `messageId` with another `operation` or other `data` is refused with `INVALID_REQUEST`.
 - **While a database is down**, its requests wait and are answered later, so no paid order is lost.
 - **Any other fault** answers `INTERNAL`, and CP can ask again.
 
