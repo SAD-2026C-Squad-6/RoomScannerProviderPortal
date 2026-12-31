@@ -8,9 +8,16 @@ import type { FeedbackOption, RatingsResult, StarGroup, TopicRating } from '../t
 
 const ALL_SCOPES: RatingScope[] = ['OVERALL', 'SERVICE', 'FRIENDLINESS', 'ROOM']
 
-const groups: Record<FeedbackStatistic['starGroup'], StarGroup> = { STARS_1_2: 'low', STAR_3: 'middle', STARS_4_5: 'high' }
+const groups: Record<NonNullable<FeedbackStatistic['starGroup']>, StarGroup> = { STARS_1_2: 'low', STAR_3: 'middle', STARS_4_5: 'high' }
 
-const toFeedback = (dto: FeedbackStatistic): FeedbackOption => ({ code: dto.optionCode, label: dto.label, count: dto.count, percent: dto.percent, group: groups[dto.starGroup] })
+/** Which stars offer the option. Customer Portal's contract has no starGroup, but its codes say it: SERVICE_HIGH_1. */
+function toGroup({ starGroup, optionCode }: FeedbackStatistic): StarGroup {
+  if (starGroup) return groups[starGroup]
+  if (optionCode.includes('_HIGH_')) return 'high'
+  return optionCode.includes('_MID_') ? 'middle' : 'low'
+}
+
+const toFeedback = (dto: FeedbackStatistic): FeedbackOption => ({ code: dto.optionCode, label: dto.label, count: dto.count, percent: dto.percent, group: toGroup(dto) })
 
 const toTopic = (dto: RatingSubcategory | null | undefined): TopicRating | null =>
   dto ? { average: dto.average, count: dto.count, feedback: dto.feedback.map(toFeedback) } : null

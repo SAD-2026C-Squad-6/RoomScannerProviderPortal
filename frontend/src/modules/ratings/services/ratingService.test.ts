@@ -19,6 +19,15 @@ describe('ratingService', () => {
     expect(Number.isNaN(Date.parse(result.receivedAt))).toBe(false)
   })
 
+  it('reads the star group from the option’s code when Customer Portal leaves starGroup out (PP-RATING-M01)', async () => {
+    const option = (optionCode: string) => ({ optionCode, label: optionCode, count: 1, percent: 50, starGroup: null })
+    const service = { average: 4, count: 2, feedback: ['SERVICE_LOW_1', 'SERVICE_MID_2', 'SERVICE_HIGH_1'].map(option) }
+    const reply = { providerId: 'p1', overall: { average: 4, count: 2 }, subcategories: { service, friendliness: null, room: null }, totalReviews: 2, comments: [], commentsCursor: null }
+    mockServer.use(http.get(endpoints.ratings, () => HttpResponse.json(reply)))
+    const { summary } = await ratingService.getRatings()
+    expect(summary.topics.service?.feedback.map((item) => item.group)).toEqual(['low', 'middle', 'high'])
+  })
+
   it('asks only for the scopes needed, with the comments cursor', async () => {
     const urls: URL[] = []
     mockServer.events.on('request:start', ({ request }) => void urls.push(new URL(request.url)))

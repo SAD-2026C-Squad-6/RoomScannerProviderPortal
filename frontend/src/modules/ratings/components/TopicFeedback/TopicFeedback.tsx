@@ -44,7 +44,7 @@ export function TopicFeedback({ topic, rating }: TopicFeedbackProps) {
           </section>
         )
       })}
-      <p className="m-0 text-meta text-ink-3">Percent is of the {topicLabels[topic].toLowerCase()} reviews that picked an option, as the customer site counts them.</p>
+      <p className="m-0 text-meta text-ink-3">Percent is of all {topicLabels[topic].toLowerCase()} reviews, including guests who picked nothing.</p>
     </div>
   )
 }

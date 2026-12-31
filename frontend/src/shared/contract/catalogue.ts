@@ -170,7 +170,8 @@ export interface FeedbackStatistic {
   label: string
   count: number
   percent: number
-  starGroup: 'STARS_1_2' | 'STAR_3' | 'STARS_4_5'
+  /** Null while Customer Portal doesn't send it; optionCode names the group too. */
+  starGroup: 'STARS_1_2' | 'STAR_3' | 'STARS_4_5' | null
 }
 
 export interface RatingSubcategory {

@@ -39,6 +39,7 @@ describe('RatingsPage', () => {
     expect(within(panel).getByRole('region', { name: 'From 4 and 5 star reviews' })).toHaveTextContent('Warm welcome90 · 76.3%')
     expect(within(panel).getByRole('region', { name: 'From 3 star reviews' })).toHaveTextContent('Staff speak English22 · 18.6%')
     expect(within(panel).getByRole('region', { name: 'From 1 and 2 star reviews' })).toHaveTextContent('Unfriendly staff6 · 5.1%')
+    expect(panel).toHaveTextContent('Percent is of all friendliness reviews, including guests who picked nothing.')
   })
 
   it('lists comments with their stars and loads the rest on request', async () => {
