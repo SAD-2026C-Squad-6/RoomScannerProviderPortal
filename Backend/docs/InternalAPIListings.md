@@ -1634,16 +1634,15 @@ The website's types are in `frontend/src/shared/contract/booking.ts`.
 - **`COMPLETED`** is worked out, not saved: a confirmed stay from the day after check-out, in the room's time zone.
 - **Rejected orders** are never shown, because they did not become bookings.
 - **`roomName`, `roomType` and `branchName`** are `null`, because `room.created` does not send them.
-- **`payment.status`** stays `HELD` after an approval, because nothing pays the provider yet.
+- **`payment.status`** stays `HELD` after an approval, because nothing pays the provider yet. Once the booking is cancelled it is `REFUND_PENDING`, then `REFUNDED`, or `REFUND_FAILED` with Stripe's reason in `payment.failureReason`.
 - **`cancelledBy`** is `PROVIDER` when the receptionist declined or cancelled, `CUSTOMER` when the guest did on the Customer Portal, `SYSTEM` when a request was declined because its room was archived, and `null` when the booking is not cancelled. `cancelReason` is the reason, or `null` when none was given.
 - **An approval is told to the Customer Portal** in the background, so the answer does not wait for CP ([how](#telling-the-customer-portal-about-a-booking)).
 
 **Cancelling:** the body is optional, `{ "reason": "The room is being repaired." }` with at most 500 characters.
 
 - **A waiting request** can always be declined. **A confirmed stay** can be cancelled until midnight before its first day, in the room's time zone. After that, and for a booking that is already cancelled, the answer is `409` `BOOKING_STATE_CHANGED`.
-- **In one transaction** the booking is `CANCELLED`, its rooms are free again on every night, and the message to [the Customer Portal](#telling-the-customer-portal-about-a-booking) is saved.
+- **In one transaction** the booking is `CANCELLED`, its rooms are free again on every night, and the [return of the guest's money](#sending-a-guests-money-back) and the messages to [the Customer Portal](#telling-the-customer-portal-about-a-booking) are saved.
 - **The reason** is only for the provider. CP's contract has no field for it, so the guest does not see it.
-- **`payment.status`** is `REFUND_PENDING` from then on. Paying the guest back is not built yet.
 - **Order of locks:** the room first, then the booking, as for a new order and for a room that closes. Keep to it in new code, or two requests can wait for each other.
 
 ### Errors
@@ -1719,9 +1718,8 @@ Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Req
 ```
 
 - **Allowed** for a waiting or confirmed booking until midnight before its first day, in the room's time zone. Its rooms are free again in the same transaction.
-- **Already cancelled**, by the customer or the receptionist: the reply shows that cancellation, with its own `cancelledBy` and `version`, and nothing changes. The contract does not say this in words (to confirm with CP).
-- **The reply is what tells CP.** No `booking.outcome.record` is sent for it.
-- **`returnPayout`** is always `PENDING` with the full amount paid. Paying it back is not built yet.
+- **Already cancelled**, by the customer or the receptionist: the reply shows that cancellation, with its own `cancelledBy`, the last `version` CP was told and where the money is now. Nothing changes. The contract does not say this in words (to confirm with CP).
+- **The reply is what tells CP**, about the cancellation and that the money is on its way: `returnPayout` is `PENDING` with the full amount paid. How it ends is [sent as `payout.status.record`](#sending-a-guests-money-back).
 - **Errors:** `CANCELLATION_CLOSED` when the first day has started, `NOT_FOUND` for an unknown `bookingRef`, a rejected order, or another customer's or order's booking, and `INVALID_REQUEST` when a field is missing or wrong.
 
 **Not connected yet:** `booking.quote.create` and `booking.create` (parts 7a and 7c of CP's contract). Each needs one bean that implements `PartnerRequestHandler`. Its `shardOf` finds the shard: with `ShardRouter` from a `providerId`, or with `ShardedId` from a `bookingRef`. `booking.create` has only a `quoteId`, which is a UUID in the contract, so a way to carry the shard in it still has to be built.
@@ -1742,12 +1740,30 @@ Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Req
 The Catalogue sends `room.archive-requested` when a provider archives a room. It takes the same way to the provider's shard. In one transaction, Booking:
 
 1. Closes the room. From then on it gives no quotes, and a paid order for it is rejected as `OFF_SALE`.
-2. Declines every request that is still waiting: `CANCELLED`, with `cancelledBy: SYSTEM` and a `cancelReason`. Its rooms are free again and [CP is told](#telling-the-customer-portal-about-a-booking). Paying the guest back is not built yet.
+2. Declines every request that is still waiting: `CANCELLED`, with `cancelledBy: SYSTEM` and a `cancelReason`. Its rooms are free again [the guest's money goes back](#sending-a-guests-money-back) and [CP is told](#telling-the-customer-portal-about-a-booking).
 3. Saves the answer for `provider.room.closed` ([format](#from-booking-and-payment-providerroomclosed)).
 
 - **Confirmed stays** are kept.
 - **The same message twice:** nothing changes, and the answer is sent again with the first `closedAt`.
 - **A room Booking does not know** is answered too, so that the Catalogue can archive it.
+
+### Sending a guest's money back
+
+Every cancellation sends the guest's whole payment back, as a Stripe transfer from the shared account to the returns account. It is not Stripe's refund.
+
+1. The return is saved in `return_payout`, in the transaction of the cancellation.
+2. A job sends it within about a second. Two copies of Booking never take the same return at once.
+3. The answer and the message to CP are saved in one transaction: `SUCCEEDED` with the transfer (`tr_...`), or `FAILED` with a reason such as `payout_failed: account_invalid`. The booking stays `CANCELLED` either way.
+
+| Stripe's answer | What happens |
+|---|---|
+| The transfer | `SUCCEEDED` |
+| It refuses the transfer, for example because the returns account is wrong or the balance is too low | `FAILED`, and an `ATTENTION` line with `RETURN_FAILED` in the log. Nothing tries again by itself |
+| None in 12 seconds, a server error, too many requests, or a wrong key | The return stays `PENDING` and is asked for again: after 30 seconds, and later every 10 minutes |
+
+- **Never twice:** every try on one day has the same `Idempotency-Key`, so Stripe sends the money once. Stripe may forget a key after 24 hours. From then on Booking first looks for a transfer with this order's `transfer_group`.
+- **CP is told with `payout.status.record`** on `payout.status`, part 7e of its contract, in the way described [below](#telling-the-customer-portal-about-a-booking). `PENDING` is sent too, except after a cancellation by the customer, where the reply already says it.
+- **Settings:** `STRIPE_SECRET_KEY` and `STRIPE_RETURNS_ACCOUNT` in `Backend/services/docker/booking/.env`. Without them the returns wait as `PENDING`, and everything else works.
 
 ### Telling the Customer Portal about a booking
 
@@ -1773,7 +1789,7 @@ An approval, a cancellation by the receptionist, or a request declined because i
 2. A job sends it, and sends the identical message again until CP confirms it on `cp.responses`: after 5, 1, 3 and 9 seconds, then every minute.
 3. When CP confirms, it stops. When CP answers `INVALID_REQUEST` or `NOT_FOUND`, or has not confirmed after 64 sends (about an hour), it also stops, and the log gets an `ATTENTION` line with `OUTCOME_NOT_CONFIRMED`. The row keeps the reason in `failure`. A confirmation that comes later still counts.
 
-- **`version`** counts per order: 1 when the order arrives, and one more for each outcome (`booking.outcome_version`).
+- **`version`** counts per order: 1 when the order arrives, and one more for each message, about the booking or its money (`booking.outcome_version`).
 - **A send that does not reach Kafka** is not counted.
 - **A cancellation by the customer** is not sent here: the reply to [`booking.cancel`](#requests-from-the-customer-portal) tells CP, and takes the next `version` too.
 - **For rejected orders:** call `OutcomeExternalApi.record` in the transaction of the change. That is not connected yet.
