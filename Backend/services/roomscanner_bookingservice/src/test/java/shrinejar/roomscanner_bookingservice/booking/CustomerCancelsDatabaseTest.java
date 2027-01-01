@@ -92,6 +92,11 @@ class CustomerCancelsDatabaseTest extends DatabaseTest {
             .param("id", booking.cpOrderId()).query(Long.class).single();
     }
 
+    private long returns(BookingModel booking) {
+        return db(ShardRouter.getDestinationShard(booking.providerId())).sql("SELECT count(*) FROM return_payout WHERE booking_id = :id AND status = 'PENDING'")
+            .param("id", booking.bookingId()).query(Long.class).single();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"9daf4ec4-f022-5c60-857c-7075316d9512", "7e9b81f4-2b89-4888-acc1-923a5d5261b2"})   // one per shard
     void aConfirmedStayIsCancelledAndTheReplySaysHowMuchGoesBack(UUID providerId) {
@@ -108,6 +113,7 @@ class CustomerCancelsDatabaseTest extends DatabaseTest {
         assertThat(reply.returnPayout().amount()).isEqualTo(new Money(20_010, "USD"));
         assertThat(held(booking)).containsExactly(0, 0);
         assertThat(messagesToCp(booking)).as("only the approval").isEqualTo(1);
+        assertThat(returns(booking)).isEqualTo(1);
         BookingDetail seenByReceptionist = receptionInternalApi.get(providerId, bookingRef(booking));
         assertThat(seenByReceptionist.summary().status()).isEqualTo(StayStatus.CANCELLED);
         assertThat(seenByReceptionist.summary().cancelledBy()).isEqualTo(CancelledBy.CUSTOMER);
@@ -133,7 +139,7 @@ class CustomerCancelsDatabaseTest extends DatabaseTest {
         CancellationReply reply = cancel(booking, null);
 
         assertThat(reply.cancelledBy()).isEqualTo("RECEPTIONIST");
-        assertThat(reply.version()).as("the one CP was told").isEqualTo(2);
+        assertThat(reply.version()).as("the last one CP was told, about the return").isEqualTo(3);
         assertThat(reply.returnPayout().amount()).isEqualTo(new Money(20_010, "USD"));
         assertThat(held(booking)).containsExactly(0, 0);
     }
@@ -171,9 +177,10 @@ class CustomerCancelsDatabaseTest extends DatabaseTest {
             () -> cancel(booking, null));
 
         assertThat(reply.cancelledBy()).isEqualTo("RECEPTIONIST");
-        assertThat(reply.version()).isEqualTo(2);
+        assertThat(reply.version()).isEqualTo(3);
         assertThat(held(booking)).as("freed once").containsExactly(0, 0);
-        assertThat(messagesToCp(booking)).isEqualTo(1);
+        assertThat(messagesToCp(booking)).as("the cancellation and the return").isEqualTo(2);
+        assertThat(returns(booking)).isEqualTo(1);
     }
 
     @Test
@@ -188,5 +195,6 @@ class CustomerCancelsDatabaseTest extends DatabaseTest {
             .isInstanceOfSatisfying(BookingDetail.class, current -> assertThat(current.summary().cancelledBy()).isEqualTo(CancelledBy.CUSTOMER)));
         assertThat(held(booking)).as("freed once").containsExactly(0, 0);
         assertThat(messagesToCp(booking)).isZero();
+        assertThat(returns(booking)).isEqualTo(1);
     }
 }

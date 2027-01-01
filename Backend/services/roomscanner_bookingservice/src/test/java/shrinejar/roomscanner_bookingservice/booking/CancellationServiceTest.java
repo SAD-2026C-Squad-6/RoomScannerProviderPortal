@@ -37,6 +37,7 @@ import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
+import shrinejar.roomscanner_bookingservice.payout.PayoutExternalApi;
 import shrinejar.roomscanner_bookingservice.room.RoomClosedEvent;
 import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
@@ -66,6 +67,9 @@ class CancellationServiceTest {
     @Mock
     private OutcomeExternalApi outcomeExternalApi;
 
+    @Mock
+    private PayoutExternalApi payoutExternalApi;
+
     private CancellationService cancellationService;
 
     @BeforeEach
@@ -74,7 +78,7 @@ class CancellationServiceTest {
     }
 
     private CancellationService serviceAt(OffsetDateTime now) {
-        return new CancellationService(bookingRepository, roomExternalApi, inventoryExternalApi, outcomeExternalApi,
+        return new CancellationService(bookingRepository, roomExternalApi, inventoryExternalApi, outcomeExternalApi, payoutExternalApi,
             Clock.fixed(now.toInstant(), ZoneOffset.UTC));
     }
 
@@ -100,9 +104,12 @@ class CancellationServiceTest {
 
     private void verifyDeclined(BookingModel booking, int version) {
         verify(inventoryExternalApi).release(SHARD, ROOM_ID, CHECK_IN, CHECK_IN.plusDays(2), booking.roomQuantity());
+        // The cancellation is told before the return, so it has the earlier version
+        InOrder told = inOrder(outcomeExternalApi, payoutExternalApi);
         // CP knows only CUSTOMER and RECEPTIONIST
-        verify(outcomeExternalApi).record(SHARD, new BookingOutcome(PROVIDER_ID, booking.bookingId(), booking.cpOrderId(), version,
+        told.verify(outcomeExternalApi).record(SHARD, new BookingOutcome(PROVIDER_ID, booking.bookingId(), booking.cpOrderId(), version,
             BookingStatus.CANCELLED, "RECEPTIONIST", null, booking.paymentReference(), NOW));
+        told.verify(payoutExternalApi).giveBackAndTell(SHARD, booking.bookingId());
     }
 
     @Test
@@ -125,7 +132,7 @@ class CancellationServiceTest {
 
         cancellationService.declineWaiting(new RoomClosedEvent(SHARD, ROOM_ID));
 
-        verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
+        verifyNoInteractions(inventoryExternalApi, outcomeExternalApi, payoutExternalApi);
     }
 
     @Test
@@ -157,7 +164,7 @@ class CancellationServiceTest {
 
         if (!cancelled) {
             verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
-            verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
+            verifyNoInteractions(inventoryExternalApi, outcomeExternalApi, payoutExternalApi);
         }
     }
 
@@ -181,6 +188,7 @@ class CancellationServiceTest {
         assertThat(cancellationService.cancelForCustomer(SHARD, bookingRef(booking), "order-1", "GUEST-1", "Flight cancelled")).isEqualTo(cancelled);
 
         verify(inventoryExternalApi).release(SHARD, ROOM_ID, CHECK_IN, CHECK_IN.plusDays(2), 2);
+        verify(payoutExternalApi).giveBack(SHARD, booking.bookingId());
         verifyNoInteractions(outcomeExternalApi);
     }
 
@@ -193,7 +201,7 @@ class CancellationServiceTest {
         refused("CANCELLATION_CLOSED", () -> onTheFirstDay.cancelForCustomer(SHARD, bookingRef(booking), "order-1", "guest-1", null));
 
         verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
-        verifyNoInteractions(inventoryExternalApi);
+        verifyNoInteractions(inventoryExternalApi, payoutExternalApi);
     }
 
     // Even after the first day has started: it was cancelled in time
@@ -207,7 +215,7 @@ class CancellationServiceTest {
             .isEqualTo(cancelled);
 
         verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
-        verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
+        verifyNoInteractions(inventoryExternalApi, outcomeExternalApi, payoutExternalApi);
     }
 
     @Test
