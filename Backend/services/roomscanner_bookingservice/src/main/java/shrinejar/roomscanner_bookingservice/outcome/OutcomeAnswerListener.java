@@ -57,7 +57,7 @@ class OutcomeAnswerListener implements ShardMessageHandler {
     @KafkaListener(id = "partner-answers", idIsGroup = false, topics = Topics.PARTNER_ANSWERS)
     void onAnswer(ConsumerRecord<String, String> record) {
         JsonNode answer = parse(record.value());
-        if (!OutcomeRecordMessage.OPERATION.equals(answer.path("operation").asString(null))) {
+        if (!OutcomeRecordMessage.BOOKING_OPERATION.equals(answer.path("operation").asString(null))) {
             log.debug("Left offset {} for another service", record.offset());   // the Catalogue's answers come here too
             return;
         }
