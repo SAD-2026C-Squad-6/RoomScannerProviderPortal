@@ -16,6 +16,11 @@ public class PartnerException extends RuntimeException {
         this(new PartnerError(code, message, List.of()));
     }
 
+    /** Also for a booking of somebody else, so its existence is not given away. */
+    public static PartnerException unknownBooking() {
+        return new PartnerException(PartnerError.NOT_FOUND, "There is no such booking");
+    }
+
     public PartnerError error() {
         return error;
     }

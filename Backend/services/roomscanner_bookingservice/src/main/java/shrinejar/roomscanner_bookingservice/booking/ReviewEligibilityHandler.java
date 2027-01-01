@@ -3,16 +3,14 @@ package shrinejar.roomscanner_bookingservice.booking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
 import shrinejar.roomscanner_bookingservice.booking.dto.ReviewEligibility;
 import shrinejar.roomscanner_bookingservice.booking.dto.ReviewEligibility.Reason;
 import shrinejar.roomscanner_bookingservice.booking.model.ReviewedStay;
-import shrinejar.roomscanner_bookingservice.partner.PartnerError;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
+import shrinejar.roomscanner_bookingservice.partner.PartnerFields;
 import shrinejar.roomscanner_bookingservice.partner.PartnerRequest;
 import shrinejar.roomscanner_bookingservice.partner.PartnerRequestHandler;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
@@ -53,7 +51,7 @@ class ReviewEligibilityHandler implements PartnerRequestHandler {
         ShardedId bookingRef = readBookingRef(request.data());
         ReviewedStay stay = bookingRepository.findReviewedStay(shardId, bookingRef.id())
             .filter(found -> ShardedId.of(found.providerId(), bookingRef.id()).equals(bookingRef))   // with another bucket it is not this booking's
-            .orElseThrow(ReviewEligibilityHandler::unknownBooking);
+            .orElseThrow(PartnerException::unknownBooking);
 
         // CP gets both IDs back exactly as it wrote them
         String customerId = request.data().get("customerId").stringValue();
@@ -78,20 +76,7 @@ class ReviewEligibilityHandler implements PartnerRequestHandler {
     }
 
     private static ShardedId readBookingRef(JsonNode data) {
-        List<PartnerError.Detail> missing = Stream.of("bookingRef", "customerId")
-            .filter(field -> data.path(field).asString("").isBlank() || !data.get(field).isString())
-            .map(field -> new PartnerError.Detail(field, "Is required")).toList();
-        if (!missing.isEmpty()) {
-            throw new PartnerException(new PartnerError(PartnerError.INVALID_REQUEST, "The request is not valid", missing));
-        }
-        try {
-            return ShardedId.valueOf(data.get("bookingRef").stringValue());
-        } catch (IllegalArgumentException ex) {
-            throw unknownBooking();   // we never gave out such a reference
-        }
-    }
-
-    private static PartnerException unknownBooking() {
-        return new PartnerException(PartnerError.NOT_FOUND, "There is no such booking");
+        PartnerFields.requireTexts(data, "bookingRef", "customerId");
+        return PartnerFields.bookingRef(data);
     }
 }

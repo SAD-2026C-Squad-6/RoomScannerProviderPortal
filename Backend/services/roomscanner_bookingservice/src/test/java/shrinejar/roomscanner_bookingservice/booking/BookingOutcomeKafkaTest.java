@@ -56,8 +56,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * An approval reaches the Customer Portal, end to end: approved here, sent on a real Kafka, and answered by a test that
- * plays CP. The waits are short, and it stops after 4 sends. Skipped when Docker is not running.
+ * An approval reaches the Customer Portal and a customer's cancellation reaches us, end to end: over a real Kafka, with a
+ * test that plays CP. The waits are short, and it stops after 4 sends. Skipped when Docker is not running.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(webEnvironment = WebEnvironment.NONE, properties = {
@@ -125,8 +125,8 @@ class BookingOutcomeKafkaTest {
             admin.createStatement().execute("CREATE DATABASE shard_1");
         }
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
-            admin.createTopics(List.of(Topics.BOOKING_OUTCOMES, Topics.PARTNER_ANSWERS, Topics.ROOM_EVENTS, Topics.SHARD_0,
-                Topics.SHARD_1, Topics.DEAD_LETTER).stream().map(name -> new NewTopic(name, 1, (short) 1)).toList()).all().get();
+            admin.createTopics(List.of(Topics.BOOKING_OUTCOMES, Topics.PARTNER_ANSWERS, Topics.PARTNER_REQUESTS,
+                Topics.PARTNER_REPLIES, Topics.ROOM_EVENTS, Topics.SHARD_0, Topics.SHARD_1, Topics.DEAD_LETTER).stream().map(name -> new NewTopic(name, 1, (short) 1)).toList()).all().get();
         }
     }
 
@@ -224,6 +224,33 @@ class BookingOutcomeKafkaTest {
         waitUntil(() -> isConfirmed(PROVIDER_ON_SHARD_0, outcomeId));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"9daf4ec4-f022-5c60-857c-7075316d9512", "7e9b81f4-2b89-4888-acc1-923a5d5261b2"})
+    void theCustomerCancelsTheApprovedStayAndTheSameRequestAgainGetsTheSameReply(UUID providerId) throws Exception {
+        BookingModel booking = approve(providerId);
+        String outcomeId = jsonMapper.readTree(waitForSends(1).getFirst()).get("correlationId").asString();
+        answer(outcomeId, "\"ok\": true, \"data\": {\"recorded\": true, \"duplicate\": false}, \"error\": null");
+        waitUntil(() -> isConfirmed(providerId, outcomeId));
+        String bookingRef = ShardedId.of(providerId, booking.bookingId()).toString();
+
+        askToCancel("m-1", bookingRef);
+        waitUntil(() -> replies().size() == 1);
+        askToCancel("m-1", bookingRef);
+        waitUntil(() -> replies().size() == 2);
+
+        assertThat(replies().get(1)).isEqualTo(replies().get(0));
+        JsonNode reply = jsonMapper.readTree(replies().getFirst());
+        assertThat(reply.get("operation").asString()).isEqualTo("booking.cancel");
+        assertThat(reply.get("ok").booleanValue()).isTrue();
+        assertThat(reply.get("data")).isEqualTo(jsonMapper.readTree("""
+            {"bookingRef": "%s", "bookingStatus": "CANCELLED", "cancelledBy": "CUSTOMER", "cancelledAt": "%s",
+             "originalPaymentRef": "%s", "version": 3,
+             "returnPayout": {"payoutRef": null, "status": "PENDING", "amount": {"amount": 20010, "currency": "USD"}, "failureReason": null}}
+            """.formatted(bookingRef, reply.get("data").get("cancelledAt").asString(), booking.paymentReference())));
+        assertThat(sends()).as("the reply tells CP, so there is no second outcome").hasSize(1);
+        assertThat(messages(Topics.DEAD_LETTER)).isEmpty();
+    }
+
     // ---------- Helpers ----------
     private static String shardUrl(int shard) {
         return "jdbc:postgresql://" + POSTGRES.getHost() + ":" + POSTGRES.getMappedPort(5432) + "/shard_" + shard;
@@ -251,6 +278,20 @@ class BookingOutcomeKafkaTest {
             {"schemaVersion": "1.0", "messageId": "%s", "correlationId": "%s", "operation": "booking.outcome.record",
              "source": "sea:cp", "target": "sea:pp", "sentAt": "%s", %s}
             """.formatted(UUID.randomUUID(), outcomeId, Instant.now(), result)).join();
+    }
+
+    /** The customer's request, as CP sends it. */
+    private void askToCancel(String messageId, String bookingRef) {
+        kafkaTemplate.send(Topics.PARTNER_REQUESTS, cpOrderId, """
+            {"schemaVersion": "1.0", "messageId": "%s-%s", "correlationId": "%s", "operation": "booking.cancel",
+             "source": "sea:cp", "target": "sea:pp", "sentAt": "%s",
+             "data": {"bookingRef": "%s", "cpOrderId": "%s", "customerId": "guest-1", "reason": null}}
+            """.formatted(messageId, cpOrderId, cpOrderId, Instant.now(), bookingRef, cpOrderId)).join();
+    }
+
+    /** Our replies to this order's requests so far. */
+    private List<String> replies() {
+        return messages(Topics.PARTNER_REPLIES).stream().filter(message -> cpOrderId.equals(message.key())).map(ConsumerRecord::value).toList();
     }
 
     private boolean isConfirmed(UUID providerId, String outcomeId) {
