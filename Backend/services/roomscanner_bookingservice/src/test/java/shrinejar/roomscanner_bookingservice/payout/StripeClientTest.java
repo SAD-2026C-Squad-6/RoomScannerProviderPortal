@@ -61,7 +61,7 @@ class StripeClientTest {
         List<String> fields = new ArrayList<>();
         stripe.expect(requestTo(TRANSFERS_URL)).andExpect(method(HttpMethod.POST))
             .andExpect(header("Authorization", "Bearer sk_test_1"))
-            .andExpect(header("Idempotency-Key", "return-" + BOOKING_ID))
+            .andExpect(header("Idempotency-Key", "return-" + BOOKING_ID + "-0"))
             .andExpect(request -> {
                 for (String field : ((MockClientHttpRequest) request).getBodyAsString().split("&")) {
                     fields.add(URLDecoder.decode(field, StandardCharsets.UTF_8));
@@ -126,13 +126,49 @@ class StripeClientTest {
 
     @Test
     void afterATimeoutTheSameKeyIsSentAgain() {
-        stripe.expect(requestTo(TRANSFERS_URL)).andExpect(header("Idempotency-Key", "return-" + BOOKING_ID))
+        stripe.expect(requestTo(TRANSFERS_URL)).andExpect(header("Idempotency-Key", "return-" + BOOKING_ID + "-0"))
             .andRespond(withException(new SocketTimeoutException()));
-        stripe.expect(requestTo(TRANSFERS_URL)).andExpect(header("Idempotency-Key", "return-" + BOOKING_ID))
+        stripe.expect(requestTo(TRANSFERS_URL)).andExpect(header("Idempotency-Key", "return-" + BOOKING_ID + "-0"))
             .andRespond(withSuccess("{\"id\": \"tr_1\"}", MediaType.APPLICATION_JSON));
 
         assertThat(client.sendBack(payout(BookingStatus.CANCELLED, 0))).isEqualTo(TransferResult.notKnown());
         assertThat(client.sendBack(payout(BookingStatus.CANCELLED, 0))).isEqualTo(TransferResult.sent("tr_1"));
+        stripe.verify();
+    }
+
+    private void lookingForEarlierTransfersFinds(String transfers) {
+        stripe.expect(requestTo(TRANSFERS_URL + "?transfer_group=order-1&limit=100")).andExpect(method(HttpMethod.GET))
+            .andExpect(header("Authorization", "Bearer sk_test_1"))
+            .andRespond(withSuccess("{\"object\": \"list\", \"data\": [%s]}".formatted(transfers), MediaType.APPLICATION_JSON));
+    }
+
+    @Test
+    void aDayLaterATransferWeNeverHeardAboutIsNotSentAgain() {
+        lookingForEarlierTransfersFinds("""
+            {"id": "tr_cp", "metadata": {}}, {"id": "tr_1", "metadata": {"system": "pp"}}""");
+
+        assertThat(client.sendBack(payout(BookingStatus.CANCELLED, 1))).isEqualTo(TransferResult.sent("tr_1"));
+        stripe.verify();
+    }
+
+    @Test
+    void aDayLaterWithoutATransferItIsSentWithANewKey() {
+        lookingForEarlierTransfersFinds("{\"id\": \"tr_cp\", \"metadata\": {\"system\": \"cp\"}}");
+        stripe.expect(requestTo(TRANSFERS_URL)).andExpect(method(HttpMethod.POST)).andExpect(header("Idempotency-Key", "return-" + BOOKING_ID + "-1"))
+            .andRespond(withSuccess("{\"id\": \"tr_2\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.sendBack(payout(BookingStatus.CANCELLED, 1))).isEqualTo(TransferResult.sent("tr_2"));
+        stripe.verify();
+    }
+
+    @Test
+    void whenStripeCannotSayWhatWasSentNothingIsSent() {
+        stripe.expect(requestTo(TRANSFERS_URL + "?transfer_group=order-1&limit=100")).andRespond(error(400, "invalid_request_error", "x"));
+        assertThat(client.sendBack(payout(BookingStatus.CANCELLED, 1))).isEqualTo(TransferResult.notKnown());
+
+        stripe.reset();
+        stripe.expect(requestTo(TRANSFERS_URL + "?transfer_group=order-1&limit=100")).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+        assertThat(client.sendBack(payout(BookingStatus.CANCELLED, 1))).isEqualTo(TransferResult.notKnown());
         stripe.verify();
     }
 

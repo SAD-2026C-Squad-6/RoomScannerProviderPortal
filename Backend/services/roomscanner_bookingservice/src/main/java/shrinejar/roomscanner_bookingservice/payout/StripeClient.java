@@ -27,7 +27,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Sends a guest's money back as a Stripe transfer to the returns account (payment specification, "Returning money").
- * Asking twice is safe: every try carries the same key, and Stripe sends the money once per key.
+ * Asking twice is safe: Stripe sends the money once per key, and every try carries the same key. It may forget a key after
+ * 24 hours, so from the second day on we first look for a transfer we never heard about, and use a new key each day.
  */
 @Component
 @EnableConfigurationProperties(StripeProperties.class)
@@ -71,13 +72,33 @@ class StripeClient {
             return notKnown(payout, "set STRIPE_SECRET_KEY and STRIPE_RETURNS_ACCOUNT");
         }
         try {
-            return transfer(payout);
+            String earlierTransfer = payout.daysTried() == 0 ? null : findTransfer(payout);
+            return earlierTransfer == null ? transfer(payout) : TransferResult.sent(earlierTransfer);
         } catch (RestClientResponseException ex) {
             // Not the whole answer: for a wrong key it repeats part of that key
             return notKnown(payout, "Stripe answered " + ex.getStatusCode());
         } catch (RestClientException | JacksonException ex) {
             return notKnown(payout, ex.toString());   // a timeout arrives here
         }
+    }
+
+    /** Returns null when Stripe has no transfer of ours for this order. */
+    private String findTransfer(DuePayout payout) {
+        JsonNode answer = read(restClient.get()
+            .uri("/v1/transfers?transfer_group={cpOrderId}&limit=100", payout.cpOrderId())
+            .headers(headers -> headers.setBearerAuth(stripeProperties.secretKey()))
+            .retrieve()
+            .body(String.class));
+        if (!answer.path("data").isArray()) {
+            throw new RestClientException("Stripe's answer has no list of transfers");   // so nothing is sent blindly
+        }
+        for (JsonNode transfer : answer.path("data")) {
+            // The Customer Portal uses the same Stripe account
+            if (transfer.path("metadata").path("system").asString("").equals("pp")) {
+                return transfer.path("id").asString();
+            }
+        }
+        return null;
     }
 
     private TransferResult transfer(DuePayout payout) {
@@ -98,7 +119,7 @@ class StripeClient {
             String body = restClient.post()
                 .uri("/v1/transfers")
                 .headers(headers -> headers.setBearerAuth(stripeProperties.secretKey()))
-                .header("Idempotency-Key", "return-" + payout.bookingId())
+                .header("Idempotency-Key", "return-" + payout.bookingId() + "-" + payout.daysTried())
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(form)
                 .retrieve()
