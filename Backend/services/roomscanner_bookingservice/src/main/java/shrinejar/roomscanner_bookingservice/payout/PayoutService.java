@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.dto.PayoutOutcome;
 import shrinejar.roomscanner_bookingservice.payout.model.PaidOrder;
+import shrinejar.roomscanner_bookingservice.payout.model.TransferResult;
 import shrinejar.roomscanner_bookingservice.shared.dto.Money;
 import shrinejar.roomscanner_bookingservice.shared.dto.ReturnPayout;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
@@ -37,6 +38,20 @@ class PayoutService implements PayoutExternalApi {
         if (payoutRepository.insert(shardId, bookingId, clock.instant())) {
             tell(shardId, bookingId, PayoutStatus.PENDING, null, null);
         }
+    }
+
+    /**
+     * Saves what Stripe answered and tells the Customer Portal. Call it inside a transaction on the shard.
+     *
+     * @param result sent or refused, not PENDING
+     * @return false when the return was already settled. Then nothing is changed
+     */
+    boolean settle(short shardId, UUID bookingId, TransferResult result) {
+        if (!payoutRepository.settle(shardId, bookingId, result.status(), result.payoutRef(), result.failureReason())) {
+            return false;
+        }
+        tell(shardId, bookingId, result.status(), result.payoutRef(), result.failureReason());
+        return true;
     }
 
     private void tell(short shardId, UUID bookingId, PayoutStatus status, String payoutRef, String failureReason) {

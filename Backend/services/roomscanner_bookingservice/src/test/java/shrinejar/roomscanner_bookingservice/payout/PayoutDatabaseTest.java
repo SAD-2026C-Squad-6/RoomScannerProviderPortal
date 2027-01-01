@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import shrinejar.roomscanner_bookingservice.payout.model.DuePayout;
+import shrinejar.roomscanner_bookingservice.payout.model.TransferResult;
 import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 import shrinejar.roomscanner_bookingservice.shared.enums.PayoutStatus;
@@ -31,6 +32,9 @@ class PayoutDatabaseTest extends DatabaseTest {
 
     @Autowired
     private PayoutRepository payoutRepository;
+
+    @Autowired
+    private PayoutService payoutService;
 
     @BeforeEach
     void noneOfAnotherTest() {
@@ -133,6 +137,33 @@ class PayoutDatabaseTest extends DatabaseTest {
 
         assertThat(payoutRepository.takeDue(SHARD, START.plus(Duration.ofDays(30)))).isEmpty();
         assertThat(payoutRepository.settle(SHARD, bookingId, PayoutStatus.FAILED, null, "too late")).isFalse();
+    }
+
+    private List<String> toldToCp(UUID bookingId) {
+        return db(SHARD).sql("""
+                SELECT concat_ws(' ', data->>'version', data->'returnPayout'->>'status', data->'returnPayout'->>'payoutRef', data->'returnPayout'->>'failureReason')
+                FROM (SELECT CAST(message AS json)->'data' AS data FROM outcome_message WHERE cp_order_id = 'order-' || :id AND topic = 'payout.status') told
+                ORDER BY CAST(data->>'version' AS integer)
+                """).param("id", bookingId).query(String.class).list();
+    }
+
+    @Test
+    void whatStripeAnsweredIsToldToCpOnceWithTheNextVersion() {
+        UUID sent = saveBooking("CANCELLED", 20_010);
+        UUID refused = saveBooking("CANCELLED", 20_010);
+
+        transaction(SHARD).executeWithoutResult(status -> {
+            payoutService.giveBackAndTell(SHARD, sent);
+            payoutService.giveBackAndTell(SHARD, refused);
+        });
+        transaction(SHARD).executeWithoutResult(status -> {
+            assertThat(payoutService.settle(SHARD, sent, TransferResult.sent("tr_1"))).isTrue();
+            assertThat(payoutService.settle(SHARD, sent, TransferResult.sent("tr_1"))).isFalse();
+            assertThat(payoutService.settle(SHARD, refused, TransferResult.refused("account_invalid"))).isTrue();
+        });
+
+        assertThat(toldToCp(sent)).containsExactly("2 PENDING", "3 SUCCEEDED tr_1");
+        assertThat(toldToCp(refused)).containsExactly("2 PENDING", "3 FAILED payout_failed: account_invalid");
     }
 
     @Test

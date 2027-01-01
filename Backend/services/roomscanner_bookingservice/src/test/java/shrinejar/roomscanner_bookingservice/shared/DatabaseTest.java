@@ -20,7 +20,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * The whole service on two shards in a real PostgreSQL, without Kafka and Redis: for SQL, locks and endpoints. All its
+ * The whole service on two shards in a real PostgreSQL, without Kafka, Redis and Stripe: for SQL, locks and endpoints. All its
  * subclasses share one start of the service. Skipped when Docker is not running.
  */
 @Testcontainers(disabledWithoutDocker = true)
@@ -30,6 +30,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
     "spring.data.redis.password=not-used",
     "spring.kafka.listener.auto-startup=false",
     "app.outbox.relay-enabled=false",
+    "app.payout.sender-enabled=false",
     "app.read-model.writer-enabled=false"
 })
 public abstract class DatabaseTest {
