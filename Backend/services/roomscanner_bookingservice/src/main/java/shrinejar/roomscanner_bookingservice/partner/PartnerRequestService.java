@@ -70,7 +70,9 @@ class PartnerRequestService {
         PartnerRequest request = new PartnerRequest(messageId, correlationId, PartnerMessages.text(message, "sentAt"), message.path("data"));
         try {
             return new TransactionTemplate(shardTransactionManagers.get(shardId)).execute(status -> {
-                String reply = messages.reply(correlationId, handler.operation(), handler.handle(shardId, request));
+                Object result = handler.handle(shardId, request);
+                String reply = result instanceof PartnerError error ? refuse(correlationId, handler, error)
+                    : messages.reply(correlationId, handler.operation(), result);
                 save(handler, shardId, messageId, bodyHash, reply);
                 return reply;
             });
