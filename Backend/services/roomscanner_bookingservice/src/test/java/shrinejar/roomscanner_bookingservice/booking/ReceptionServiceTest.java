@@ -27,6 +27,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -41,6 +43,7 @@ import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
 import shrinejar.roomscanner_bookingservice.shared.FieldErrorsException;
 import shrinejar.roomscanner_bookingservice.shared.RefusalException;
+import shrinejar.roomscanner_bookingservice.shared.dto.FieldError;
 import shrinejar.roomscanner_bookingservice.shared.dto.Page;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
@@ -58,6 +61,9 @@ class ReceptionServiceTest {
     private ReceptionRepository receptionRepository;
 
     @Mock
+    private CancellationService cancellationService;
+
+    @Mock
     private OutcomeExternalApi outcomeExternalApi;
 
     @Mock
@@ -67,8 +73,8 @@ class ReceptionServiceTest {
 
     @BeforeEach
     void setUp() {
-        receptionService = new ReceptionService(receptionRepository, outcomeExternalApi, Map.of(SHARD, transactionManager),
-            Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+        receptionService = new ReceptionService(receptionRepository, cancellationService, outcomeExternalApi,
+            Map.of(SHARD, transactionManager), Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
     }
 
     private static ReceivedBookingModel booking(StayStatus status, OffsetDateTime archivedAt) {
@@ -112,6 +118,65 @@ class ReceptionServiceTest {
         verify(receptionRepository, never()).confirm(anyShort(), any(), any());
         verifyNoInteractions(outcomeExternalApi);
         verify(transactionManager).rollback(any());
+    }
+
+    @Test
+    void aBookingIsCancelledWithTheReasonAndShownAsItIsAfterwards() {
+        when(receptionRepository.find(SHARD, PROVIDER_ID, NOW, BOOKING_ID))
+            .thenReturn(Optional.of(booking(StayStatus.CONFIRMED, null)), Optional.of(booking(StayStatus.CANCELLED, null)));
+        when(cancellationService.cancelForProvider(SHARD, BOOKING_ID, "Closed for repairs.")).thenReturn(true);
+
+        BookingDetail answer = receptionService.cancel(PROVIDER_ID, BOOKING_REF, "  Closed for repairs.\n");
+
+        assertThat(answer.summary().status()).isEqualTo(StayStatus.CANCELLED);
+        verify(transactionManager).commit(any());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "  "})
+    void aBlankReasonIsNoReason(String reason) {
+        saved(booking(StayStatus.PENDING_APPROVAL, null));
+        when(cancellationService.cancelForProvider(SHARD, BOOKING_ID, null)).thenReturn(true);
+
+        receptionService.cancel(PROVIDER_ID, BOOKING_REF, reason);
+
+        verify(cancellationService).cancelForProvider(SHARD, BOOKING_ID, null);
+    }
+
+    @Test
+    void aBookingThatCannotBeCancelledAnyMoreIsShownAsItIs() {
+        saved(booking(StayStatus.COMPLETED, null));
+        when(cancellationService.cancelForProvider(SHARD, BOOKING_ID, null)).thenReturn(false);
+
+        assertThatExceptionOfType(RefusalException.class).isThrownBy(() -> receptionService.cancel(PROVIDER_ID, BOOKING_REF, null))
+            .satisfies(refusal -> {
+                assertThat(refusal.getCode()).isEqualTo("BOOKING_STATE_CHANGED");
+                assertThat(refusal.getCurrent()).isInstanceOfSatisfying(BookingDetail.class,
+                    current -> assertThat(current.summary().status()).isEqualTo(StayStatus.COMPLETED));
+            });
+        verify(transactionManager).rollback(any());
+    }
+
+    @Test
+    void anotherProvidersBookingIsNotCancelled() {
+        when(receptionRepository.find(SHARD, PROVIDER_ID, NOW, BOOKING_ID)).thenReturn(Optional.empty());
+
+        assertThatExceptionOfType(RefusalException.class).isThrownBy(() -> receptionService.cancel(PROVIDER_ID, BOOKING_REF, null))
+            .satisfies(refusal -> assertThat(refusal.getStatus().value()).isEqualTo(404));
+        verifyNoInteractions(cancellationService);
+    }
+
+    @Test
+    void aReasonHasAtMost500Characters() {
+        saved(booking(StayStatus.CONFIRMED, null));
+        String longest = "a".repeat(500);
+        when(cancellationService.cancelForProvider(SHARD, BOOKING_ID, longest)).thenReturn(true);
+
+        receptionService.cancel(PROVIDER_ID, BOOKING_REF, longest);
+        assertThatExceptionOfType(FieldErrorsException.class)
+            .isThrownBy(() -> receptionService.cancel(PROVIDER_ID, BOOKING_REF, longest + "a"))
+            .satisfies(refusal -> assertThat(refusal.getErrors()).extracting(FieldError::field).containsExactly("reason"));
     }
 
     @ParameterizedTest

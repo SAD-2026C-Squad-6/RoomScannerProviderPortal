@@ -7,6 +7,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -16,6 +17,7 @@ import shrinejar.roomscanner_bookingservice.booking.dto.BookingCounts;
 import shrinejar.roomscanner_bookingservice.booking.dto.BookingDetail;
 import shrinejar.roomscanner_bookingservice.booking.dto.BookingFilter;
 import shrinejar.roomscanner_bookingservice.booking.dto.BookingSummary;
+import shrinejar.roomscanner_bookingservice.booking.dto.CancelBookingRequest;
 import shrinejar.roomscanner_bookingservice.booking.dto.StayStatus;
 import shrinejar.roomscanner_bookingservice.shared.dto.Page;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
@@ -66,6 +68,16 @@ class BookingController {
     @PostMapping("/bookings/{bookingRef}/approve")
     BookingDetail approve(@RequestHeader(PROVIDER_ID_HEADER) UUID providerId, @PathVariable ShardedId bookingRef) {
         return receptionInternalApi.approve(providerId, bookingRef);
+    }
+
+    /** Declines a waiting booking too. The body may be left out. */
+    @PostMapping("/bookings/{bookingRef}/cancel")
+    BookingDetail cancel(
+        @RequestHeader(PROVIDER_ID_HEADER) UUID providerId,
+        @PathVariable ShardedId bookingRef,
+        @RequestBody(required = false) CancelBookingRequest request) {
+
+        return receptionInternalApi.cancel(providerId, bookingRef, request == null ? null : request.reason());
     }
 
     @PostMapping("/bookings/{bookingRef}/archive")

@@ -40,19 +40,23 @@ class ReceptionService implements ReceptionInternalApi {
     private static final int DEFAULT_LIMIT = 20;
     private static final int MAX_LIMIT = 50;
     private static final int MAX_TERM_LENGTH = 100;
+    private static final int MAX_REASON_LENGTH = 500;
 
     private final ReceptionRepository receptionRepository;
+    private final CancellationService cancellationService;
     private final OutcomeExternalApi outcomeExternalApi;
     private final Map<Short, PlatformTransactionManager> shardTransactionManagers;
     private final Clock clock;
 
     ReceptionService(
         ReceptionRepository receptionRepository,
+        CancellationService cancellationService,
         OutcomeExternalApi outcomeExternalApi,
         @Qualifier("bookingDBTransactionManagers") Map<Short, PlatformTransactionManager> shardTransactionManagers,
         Clock clock
     ) {
         this.receptionRepository = receptionRepository;
+        this.cancellationService = cancellationService;
         this.outcomeExternalApi = outcomeExternalApi;
         this.shardTransactionManagers = shardTransactionManagers;
         this.clock = clock;
@@ -102,6 +106,21 @@ class ReceptionService implements ReceptionInternalApi {
     }
 
     @Override
+    public BookingDetail cancel(UUID providerId, ShardedId bookingRef, String reason) {
+        String givenReason = readReason(reason);
+        short shardId = ShardRouter.getDestinationShard(providerId);
+        return new TransactionTemplate(shardTransactionManagers.get(shardId)).execute(status -> {
+            find(shardId, providerId, bookingRef);   // another provider's booking is not found, and not locked either
+            boolean cancelled = cancellationService.cancelForProvider(shardId, bookingRef.id(), givenReason);
+            ReceivedBookingModel booking = find(shardId, providerId, bookingRef);
+            if (!cancelled) {
+                throw stateChanged("This booking can no longer be cancelled.", booking);
+            }
+            return BookingDetail.of(booking);
+        });
+    }
+
+    @Override
     public BookingDetail archive(UUID providerId, ShardedId bookingRef) {
         short shardId = ShardRouter.getDestinationShard(providerId);
         return change(shardId, providerId, bookingRef, booking -> {
@@ -135,6 +154,15 @@ class ReceptionService implements ReceptionInternalApi {
         return receptionRepository.find(shardId, providerId, now(), bookingRef.id())
             .filter(booking -> booking.bookingRef().equals(bookingRef))   // with another bucket it is not this booking's
             .orElseThrow(() -> RefusalException.notFound("Booking"));
+    }
+
+    private static String readReason(String text) {
+        String reason = text == null ? "" : text.strip();
+        if (reason.length() > MAX_REASON_LENGTH) {
+            throw FieldErrorsException.invalid(List.of(
+                new FieldError("reason", "INVALID_LENGTH", "Use " + MAX_REASON_LENGTH + " characters or fewer.")));
+        }
+        return reason.isEmpty() ? null : reason;
     }
 
     private static Cursor readCursor(String text, BookingSort sort) {

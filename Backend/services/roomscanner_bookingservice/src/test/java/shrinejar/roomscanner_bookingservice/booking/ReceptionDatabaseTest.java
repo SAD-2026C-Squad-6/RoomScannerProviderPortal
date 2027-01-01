@@ -341,7 +341,7 @@ class ReceptionDatabaseTest extends DatabaseTest {
         ShardedId strangersRef = ShardedId.of(stranger, bookingId);
         mvc.perform(get("/api/v1/bookings/{ref}", strangersRef).header("X-Provider-Id", stranger))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
-        for (String action : List.of("approve", "archive", "unarchive")) {
+        for (String action : List.of("approve", "cancel", "archive", "unarchive")) {
             mvc.perform(post("/api/v1/bookings/{ref}/" + action, strangersRef).header("X-Provider-Id", stranger)).andExpect(status().isNotFound());
         }
         mvc.perform(get("/api/v1/rooms/{roomId}/bookings", roomId).header("X-Provider-Id", stranger)).andExpect(jsonPath("$.items", hasSize(0)));

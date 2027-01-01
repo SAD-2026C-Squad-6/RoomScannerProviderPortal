@@ -45,6 +45,23 @@ class BookingRepository {
             .update();
     }
 
+    Optional<BookingModel> find(short shardId, UUID bookingId) {
+        return shardClients.get(shardId)
+            .sql("SELECT * FROM booking WHERE booking_id = :bookingId")
+            .param("bookingId", bookingId)
+            .query(BookingModel.class)
+            .optional();
+    }
+
+    /** The booking as it is now. No one else can change it until the caller's transaction ends. */
+    BookingModel lock(short shardId, UUID bookingId) {
+        return shardClients.get(shardId)
+            .sql("SELECT * FROM booking WHERE booking_id = :bookingId FOR UPDATE")
+            .param("bookingId", bookingId)
+            .query(BookingModel.class)
+            .single();
+    }
+
     Optional<BookingModel> findByCpOrderId(short shardId, String cpOrderId) {
         return shardClients.get(shardId)
             .sql("SELECT * FROM booking WHERE cp_order_id = :cpOrderId")

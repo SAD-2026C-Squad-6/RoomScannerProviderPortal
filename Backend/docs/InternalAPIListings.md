@@ -1611,11 +1611,12 @@ The website's types are in `frontend/src/shared/contract/booking.ts`.
 | GET | `/api/v1/bookings/counts` | How many bookings each list holds. `branchId` counts one branch |
 | GET | `/api/v1/bookings/{bookingRef}` | One booking with its price, discount and payment |
 | POST | `/api/v1/bookings/{bookingRef}/approve` | Confirms a waiting booking |
+| POST | `/api/v1/bookings/{bookingRef}/cancel` | Declines a waiting booking, or cancels a confirmed one before its first day |
 | POST | `/api/v1/bookings/{bookingRef}/archive` | Puts a completed or cancelled booking away from the lists |
 | POST | `/api/v1/bookings/{bookingRef}/unarchive` | Puts it back |
 | GET | `/api/v1/rooms/{roomId}/bookings` | All bookings of one room, archived ones too, the latest stay first |
 
-`bookingRef` is the provider's bucket and the booking's ID, for example `17-3f9a0b27-c4e1-4d2a-8b6f-0a1b2c3d4e5f`. The Customer Portal gets the same one. The four requests about one booking answer 200 with that booking.
+`bookingRef` is the provider's bucket and the booking's ID, for example `17-3f9a0b27-c4e1-4d2a-8b6f-0a1b2c3d4e5f`. The Customer Portal gets the same one. The five requests about one booking answer 200 with that booking.
 
 **Filters of `GET /api/v1/bookings`**, all optional:
 
@@ -1634,8 +1635,16 @@ The website's types are in `frontend/src/shared/contract/booking.ts`.
 - **Rejected orders** are never shown, because they did not become bookings.
 - **`roomName`, `roomType` and `branchName`** are `null`, because `room.created` does not send them.
 - **`payment.status`** stays `HELD` after an approval, because nothing pays the provider yet.
-- **`cancelledBy` and `cancelReason`** are `SYSTEM` and the reason when a request was declined because its room was archived. Otherwise they are `null`: a person cannot decline or cancel yet.
+- **`cancelledBy`** is `PROVIDER` when the receptionist declined or cancelled, `SYSTEM` when a request was declined because its room was archived, and `null` when the booking is not cancelled. `cancelReason` is the reason, or `null` when none was given.
 - **An approval is told to the Customer Portal** in the background, so the answer does not wait for CP ([how](#telling-the-customer-portal-about-a-booking)).
+
+**Cancelling:** the body is optional, `{ "reason": "The room is being repaired." }` with at most 500 characters.
+
+- **A waiting request** can always be declined. **A confirmed stay** can be cancelled until midnight before its first day, in the room's time zone. After that, and for a booking that is already cancelled, the answer is `409` `BOOKING_STATE_CHANGED`.
+- **In one transaction** the booking is `CANCELLED`, its rooms are free again on every night, and the message to [the Customer Portal](#telling-the-customer-portal-about-a-booking) is saved.
+- **The reason** is only for the provider. CP's contract has no field for it, so the guest does not see it.
+- **`payment.status`** is `REFUND_PENDING` from then on. Paying the guest back is not built yet.
+- **Order of locks:** the room first, then the booking, as for a new order and for a room that closes. Keep to it in new code, or two requests can wait for each other.
 
 ### Errors
 
@@ -1717,7 +1726,7 @@ The Catalogue sends `room.archive-requested` when a provider archives a room. It
 
 ### Telling the Customer Portal about a booking
 
-An approval, or a request declined because its room was archived, is sent to CP as `booking.outcome.record` on `booking.outcome`, keyed by `cpOrderId`. The format is part 7e of CP's contract (`SharedDocumentation`, `Team12_API_Contract_External.md`). Example of `data`:
+An approval, a cancellation by the receptionist, or a request declined because its room was archived, is sent to CP as `booking.outcome.record` on `booking.outcome`, keyed by `cpOrderId`. The format is part 7e of CP's contract (`SharedDocumentation`, `Team12_API_Contract_External.md`). Example of `data`:
 
 ```json
 {
@@ -1733,7 +1742,7 @@ An approval, or a request declined because its room was archived, is sent to CP 
 }
 ```
 
-`cancelledBy` is `RECEPTIONIST` for a declined request, because CP only knows `CUSTOMER` and `RECEPTIONIST`.
+`cancelledBy` is `RECEPTIONIST` for all of these, because CP only knows `CUSTOMER` and `RECEPTIONIST`.
 
 1. The change and the message are saved in one transaction, the message in `outcome_message`.
 2. A job sends it, and sends the identical message again until CP confirms it on `cp.responses`: after 5, 1, 3 and 9 seconds, then every minute.
@@ -1741,7 +1750,7 @@ An approval, or a request declined because its room was archived, is sent to CP 
 
 - **`version`** counts per order: 1 when the order arrives, and one more for each outcome (`booking.outcome_version`).
 - **A send that does not reach Kafka** is not counted.
-- **For declining, cancelling and rejected orders:** call `OutcomeExternalApi.record` in the transaction of the change. None of them is connected yet.
+- **For rejected orders:** call `OutcomeExternalApi.record` in the transaction of the change. That is not connected yet.
 
 ### Which database a provider is in
 
