@@ -110,10 +110,12 @@ class BookingRepository {
     CancelledBookingModel findCancelled(short shardId, UUID bookingId) {
         return shardClients.get(shardId)
             .sql("""
-                SELECT booking_id, provider_id, cancelled_by, decided_at AS cancelled_at, payment_reference, paid_amount,
-                       paid_currency, outcome_version
-                FROM booking
-                WHERE booking_id = :bookingId AND status = 'CANCELLED'
+                SELECT b.booking_id, b.provider_id, b.cancelled_by, b.decided_at AS cancelled_at, b.payment_reference, b.paid_amount,
+                       b.paid_currency, COALESCE(p.status, 'PENDING') AS payout_status, p.payout_ref,
+                       p.failure_reason AS payout_failure, b.outcome_version
+                FROM booking b
+                LEFT JOIN return_payout p ON p.booking_id = b.booking_id
+                WHERE b.booking_id = :bookingId AND b.status = 'CANCELLED'
                 """)
             .param("bookingId", bookingId)
             .query(CancelledBookingModel.class)

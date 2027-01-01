@@ -43,6 +43,7 @@ import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
+import shrinejar.roomscanner_bookingservice.shared.enums.PayoutStatus;
 import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 
@@ -181,7 +182,8 @@ class CancellationServiceTest {
     @EnumSource(value = BookingStatus.class, names = {"PENDING_APPROVAL", "CONFIRMED"})
     void theCustomersCancellationFreesTheRoomsAndIsToldOnlyInTheReply(BookingStatus status) {
         BookingModel booking = saved(status);
-        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.CUSTOMER, NOW, "pi_order-1", 20_000, "USD", 3);
+        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.CUSTOMER, NOW, "pi_order-1", 20_000, "USD",
+            PayoutStatus.PENDING, null, null, 3);
         when(bookingRepository.cancel(SHARD, booking.bookingId(), CancelledBy.CUSTOMER, "Flight cancelled", NOW)).thenReturn(3);
         when(bookingRepository.findCancelled(SHARD, booking.bookingId())).thenReturn(cancelled);
 
@@ -208,7 +210,8 @@ class CancellationServiceTest {
     @Test
     void aBookingThatIsAlreadyCancelledStaysAsItIs() {
         BookingModel booking = saved(BookingStatus.CANCELLED);
-        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.PROVIDER, NOW, "pi_order-1", 20_000, "USD", 3);
+        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.PROVIDER, NOW, "pi_order-1", 20_000, "USD",
+            PayoutStatus.PENDING, null, null, 3);
         when(bookingRepository.findCancelled(SHARD, booking.bookingId())).thenReturn(cancelled);
 
         assertThat(serviceAt(OffsetDateTime.parse("2027-02-01T00:00:00Z")).cancelForCustomer(SHARD, bookingRef(booking), "order-1", "guest-1", "Late"))

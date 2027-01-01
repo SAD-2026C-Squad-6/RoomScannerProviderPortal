@@ -20,6 +20,7 @@ import java.util.concurrent.TimeoutException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -36,7 +37,9 @@ import shrinejar.roomscanner_bookingservice.partner.PartnerRequest;
 import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
 import shrinejar.roomscanner_bookingservice.shared.RefusalException;
 import shrinejar.roomscanner_bookingservice.shared.dto.Money;
+import shrinejar.roomscanner_bookingservice.shared.dto.ReturnPayout;
 import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
+import shrinejar.roomscanner_bookingservice.shared.enums.PayoutStatus;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 import tools.jackson.databind.JsonNode;
@@ -153,6 +156,19 @@ class CustomerCancelsDatabaseTest extends DatabaseTest {
 
         assertThat(receptionInternalApi.get(PROVIDER_ON_SHARD_1, bookingRef(booking)).summary().status()).isEqualTo(StayStatus.PENDING_APPROVAL);
         assertThat(held(booking)).containsExactly(1, 1);
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {"SUCCEEDED, tr_1, -, REFUNDED", "FAILED, -, payout_failed: account_invalid, REFUND_FAILED"})
+    void bothSidesSeeWhatBecameOfTheMoney(PayoutStatus status, String payoutRef, String failureReason, String paymentStatus) {
+        BookingModel booking = pay(PROVIDER_ON_SHARD_1, TODAY.plusDays(1));
+        receptionInternalApi.cancel(PROVIDER_ON_SHARD_1, bookingRef(booking), null);
+        db(1).sql("UPDATE return_payout SET status = :status, payout_ref = :ref, failure_reason = :reason, next_try_at = NULL WHERE booking_id = :id")
+            .param("status", status.name()).param("ref", payoutRef).param("reason", failureReason).param("id", booking.bookingId()).update();
+
+        assertThat(cancel(booking, null).returnPayout()).isEqualTo(new ReturnPayout(payoutRef, status, new Money(20_010, "USD"), failureReason));
+        assertThat(receptionInternalApi.get(PROVIDER_ON_SHARD_1, bookingRef(booking)).payment())
+            .isEqualTo(new BookingDetail.Payment(paymentStatus, booking.paymentReference(), failureReason));
     }
 
     // Starts the second while the first is not saved yet, and checks that it waits
