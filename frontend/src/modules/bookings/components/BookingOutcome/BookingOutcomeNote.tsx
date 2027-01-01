@@ -28,7 +28,7 @@ export interface BookingOutcomeNoteProps {
 }
 
 /**
- * The page's line about the last answer, with Undo after an archive (no toasts: context §13), and
+ * The page's line about the last answer, with Undo after an archive (no toasts), and
  * the last problem. Always in the DOM so it is announced. The answered row often leaves the list,
  * so the note takes focus rather than letting it drop to the page.
  */
@@ -52,7 +52,7 @@ export function BookingOutcomeNote({ workflow, exceptRef }: BookingOutcomeNotePr
       </Button>
     ) : undefined
   return (
-    <div ref={box} tabIndex={-1} className="flex flex-col gap-1 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink">
+    <div ref={box} tabIndex={-1} className="flex flex-col gap-1 rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-4 focus-visible:outline-ink">
       <StatusLine action={undo} className={outcome ? undefined : 'sr-only'}>
         {outcome ? outcomeText(outcome) : null}
       </StatusLine>

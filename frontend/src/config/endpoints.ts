@@ -1,6 +1,6 @@
 /**
  * API paths and per-endpoint request policies, mirroring the frontend REST contract
- * (SwaggerHub rmit-271/roomscanner-provider-portal-frontend-api 1.0.0-draft).
+ * contract/provider-portal-frontend.openapi.yaml (1.1.0-draft; Catalogue part = SwaggerHub 1.0.0-draft).
  * Only services and the HTTP library use these. UI and hooks never build URLs.
  *
  * Paths are full gateway paths (they include /api/v1) and are joined to env.gatewayUrl.
@@ -71,8 +71,8 @@ export const endpoints = {
   },
 
   /**
-   * Booking and Payment Service. NOT in a contract yet: these follow the proposal in
-   * frontend/context.md §10.2 and the Catalogue conventions (cursor pages, error envelope).
+   * Booking and Payment Service. NOT in a contract yet: these are the portal's
+   * proposal, using the Catalogue conventions (cursor pages, error envelope).
    * When Booking publishes its contract, change these paths, shared/contract/booking.ts, the
    * bookings service mappers and the mock handlers; hooks and screens stay as they are.
    */
@@ -97,7 +97,7 @@ export const endpoints = {
 
   /**
    * Discount packages and room policies, owned by Booking and Payment. NOT in a contract yet:
-   * proposal in frontend/context.md §10.2. Same seams as `booking` above.
+   * these are the portal's proposal. Same seams as `booking` above.
    */
   discounts: {
     /** GET ?status&cursor&limit → DiscountPackagePage · POST CreateDiscountPackageRequest → 201 DiscountPackage. */

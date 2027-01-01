@@ -15,7 +15,7 @@ export interface NavItem {
 
 /**
  * Main navigation, in the design's order (Today, Bookings, Rooms, Discounts, Ratings). Search is
- * added for PP-SEARCH-S01–S03, which the design leaves out (context §13).
+ * added for PP-SEARCH-S01–S03, which the design leaves out.
  */
 export const mainNavigation: readonly NavItem[] = [
   { key: 'today', label: 'Today', to: paths.today, icon: 'home', primaryOnMobile: true },

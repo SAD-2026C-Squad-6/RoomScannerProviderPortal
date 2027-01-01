@@ -100,7 +100,7 @@ export default function RoomsPage() {
           )
         }
       />
-      <p ref={note} tabIndex={-1} role="status" className="m-0 text-sm font-semibold text-sage-800 outline-none empty:hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink">
+      <p ref={note} tabIndex={-1} role="status" className="m-0 text-sm font-semibold text-sage-800 outline-none empty:hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-4 focus-visible:outline-ink">
         {branchNote}
         {tracker.progress && <NewRoomNote progress={tracker.progress} branches={list} />}
       </p>

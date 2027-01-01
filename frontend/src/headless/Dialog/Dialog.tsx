@@ -1,74 +1,78 @@
-import { CloseButton, Dialog as HuiDialog, DialogBackdrop, DialogPanel, DialogTitle, Description } from '@headlessui/react'
-import type { ReactNode } from 'react'
+import { useId } from 'react'
+import { createPortal } from 'react-dom'
 
 import { CloseIcon } from '@/ui'
 import { cx } from '@/utils/cx'
 
+import { useModal } from '../primitives'
 import { dialogStyles } from './Dialog.styles'
 import type { DialogProps, DrawerProps } from './types'
 
-interface HeaderProps {
-  title: ReactNode
-  description?: ReactNode
-  closeLabel: string
+interface ModalFrameProps extends Omit<DrawerProps, 'panelClassName'> {
+  viewportClassName: string
+  panelClassName: string
 }
 
-function DialogHeader({ title, description, closeLabel }: HeaderProps) {
-  return (
-    <div className={dialogStyles.header}>
-      <div className={dialogStyles.titles}>
-        <DialogTitle className={dialogStyles.title}>{title}</DialogTitle>
-        {description && <Description className={dialogStyles.description}>{description}</Description>}
+/**
+ * Shared frame for Dialog and Drawer: a portal with a backdrop and a labelled role="dialog" panel.
+ * Behaviour (inert page, focus trap, Escape, outside click, focus return) comes from useModal.
+ */
+function ModalFrame({ open, onClose, title, description, children, footer, initialFocus, closeLabel = 'Close', viewportClassName, panelClassName }: ModalFrameProps) {
+  const titleId = useId()
+  const descriptionId = useId()
+  const { mounted, closed, rootProps, panelRef } = useModal({ open, onClose, initialFocus })
+  if (!mounted) return null
+  const state = closed ? '' : undefined
+
+  return createPortal(
+    <div {...rootProps} className={dialogStyles.root}>
+      <div className={dialogStyles.backdrop} data-closed={state} aria-hidden="true" />
+      <div className={viewportClassName}>
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          aria-describedby={description ? descriptionId : undefined}
+          tabIndex={-1}
+          data-portal-root=""
+          data-closed={state}
+          className={panelClassName}
+        >
+          <div className={dialogStyles.header}>
+            <div className={dialogStyles.titles}>
+              <h2 id={titleId} className={dialogStyles.title}>
+                {title}
+              </h2>
+              {description && (
+                <p id={descriptionId} className={dialogStyles.description}>
+                  {description}
+                </p>
+              )}
+            </div>
+            <button type="button" className={dialogStyles.close} aria-label={closeLabel} onClick={onClose}>
+              <CloseIcon size={18} />
+            </button>
+          </div>
+          {children && <div className={dialogStyles.body}>{children}</div>}
+          {footer && <div className={dialogStyles.footer}>{footer}</div>}
+        </div>
       </div>
-      <CloseButton className={dialogStyles.close} aria-label={closeLabel}>
-        <CloseIcon size={18} />
-      </CloseButton>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
 /**
- * Modal dialog: focus trap, Escape and backdrop click to close, focus returned to the opener
- * (Headless UI). Centred on desktop; a bottom sheet on phones so actions stay in thumb reach.
+ * Modal dialog: the page behind is inert, focus is trapped inside, Escape and a click outside
+ * close it, and focus goes back to the opener. Centred on desktop; a bottom sheet on phones so
+ * actions stay in thumb reach.
  */
-export function Dialog({
-  open,
-  onClose,
-  title,
-  description,
-  children,
-  footer,
-  size = 'md',
-  initialFocus,
-  closeLabel = 'Close',
-  panelClassName,
-}: DialogProps) {
-  return (
-    <HuiDialog open={open} onClose={onClose} className={dialogStyles.root} initialFocus={initialFocus}>
-      <DialogBackdrop transition className={dialogStyles.backdrop} />
-      <div className={dialogStyles.viewport}>
-        <DialogPanel transition className={cx(dialogStyles.panel, dialogStyles.sizes[size], panelClassName)}>
-          <DialogHeader title={title} description={description} closeLabel={closeLabel} />
-          {children && <div className={dialogStyles.body}>{children}</div>}
-          {footer && <div className={dialogStyles.footer}>{footer}</div>}
-        </DialogPanel>
-      </div>
-    </HuiDialog>
-  )
+export function Dialog({ size = 'md', panelClassName, ...props }: DialogProps) {
+  return <ModalFrame {...props} viewportClassName={dialogStyles.viewport} panelClassName={cx(dialogStyles.panel, dialogStyles.sizes[size], panelClassName)} />
 }
 
 /** Side panel for details (a booking, a room) next to the list it came from. */
-export function Drawer({ open, onClose, title, description, children, footer, initialFocus, closeLabel = 'Close', panelClassName }: DrawerProps) {
-  return (
-    <HuiDialog open={open} onClose={onClose} className={dialogStyles.root} initialFocus={initialFocus}>
-      <DialogBackdrop transition className={dialogStyles.backdrop} />
-      <div className={dialogStyles.drawerViewport}>
-        <DialogPanel transition className={cx(dialogStyles.drawerPanel, panelClassName)}>
-          <DialogHeader title={title} description={description} closeLabel={closeLabel} />
-          {children && <div className={dialogStyles.body}>{children}</div>}
-          {footer && <div className={dialogStyles.footer}>{footer}</div>}
-        </DialogPanel>
-      </div>
-    </HuiDialog>
-  )
+export function Drawer({ panelClassName, ...props }: DrawerProps) {
+  return <ModalFrame {...props} viewportClassName={dialogStyles.drawerViewport} panelClassName={cx(dialogStyles.drawerPanel, panelClassName)} />
 }
