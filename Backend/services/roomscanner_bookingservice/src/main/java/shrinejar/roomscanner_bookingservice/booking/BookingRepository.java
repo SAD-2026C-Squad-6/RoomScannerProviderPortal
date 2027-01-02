@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
+import shrinejar.roomscanner_bookingservice.booking.model.CancelledBookingModel;
 import shrinejar.roomscanner_bookingservice.booking.model.ReviewedStay;
 import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
 
@@ -103,6 +104,21 @@ class BookingRepository {
             .param("decidedAt", decidedAt)
             .param("bookingId", bookingId)
             .query(Integer.class)
+            .single();
+    }
+
+    CancelledBookingModel findCancelled(short shardId, UUID bookingId) {
+        return shardClients.get(shardId)
+            .sql("""
+                SELECT b.booking_id, b.provider_id, b.cancelled_by, b.decided_at AS cancelled_at, b.payment_reference, b.paid_amount,
+                       b.paid_currency, COALESCE(p.status, 'PENDING') AS payout_status, p.payout_ref,
+                       p.failure_reason AS payout_failure, b.outcome_version
+                FROM booking b
+                LEFT JOIN return_payout p ON p.booking_id = b.booking_id
+                WHERE b.booking_id = :bookingId AND b.status = 'CANCELLED'
+                """)
+            .param("bookingId", bookingId)
+            .query(CancelledBookingModel.class)
             .single();
     }
 

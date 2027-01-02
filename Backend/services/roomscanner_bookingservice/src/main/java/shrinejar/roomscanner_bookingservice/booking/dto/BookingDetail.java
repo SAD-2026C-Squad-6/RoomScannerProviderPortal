@@ -28,18 +28,32 @@ public record BookingDetail(
 
     public record Discount(UUID packageId, String packageName, Money amount) {}
 
-    /** The guest's payment on the Customer Portal. */
+    /**
+     * The guest's payment on the Customer Portal.
+     *
+     * @param status HELD, or REFUND_PENDING, REFUNDED or REFUND_FAILED when the booking is cancelled
+     * @param failureReason null unless Stripe refused to send the money back
+     */
     public record Payment(String status, String reference, String failureReason) {}
 
     public static BookingDetail of(ReceivedBookingModel booking) {
         String currency = booking.currency();
         Discount discount = booking.packageId() == null ? null
             : new Discount(booking.packageId(), booking.packageName(), new Money(booking.discountAmount(), currency));
-        // Nothing pays the provider or the guest yet, so an approved booking's payment is still held
-        String paymentStatus = booking.status() == StayStatus.CANCELLED ? "REFUND_PENDING" : "HELD";
         return new BookingDetail(BookingSummary.of(booking), new Money(booking.nightlyRate(), currency),
             new Money(booking.totalAmount() + booking.discountAmount(), currency), discount,
             booking.premium() ? "PREMIUM" : "STANDARD", booking.cancelReason(),
-            new Payment(paymentStatus, booking.paymentReference(), null), booking.decidedAt());
+            new Payment(paymentStatus(booking), booking.paymentReference(), booking.payoutFailure()), booking.decidedAt());
+    }
+
+    private static String paymentStatus(ReceivedBookingModel booking) {
+        if (booking.status() != StayStatus.CANCELLED) {
+            return "HELD";   // nothing pays the provider yet, so an approved booking's payment is still held
+        }
+        return switch (booking.payoutStatus()) {
+            case SUCCEEDED -> "REFUNDED";
+            case FAILED -> "REFUND_FAILED";
+            case null, default -> "REFUND_PENDING";
+        };
     }
 }

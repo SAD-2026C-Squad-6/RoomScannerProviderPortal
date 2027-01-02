@@ -57,9 +57,10 @@ class OutcomeAnswerListenerTest {
         return "{\"operation\": \"booking.outcome.record\", \"correlationId\": \"" + OUTCOME_ID + "\", " + result + "}";
     }
 
-    @Test
-    void anAnswerGoesToTheShardItsIdNames() {
-        ConsumerRecord<String, String> record = record(answer("\"ok\": true"));
+    @ParameterizedTest
+    @ValueSource(strings = {"booking.outcome.record", "payout.status.record"})
+    void anAnswerGoesToTheShardItsIdNames(String operation) {
+        ConsumerRecord<String, String> record = record(answer("\"ok\": true").replace("booking.outcome.record", operation));
 
         listener.onAnswer(record);
 

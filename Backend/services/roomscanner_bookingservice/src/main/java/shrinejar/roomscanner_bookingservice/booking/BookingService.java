@@ -1,6 +1,7 @@
 package shrinejar.roomscanner_bookingservice.booking;
 
 import java.time.Clock;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -16,8 +17,11 @@ import shrinejar.roomscanner_bookingservice.booking.dto.BookingOrder;
 import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
 import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
 import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
+import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
+import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
 import shrinejar.roomscanner_bookingservice.partner.PartnerError;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
+import shrinejar.roomscanner_bookingservice.payout.PayoutExternalApi;
 import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
@@ -33,6 +37,8 @@ class BookingService implements BookingInternalApi {
     private final BookingRepository bookingRepository;
     private final InventoryExternalApi inventoryExternalApi;
     private final RoomExternalApi roomExternalApi;
+    private final OutcomeExternalApi outcomeExternalApi;
+    private final PayoutExternalApi payoutExternalApi;
     private final Map<Short, PlatformTransactionManager> shardTransactionManagers;
 
     private final Clock clock;
@@ -41,12 +47,16 @@ class BookingService implements BookingInternalApi {
         BookingRepository bookingRepository,
         InventoryExternalApi inventoryExternalApi,
         RoomExternalApi roomExternalApi,
+        OutcomeExternalApi outcomeExternalApi,
+        PayoutExternalApi payoutExternalApi,
         @Qualifier("bookingDBTransactionManagers") Map<Short, PlatformTransactionManager> shardTransactionManagers,
         Clock clock
     ) {
         this.bookingRepository = bookingRepository;
         this.inventoryExternalApi = inventoryExternalApi;
         this.roomExternalApi = roomExternalApi;
+        this.outcomeExternalApi = outcomeExternalApi;
+        this.payoutExternalApi = payoutExternalApi;
         this.shardTransactionManagers = shardTransactionManagers;
         this.clock = clock;
     }
@@ -89,6 +99,12 @@ class BookingService implements BookingInternalApi {
             order.paymentReference(), order.paid().amount(), order.paid().currency(),
             rejectReason == null ? BookingStatus.PENDING_APPROVAL : BookingStatus.REJECTED, rejectReason);
         bookingRepository.insert(shardId, booking);
+        if (rejectReason != null) {
+            // The first thing CP is told of this order, without a booking: it gets no reference for a rejected one
+            outcomeExternalApi.record(shardId, new BookingOutcome(booking.providerId(), null, booking.cpOrderId(), 1,
+                BookingStatus.REJECTED, null, rejectReason.partnerName(), booking.paymentReference(), OffsetDateTime.now(clock)));
+            payoutExternalApi.giveBackAndTell(shardId, booking.bookingId());
+        }
         log.info("Booking {} for room {}: {} {}", booking.bookingId(), booking.roomId(), booking.status(),
             rejectReason == null ? "" : rejectReason);
         return booking;
