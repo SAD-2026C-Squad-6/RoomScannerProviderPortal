@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import shrinejar.roomscanner_bookingservice.payout.model.DuePayout;
+import shrinejar.roomscanner_bookingservice.payout.model.PaidOrder;
 import shrinejar.roomscanner_bookingservice.shared.enums.PayoutStatus;
 
 /** The guests' money that goes back. How much, and for which order, is read from the booking. */
@@ -80,6 +81,19 @@ class PayoutRepository {
             .param("failureReason", failureReason)
             .param("bookingId", bookingId)
             .update() == 1;
+    }
+
+    /** Counts one more message to the Customer Portal about this order, and returns what that message says of it. */
+    PaidOrder takeNextVersion(short shardId, UUID bookingId) {
+        return shardClients.get(shardId)
+            .sql("""
+                UPDATE booking SET outcome_version = outcome_version + 1
+                WHERE booking_id = :bookingId
+                RETURNING provider_id, status, cp_order_id, payment_reference, paid_amount, paid_currency, outcome_version
+                """)
+            .param("bookingId", bookingId)
+            .query(PaidOrder.class)
+            .single();
     }
 
     // The driver takes no Instant

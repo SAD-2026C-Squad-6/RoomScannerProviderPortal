@@ -24,6 +24,9 @@ public final class Topics {
     /** To the Customer Portal: what became of its orders. Keyed by cpOrderId. */
     public static final String BOOKING_OUTCOMES = "booking.outcome";
 
+    /** To the Customer Portal: where a customer's money is on its way back. Keyed by cpOrderId. */
+    public static final String PAYOUT_STATUS = "payout.status";
+
     /** From the Customer Portal: its answers to us, the Catalogue's too. Keyed by correlationId. */
     public static final String PARTNER_ANSWERS = "cp.responses";
 

@@ -37,11 +37,13 @@ import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
+import shrinejar.roomscanner_bookingservice.payout.PayoutExternalApi;
 import shrinejar.roomscanner_bookingservice.room.RoomClosedEvent;
 import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
+import shrinejar.roomscanner_bookingservice.shared.enums.PayoutStatus;
 import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 
@@ -66,6 +68,9 @@ class CancellationServiceTest {
     @Mock
     private OutcomeExternalApi outcomeExternalApi;
 
+    @Mock
+    private PayoutExternalApi payoutExternalApi;
+
     private CancellationService cancellationService;
 
     @BeforeEach
@@ -74,7 +79,7 @@ class CancellationServiceTest {
     }
 
     private CancellationService serviceAt(OffsetDateTime now) {
-        return new CancellationService(bookingRepository, roomExternalApi, inventoryExternalApi, outcomeExternalApi,
+        return new CancellationService(bookingRepository, roomExternalApi, inventoryExternalApi, outcomeExternalApi, payoutExternalApi,
             Clock.fixed(now.toInstant(), ZoneOffset.UTC));
     }
 
@@ -100,9 +105,12 @@ class CancellationServiceTest {
 
     private void verifyDeclined(BookingModel booking, int version) {
         verify(inventoryExternalApi).release(SHARD, ROOM_ID, CHECK_IN, CHECK_IN.plusDays(2), booking.roomQuantity());
+        // The cancellation is told before the return, so it has the earlier version
+        InOrder told = inOrder(outcomeExternalApi, payoutExternalApi);
         // CP knows only CUSTOMER and RECEPTIONIST
-        verify(outcomeExternalApi).record(SHARD, new BookingOutcome(PROVIDER_ID, booking.bookingId(), booking.cpOrderId(), version,
+        told.verify(outcomeExternalApi).record(SHARD, new BookingOutcome(PROVIDER_ID, booking.bookingId(), booking.cpOrderId(), version,
             BookingStatus.CANCELLED, "RECEPTIONIST", null, booking.paymentReference(), NOW));
+        told.verify(payoutExternalApi).giveBackAndTell(SHARD, booking.bookingId());
     }
 
     @Test
@@ -125,7 +133,7 @@ class CancellationServiceTest {
 
         cancellationService.declineWaiting(new RoomClosedEvent(SHARD, ROOM_ID));
 
-        verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
+        verifyNoInteractions(inventoryExternalApi, outcomeExternalApi, payoutExternalApi);
     }
 
     @Test
@@ -157,7 +165,7 @@ class CancellationServiceTest {
 
         if (!cancelled) {
             verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
-            verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
+            verifyNoInteractions(inventoryExternalApi, outcomeExternalApi, payoutExternalApi);
         }
     }
 
@@ -174,13 +182,15 @@ class CancellationServiceTest {
     @EnumSource(value = BookingStatus.class, names = {"PENDING_APPROVAL", "CONFIRMED"})
     void theCustomersCancellationFreesTheRoomsAndIsToldOnlyInTheReply(BookingStatus status) {
         BookingModel booking = saved(status);
-        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.CUSTOMER, NOW, "pi_order-1", 20_000, "USD", 3);
+        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.CUSTOMER, NOW, "pi_order-1", 20_000, "USD",
+            PayoutStatus.PENDING, null, null, 3);
         when(bookingRepository.cancel(SHARD, booking.bookingId(), CancelledBy.CUSTOMER, "Flight cancelled", NOW)).thenReturn(3);
         when(bookingRepository.findCancelled(SHARD, booking.bookingId())).thenReturn(cancelled);
 
         assertThat(cancellationService.cancelForCustomer(SHARD, bookingRef(booking), "order-1", "GUEST-1", "Flight cancelled")).isEqualTo(cancelled);
 
         verify(inventoryExternalApi).release(SHARD, ROOM_ID, CHECK_IN, CHECK_IN.plusDays(2), 2);
+        verify(payoutExternalApi).giveBack(SHARD, booking.bookingId());
         verifyNoInteractions(outcomeExternalApi);
     }
 
@@ -193,21 +203,22 @@ class CancellationServiceTest {
         refused("CANCELLATION_CLOSED", () -> onTheFirstDay.cancelForCustomer(SHARD, bookingRef(booking), "order-1", "guest-1", null));
 
         verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
-        verifyNoInteractions(inventoryExternalApi);
+        verifyNoInteractions(inventoryExternalApi, payoutExternalApi);
     }
 
     // Even after the first day has started: it was cancelled in time
     @Test
     void aBookingThatIsAlreadyCancelledStaysAsItIs() {
         BookingModel booking = saved(BookingStatus.CANCELLED);
-        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.PROVIDER, NOW, "pi_order-1", 20_000, "USD", 3);
+        CancelledBookingModel cancelled = new CancelledBookingModel(booking.bookingId(), PROVIDER_ID, CancelledBy.PROVIDER, NOW, "pi_order-1", 20_000, "USD",
+            PayoutStatus.PENDING, null, null, 3);
         when(bookingRepository.findCancelled(SHARD, booking.bookingId())).thenReturn(cancelled);
 
         assertThat(serviceAt(OffsetDateTime.parse("2027-02-01T00:00:00Z")).cancelForCustomer(SHARD, bookingRef(booking), "order-1", "guest-1", "Late"))
             .isEqualTo(cancelled);
 
         verify(bookingRepository, never()).cancel(anyShort(), any(), any(), any(), any());
-        verifyNoInteractions(inventoryExternalApi, outcomeExternalApi);
+        verifyNoInteractions(inventoryExternalApi, outcomeExternalApi, payoutExternalApi);
     }
 
     @Test

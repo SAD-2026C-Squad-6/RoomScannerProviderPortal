@@ -41,6 +41,7 @@ import shrinejar.roomscanner_bookingservice.partner.PartnerException;
 import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
 import shrinejar.roomscanner_bookingservice.shared.RefusalException;
 import shrinejar.roomscanner_bookingservice.shared.dto.Money;
+import shrinejar.roomscanner_bookingservice.shared.event.Topics;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -113,8 +114,17 @@ class CancelBookingDatabaseTest extends DatabaseTest {
         return db(SHARD).sql("SELECT read_model_version FROM room WHERE room_id = :id").param("id", roomId).query(Long.class).single();
     }
 
+    private long returns(BookingModel booking) {
+        return db(SHARD).sql("SELECT count(*) FROM return_payout WHERE booking_id = :id").param("id", booking.bookingId()).query(Long.class).single();
+    }
+
     private List<JsonNode> toldToCp(BookingModel booking) {
-        return db(SHARD).sql("SELECT message FROM outcome_message WHERE cp_order_id = :id ORDER BY created_at").param("id", booking.cpOrderId())
+        return toldToCp(booking, Topics.BOOKING_OUTCOMES);
+    }
+
+    private List<JsonNode> toldToCp(BookingModel booking, String topic) {
+        return db(SHARD).sql("SELECT message FROM outcome_message WHERE cp_order_id = :id AND topic = :topic ORDER BY created_at")
+            .param("id", booking.cpOrderId()).param("topic", topic)
             .query(String.class).list().stream().map(message -> jsonMapper.readTree(message).get("data")).toList();
     }
 
@@ -138,6 +148,13 @@ class CancelBookingDatabaseTest extends DatabaseTest {
             assertThat(outcome.get("cancelledBy").asString()).isEqualTo("RECEPTIONIST");
             assertThat(outcome.get("version").intValue()).isEqualTo(2);
         });
+        assertThat(toldToCp(booking, Topics.PAYOUT_STATUS)).singleElement().satisfies(payout -> {
+            assertThat(payout.get("bookingRef").asString()).isEqualTo(ref(booking));
+            assertThat(payout.get("version").intValue()).isEqualTo(3);
+            assertThat(payout.get("returnPayout")).isEqualTo(jsonMapper.readTree("""
+                {"payoutRef": null, "status": "PENDING", "amount": {"amount": 20010, "currency": "USD"}, "failureReason": null}"""));
+        });
+        assertThat(returns(booking)).isEqualTo(1);
     }
 
     @Test
@@ -174,6 +191,7 @@ class CancelBookingDatabaseTest extends DatabaseTest {
             .andExpect(jsonPath("$.current.cancelReason").value("First"));
         assertThat(held()).as("freed once").containsExactly(0, 0);
         assertThat(toldToCp(booking)).hasSize(2);
+        assertThat(toldToCp(booking, Topics.PAYOUT_STATUS)).as("paid back once").hasSize(1);
     }
 
     @ParameterizedTest
@@ -199,6 +217,7 @@ class CancelBookingDatabaseTest extends DatabaseTest {
 
         assertThat(savedStatus(booking)).isEqualTo("PENDING_APPROVAL");
         assertThat(held()).containsExactly(1, 1);
+        assertThat(returns(booking)).isZero();
     }
 
     // Starts the second while the first is not saved yet, and checks that it waits

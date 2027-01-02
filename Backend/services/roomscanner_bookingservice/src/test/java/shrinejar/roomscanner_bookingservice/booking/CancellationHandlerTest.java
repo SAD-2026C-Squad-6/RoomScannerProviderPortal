@@ -21,6 +21,7 @@ import shrinejar.roomscanner_bookingservice.partner.PartnerError;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
 import shrinejar.roomscanner_bookingservice.partner.PartnerRequest;
 import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
+import shrinejar.roomscanner_bookingservice.shared.enums.PayoutStatus;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -55,7 +56,7 @@ class CancellationHandlerTest {
     void theReplyIsTheContractsExample() {
         when(cancellationService.cancelForCustomer((short) 1, ShardedId.valueOf(BOOKING_REF), ORDER, CUSTOMER, null))
             .thenReturn(new CancelledBookingModel(BOOKING_ID, PROVIDER, CancelledBy.CUSTOMER, OffsetDateTime.parse("2027-03-20T09:10:00.000123+07:00"),
-                "pi_01HQd90X", 12_600, "USD", 3));
+                "pi_01HQd90X", 12_600, "USD", PayoutStatus.PENDING, null, null, 3));
 
         String reply = jsonMapper.writeValueAsString(handler.handle((short) 1, request(data(BOOKING_REF, ORDER, CUSTOMER, null))));
 

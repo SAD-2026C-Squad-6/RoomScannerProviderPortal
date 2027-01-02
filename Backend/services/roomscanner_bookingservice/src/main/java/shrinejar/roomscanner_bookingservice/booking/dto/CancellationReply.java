@@ -5,6 +5,7 @@ import java.time.temporal.ChronoUnit;
 
 import shrinejar.roomscanner_bookingservice.booking.model.CancelledBookingModel;
 import shrinejar.roomscanner_bookingservice.shared.dto.Money;
+import shrinejar.roomscanner_bookingservice.shared.dto.ReturnPayout;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
 
 /**
@@ -24,17 +25,9 @@ public record CancellationReply(
     int version,
     ReturnPayout returnPayout) {
 
-    /**
-     * The money on its way back to the customer.
-     *
-     * @param payoutRef Stripe's transfer, null until there is one
-     * @param failureReason null unless Stripe refused it
-     */
-    public record ReturnPayout(String payoutRef, String status, Money amount, String failureReason) {}
-
     public static CancellationReply of(CancelledBookingModel booking) {
-        // Nothing pays it back yet, so there is no transfer to name
-        ReturnPayout returnPayout = new ReturnPayout(null, "PENDING", new Money(booking.paidAmount(), booking.paidCurrency()), null);
+        ReturnPayout returnPayout = new ReturnPayout(booking.payoutRef(), booking.payoutStatus(),
+            new Money(booking.paidAmount(), booking.paidCurrency()), booking.payoutFailure());
         return new CancellationReply(booking.bookingRef().toString(), BookingStatus.CANCELLED.name(), booking.cancelledBy().partnerName(),
             booking.cancelledAt().toInstant().truncatedTo(ChronoUnit.MILLIS), booking.paymentReference(), booking.outcomeVersion(), returnPayout);
     }

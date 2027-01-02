@@ -22,13 +22,16 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Receives CP's answers to the outcomes, passes each on to its shard and there stops the sending. An answer that makes
+ * Receives CP's answers to the outcomes, of bookings and of returns, passes each on to its shard and there stops the sending. An answer that makes
  * no sense is ignored, not set aside: the message is simply sent again, and in the end a person is told.
  */
 @Component
 class OutcomeAnswerListener implements ShardMessageHandler {
 
     private static final Logger log = LoggerFactory.getLogger(OutcomeAnswerListener.class);
+
+    private static final Set<String> OUR_OPERATIONS =
+        Set.of(OutcomeRecordMessage.BOOKING_OPERATION, OutcomeRecordMessage.PAYOUT_OPERATION);
 
     // The contract's errors for an outcome. Sending the same message again cannot help with these
     private static final Set<String> FINAL_ERRORS = Set.of("INVALID_REQUEST", "NOT_FOUND");
@@ -57,7 +60,7 @@ class OutcomeAnswerListener implements ShardMessageHandler {
     @KafkaListener(id = "partner-answers", idIsGroup = false, topics = Topics.PARTNER_ANSWERS)
     void onAnswer(ConsumerRecord<String, String> record) {
         JsonNode answer = parse(record.value());
-        if (!OutcomeRecordMessage.OPERATION.equals(answer.path("operation").asString(null))) {
+        if (!OUR_OPERATIONS.contains(answer.path("operation").asString(""))) {
             log.debug("Left offset {} for another service", record.offset());   // the Catalogue's answers come here too
             return;
         }

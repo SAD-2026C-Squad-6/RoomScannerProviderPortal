@@ -100,7 +100,12 @@ class CloseRoomDatabaseTest extends DatabaseTest {
     }
 
     private List<JsonNode> toldToCp(BookingModel booking) {
-        return db(SHARD).sql("SELECT message FROM outcome_message WHERE cp_order_id = :id ORDER BY created_at").param("id", booking.cpOrderId())
+        return toldToCp(booking, Topics.BOOKING_OUTCOMES);
+    }
+
+    private List<JsonNode> toldToCp(BookingModel booking, String topic) {
+        return db(SHARD).sql("SELECT message FROM outcome_message WHERE cp_order_id = :id AND topic = :topic ORDER BY created_at")
+            .param("id", booking.cpOrderId()).param("topic", topic)
             .query(String.class).list().stream().map(message -> jsonMapper.readTree(message).get("data")).toList();
     }
 
@@ -132,6 +137,11 @@ class CloseRoomDatabaseTest extends DatabaseTest {
                 assertThat(outcome.get("cancelledBy").asString()).isEqualTo("RECEPTIONIST");
                 assertThat(outcome.get("version").intValue()).isEqualTo(2);
                 assertThat(outcome.get("rejectionReason").isNull()).isTrue();
+            });
+            assertThat(toldToCp(declined, Topics.PAYOUT_STATUS)).singleElement().satisfies(payout -> {
+                assertThat(payout.get("version").intValue()).isEqualTo(3);
+                assertThat(payout.get("returnPayout").get("status").asString()).isEqualTo("PENDING");
+                assertThat(payout.get("returnPayout").get("amount").get("amount").longValue()).isEqualTo(declined.paidAmount());
             });
         }
         call(get("/api/v1/bookings/{ref}", ref(confirmed)))

@@ -15,9 +15,15 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import com.jayway.jsonpath.JsonPath;
 
 import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
+import shrinejar.roomscanner_bookingservice.outcome.dto.PayoutOutcome;
 import shrinejar.roomscanner_bookingservice.outcome.model.OutcomeMessage;
 import shrinejar.roomscanner_bookingservice.shared.DatabaseTest;
+import shrinejar.roomscanner_bookingservice.shared.dto.Money;
+import shrinejar.roomscanner_bookingservice.shared.dto.ReturnPayout;
 import shrinejar.roomscanner_bookingservice.shared.enums.BookingStatus;
+import shrinejar.roomscanner_bookingservice.shared.enums.PayoutStatus;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The messages waiting for CP's confirmation, in a real database. */
 class OutcomeDatabaseTest extends DatabaseTest {
@@ -29,6 +35,9 @@ class OutcomeDatabaseTest extends DatabaseTest {
 
     @Autowired
     private OutcomeRepository outcomeRepository;
+
+    @Autowired
+    private JsonMapper jsonMapper;
 
     private final String cpOrderId = UUID.randomUUID().toString();
 
@@ -55,6 +64,25 @@ class OutcomeDatabaseTest extends DatabaseTest {
             assertThat(message.message()).contains("\"bookingRef\":null", "\"cancelledBy\":null");
             assertThat(JsonPath.<String>read(message.message(), "$.data.rejectionReason")).isEqualTo("QUOTE_EXPIRED");
         });
+    }
+
+    // The contract's example, with the longer reference this service gives out
+    @Test
+    void aReturnIsToldAsTheContractHasIt() {
+        UUID bookingId = UUID.randomUUID();
+        transaction(SHARD).executeWithoutResult(status -> outcomeExternalApi.record(SHARD, new PayoutOutcome(PROVIDER_ON_SHARD_0, bookingId, cpOrderId, 4,
+            "pi_01HQd90X", new ReturnPayout(null, PayoutStatus.PENDING, new Money(12_600, "USD"), null), OffsetDateTime.parse("2027-03-20T09:10:05.000123+07:00"))));
+
+        OutcomeMessage saved = dueAt(Instant.now()).getFirst();
+        assertThat(saved.topic()).isEqualTo("payout.status");
+        JsonNode message = jsonMapper.readTree(saved.message());
+        assertThat(message.get("operation").asString()).isEqualTo("payout.status.record");
+        assertThat(message.get("correlationId").asString()).isEqualTo(saved.outcomeId());
+        assertThat(message.get("data")).isEqualTo(jsonMapper.readTree("""
+            {"outcomeId": "%s", "bookingRef": "3-%s", "cpOrderId": "%s", "version": 4, "originalPaymentRef": "pi_01HQd90X",
+             "returnPayout": {"payoutRef": null, "status": "PENDING", "amount": {"amount": 12600, "currency": "USD"}, "failureReason": null},
+             "occurredAt": "2027-03-20T02:10:05Z"}
+            """.formatted(saved.outcomeId(), bookingId, cpOrderId)));
     }
 
     @Test

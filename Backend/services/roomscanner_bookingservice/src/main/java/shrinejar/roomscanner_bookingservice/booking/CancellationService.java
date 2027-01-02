@@ -16,6 +16,7 @@ import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
 import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
 import shrinejar.roomscanner_bookingservice.partner.PartnerError;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
+import shrinejar.roomscanner_bookingservice.payout.PayoutExternalApi;
 import shrinejar.roomscanner_bookingservice.room.RoomClosedEvent;
 import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
@@ -24,7 +25,10 @@ import shrinejar.roomscanner_bookingservice.shared.enums.CancelledBy;
 import shrinejar.roomscanner_bookingservice.shared.helper.RoomDate;
 import shrinejar.roomscanner_bookingservice.shared.helper.ShardedId;
 
-/** Ends bookings that hold rooms: the rooms are free again and the Customer Portal is told, or gets it as its reply. */
+/**
+ * Ends bookings that hold rooms: the rooms are free again, the guest's payment goes back, and the Customer Portal is told
+ * or gets it as its reply.
+ */
 @Service
 class CancellationService {
 
@@ -35,6 +39,7 @@ class CancellationService {
     private final RoomExternalApi roomExternalApi;
     private final InventoryExternalApi inventoryExternalApi;
     private final OutcomeExternalApi outcomeExternalApi;
+    private final PayoutExternalApi payoutExternalApi;
     private final Clock clock;
 
     CancellationService(
@@ -42,12 +47,14 @@ class CancellationService {
         RoomExternalApi roomExternalApi,
         InventoryExternalApi inventoryExternalApi,
         OutcomeExternalApi outcomeExternalApi,
+        PayoutExternalApi payoutExternalApi,
         Clock clock
     ) {
         this.bookingRepository = bookingRepository;
         this.roomExternalApi = roomExternalApi;
         this.inventoryExternalApi = inventoryExternalApi;
         this.outcomeExternalApi = outcomeExternalApi;
+        this.payoutExternalApi = payoutExternalApi;
         this.clock = clock;
     }
 
@@ -116,10 +123,13 @@ class CancellationService {
         OffsetDateTime now = OffsetDateTime.now(clock);
         int version = bookingRepository.cancel(shardId, booking.bookingId(), cancelledBy, reason, now);
         inventoryExternalApi.release(shardId, booking.roomId(), booking.checkIn(), booking.checkOut(), booking.roomQuantity());
-        // A customer's cancellation is told in the reply, with this version
-        if (cancelledBy != CancelledBy.CUSTOMER) {
+        if (cancelledBy == CancelledBy.CUSTOMER) {
+            // The reply tells CP both, with this version
+            payoutExternalApi.giveBack(shardId, booking.bookingId());
+        } else {
             outcomeExternalApi.record(shardId, new BookingOutcome(booking.providerId(), booking.bookingId(), booking.cpOrderId(), version,
                 BookingStatus.CANCELLED, cancelledBy.partnerName(), null, booking.paymentReference(), now));
+            payoutExternalApi.giveBackAndTell(shardId, booking.bookingId());
         }
         log.info("Booking {} cancelled by {}", booking.bookingId(), cancelledBy);
     }
