@@ -28,7 +28,8 @@ public interface PartnerRequestHandler {
     }
 
     /**
-     * Returns the reply's {@code data}. It runs in one transaction on the shard, together with saving the reply.
+     * Returns the reply's {@code data}, or a {@link PartnerError} to answer with that error and still keep the work. It
+     * runs in one transaction on the shard, together with saving the reply.
      *
      * @throws PartnerException to undo the work and answer with an error CP can act on; any other exception answers
      *     INTERNAL, and CP can ask again

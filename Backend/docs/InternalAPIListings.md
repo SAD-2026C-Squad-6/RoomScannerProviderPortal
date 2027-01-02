@@ -1668,7 +1668,7 @@ Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Ac
 - **Guests per room** are not checked by Booking: `room.created` sends no capacity. The Customer Portal must offer only rooms that fit the guests (not yet agreed with CP).
 - **A paid order** for a quote holds its rooms on every night and waits as `PENDING_APPROVAL`. It never expires by itself.
 - **The same payment again** gives the same booking.
-- **A paid order that cannot be booked** is kept as `REJECTED`, so that the guest can be paid back (not built yet). The reason is `SOLD_OUT`, `WRONG_AMOUNT`, `QUOTE_EXPIRED`, `STAY_OVER` (Booking read the order on or after the check-out date in the room's time zone), `QUOTE_USED` (another payment already booked the quote) or `OFF_SALE`. Whether a quote has expired depends on when CP sent the order, not on when Booking read it.
+- **A paid order that cannot be booked** is kept as `REJECTED`. In the same transaction [the guest's money goes back](#sending-a-guests-money-back) and CP is told. The reason is `SOLD_OUT`, `WRONG_AMOUNT`, `QUOTE_EXPIRED`, `STAY_OVER` (Booking read the order on or after the check-out date in the room's time zone), `QUOTE_USED` (another payment already booked the quote) or `OFF_SALE`. Whether a quote has expired depends on when CP sent the order, not on when Booking read it.
 
 ### Requests from the Customer Portal
 
@@ -1722,7 +1722,7 @@ Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Req
 - **The reply is what tells CP**, about the cancellation and that the money is on its way: `returnPayout` is `PENDING` with the full amount paid. How it ends is [sent as `payout.status.record`](#sending-a-guests-money-back).
 - **Errors:** `CANCELLATION_CLOSED` when the first day has started, `NOT_FOUND` for an unknown `bookingRef`, a rejected order, or another customer's or order's booking, and `INVALID_REQUEST` when a field is missing or wrong.
 
-**Not connected yet:** `booking.quote.create` and `booking.create` (parts 7a and 7c of CP's contract). Each needs one bean that implements `PartnerRequestHandler`. Its `shardOf` finds the shard: with `ShardRouter` from a `providerId`, or with `ShardedId` from a `bookingRef`. `booking.create` has only a `quoteId`, which is a UUID in the contract, so a way to carry the shard in it still has to be built.
+**Not connected yet:** `booking.quote.create` and `booking.create` (parts 7a and 7c of CP's contract). Each needs one bean that implements `PartnerRequestHandler`. Its `shardOf` finds the shard: with `ShardRouter` from a `providerId`, or with `ShardedId` from a `bookingRef`. `booking.create` has only a `quoteId`, which is a UUID in the contract, so a way to carry the shard in it still has to be built. For an order that is rejected, `handle` must return a `PartnerError` and not throw a `PartnerException`: throwing undoes the work, and with it the return of the guest's money.
 
 ### Putting a room on sale
 
@@ -1749,11 +1749,11 @@ The Catalogue sends `room.archive-requested` when a provider archives a room. It
 
 ### Sending a guest's money back
 
-Every cancellation sends the guest's whole payment back, as a Stripe transfer from the shared account to the returns account. It is not Stripe's refund.
+Every cancellation, and every paid order that is rejected, sends the guest's whole payment back, as a Stripe transfer from the shared account to the returns account. It is not Stripe's refund.
 
-1. The return is saved in `return_payout`, in the transaction of the cancellation.
+1. The return is saved in `return_payout`, in the transaction of the cancellation or the rejection.
 2. A job sends it within about a second. Two copies of Booking never take the same return at once.
-3. The answer and the message to CP are saved in one transaction: `SUCCEEDED` with the transfer (`tr_...`), or `FAILED` with a reason such as `payout_failed: account_invalid`. The booking stays `CANCELLED` either way.
+3. The answer and the message to CP are saved in one transaction: `SUCCEEDED` with the transfer (`tr_...`), or `FAILED` with a reason such as `payout_failed: account_invalid`. The booking stays `CANCELLED` or `REJECTED` either way.
 
 | Stripe's answer | What happens |
 |---|---|
@@ -1767,7 +1767,7 @@ Every cancellation sends the guest's whole payment back, as a Stripe transfer fr
 
 ### Telling the Customer Portal about a booking
 
-An approval, a cancellation by the receptionist, or a request declined because its room was archived, is sent to CP as `booking.outcome.record` on `booking.outcome`, keyed by `cpOrderId`. The format is part 7e of CP's contract (`SharedDocumentation`, `Team12_API_Contract_External.md`). Example of `data`:
+An approval, a cancellation by the receptionist, a request declined because its room was archived, or a paid order that was rejected, is sent to CP as `booking.outcome.record` on `booking.outcome`, keyed by `cpOrderId`. The format is part 7e of CP's contract (`SharedDocumentation`, `Team12_API_Contract_External.md`). Example of `data`:
 
 ```json
 {
@@ -1783,7 +1783,7 @@ An approval, a cancellation by the receptionist, or a request declined because i
 }
 ```
 
-`cancelledBy` is `RECEPTIONIST` for all of these, because CP only knows `CUSTOMER` and `RECEPTIONIST`.
+`cancelledBy` is `RECEPTIONIST` for every cancellation here, because CP only knows `CUSTOMER` and `RECEPTIONIST`.
 
 1. The change and the message are saved in one transaction, the message in `outcome_message`.
 2. A job sends it, and sends the identical message again until CP confirms it on `cp.responses`: after 5, 1, 3 and 9 seconds, then every minute.
@@ -1792,7 +1792,13 @@ An approval, a cancellation by the receptionist, or a request declined because i
 - **`version`** counts per order: 1 when the order arrives, and one more for each message, about the booking or its money (`booking.outcome_version`).
 - **A send that does not reach Kafka** is not counted.
 - **A cancellation by the customer** is not sent here: the reply to [`booking.cancel`](#requests-from-the-customer-portal) tells CP, and takes the next `version` too.
-- **For rejected orders:** call `OutcomeExternalApi.record` in the transaction of the change. That is not connected yet.
+- **A rejected order** is told as `REJECTED` with `bookingRef: null` and `version` 1, because CP never got a booking for it. CP knows three reasons:
+
+| CP's `rejectionReason` | Our reasons |
+|---|---|
+| `INSUFFICIENT_AVAILABILITY` | `SOLD_OUT`, `OFF_SALE` |
+| `AMOUNT_MISMATCH` | `WRONG_AMOUNT` |
+| `QUOTE_EXPIRED` | `QUOTE_EXPIRED`, `STAY_OVER`, `QUOTE_USED` |
 
 ### Which database a provider is in
 

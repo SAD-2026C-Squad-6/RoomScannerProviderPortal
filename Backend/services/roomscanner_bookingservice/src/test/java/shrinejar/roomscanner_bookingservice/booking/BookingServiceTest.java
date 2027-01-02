@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyShort;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -32,7 +35,10 @@ import shrinejar.roomscanner_bookingservice.booking.dto.BookingOrder;
 import shrinejar.roomscanner_bookingservice.booking.model.BookingModel;
 import shrinejar.roomscanner_bookingservice.inventory.InventoryExternalApi;
 import shrinejar.roomscanner_bookingservice.inventory.model.QuoteModel;
+import shrinejar.roomscanner_bookingservice.outcome.OutcomeExternalApi;
+import shrinejar.roomscanner_bookingservice.outcome.dto.BookingOutcome;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
+import shrinejar.roomscanner_bookingservice.payout.PayoutExternalApi;
 import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
 import shrinejar.roomscanner_bookingservice.shared.dto.Money;
@@ -61,6 +67,12 @@ class BookingServiceTest {
     private RoomExternalApi roomExternalApi;
 
     @Mock
+    private OutcomeExternalApi outcomeExternalApi;
+
+    @Mock
+    private PayoutExternalApi payoutExternalApi;
+
+    @Mock
     private PlatformTransactionManager transactionManager;
 
     private BookingService bookingService;
@@ -74,7 +86,7 @@ class BookingServiceTest {
     }
 
     private BookingService serviceAt(Instant now) {
-        return new BookingService(bookingRepository, inventoryExternalApi, roomExternalApi,
+        return new BookingService(bookingRepository, inventoryExternalApi, roomExternalApi, outcomeExternalApi, payoutExternalApi,
             Map.of(SHARD, transactionManager), Clock.fixed(now, ZoneOffset.UTC));
     }
 
@@ -108,6 +120,7 @@ class BookingServiceTest {
         assertThat(booking.guestName()).isEqualTo("Lan Tran");
         verify(inventoryExternalApi).hold(anyShort(), any(), any(), any(), anyInt());
         verify(bookingRepository).insert(SHARD, booking);
+        verifyNoInteractions(outcomeExternalApi, payoutExternalApi);   // the reply tells CP
     }
 
     @Test
@@ -140,10 +153,17 @@ class BookingServiceTest {
     }
 
     @Test
-    void aPaidOrderIsRejectedWhenTheRoomsWereSoldMeanwhile() {
+    void aPaidOrderIsRejectedWhenTheRoomsWereSoldMeanwhileAndTheMoneyGoesBack() {
         when(inventoryExternalApi.hold(anyShort(), any(), any(), any(), anyInt())).thenReturn(false);
 
-        assertThat(bookingService.create(SHARD, order()).rejectReason()).isEqualTo(RejectReason.SOLD_OUT);
+        BookingModel booking = bookingService.create(SHARD, order());
+
+        assertThat(booking.rejectReason()).isEqualTo(RejectReason.SOLD_OUT);
+        InOrder steps = inOrder(bookingRepository, outcomeExternalApi, payoutExternalApi);
+        steps.verify(bookingRepository).insert(SHARD, booking);
+        steps.verify(outcomeExternalApi).record(SHARD, new BookingOutcome(PROVIDER_ID, null, "order-1", 1, BookingStatus.REJECTED, null,
+            "INSUFFICIENT_AVAILABILITY", "pi_123", EXPIRES_AT));
+        steps.verify(payoutExternalApi).giveBackAndTell(SHARD, booking.bookingId());
     }
 
     @Test

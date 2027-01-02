@@ -107,6 +107,41 @@ class BookingDatabaseTest extends DatabaseTest {
         assertThat(held(roomId)).containsExactly(1, 1);
     }
 
+    private List<String> toldToCp(String cpOrderId) {
+        return db(SHARD).sql("""
+                SELECT concat_ws(' ', data->>'version', topic, data->>'bookingRef', data->>'bookingStatus', data->>'rejectionReason',
+                                 data->'returnPayout'->>'status', data->'returnPayout'->'amount'->>'amount')
+                FROM (SELECT topic, CAST(message AS json)->'data' AS data FROM outcome_message WHERE cp_order_id = :id) told
+                ORDER BY CAST(data->>'version' AS integer)
+                """).param("id", cpOrderId).query(String.class).list();
+    }
+
+    @Test
+    void whatTheGuestPaidForARejectedOrderGoesBackOnceAndCpIsToldBoth() {
+        QuoteModel quote = quote(saveRoom(SHARD, PROVIDER_ON_SHARD_0, 1, null));
+        BookingOrder tooLittle = new BookingOrder(PROVIDER_ON_SHARD_0, quote.quoteId(), "order_" + quote.quoteId(), "pi_" + quote.quoteId(),
+            new Money(15_000, "USD"), "guest-1", "Lan Tran", OffsetDateTime.now());
+
+        BookingModel booking = bookingInternalApi.create(SHARD, tooLittle);
+        assertThat(bookingInternalApi.create(SHARD, tooLittle)).isEqualTo(booking);
+
+        assertThat(toldToCp(tooLittle.cpOrderId())).containsExactly(
+            "1 booking.outcome REJECTED AMOUNT_MISMATCH", "2 payout.status PENDING 15000");
+        assertThat(db(SHARD).sql("SELECT status FROM return_payout WHERE booking_id = :id").param("id", booking.bookingId())
+            .query(String.class).list()).containsExactly("PENDING");
+    }
+
+    @Test
+    void aBookedOrderKeepsItsMoneyAndNothingElseIsToldToCp() {
+        QuoteModel quote = quote(saveRoom(SHARD, PROVIDER_ON_SHARD_0, 1, null));
+
+        BookingModel booking = bookingInternalApi.create(SHARD, order(quote, "pi_" + quote.quoteId()));
+
+        assertThat(toldToCp(booking.cpOrderId())).isEmpty();
+        assertThat(db(SHARD).sql("SELECT count(*) FROM return_payout WHERE booking_id = :id").param("id", booking.bookingId())
+            .query(Long.class).single()).isZero();
+    }
+
     @Test
     void aQuoteIsBookedOnceButAWrongPaymentDoesNotUseItUp() {
         UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_0, 5, null);
