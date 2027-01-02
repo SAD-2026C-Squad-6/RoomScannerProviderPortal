@@ -1,4 +1,3 @@
-import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react'
 import { useState, type ChangeEvent, type ReactNode } from 'react'
 
 import { Spinner } from '@/ui'
@@ -6,6 +5,7 @@ import { cx } from '@/utils/cx'
 
 import { uploaderStyles } from './ImageUploader.styles'
 import type { ImageUploaderProps, UploaderImage } from './types'
+import { FloatingPortal, useMenu } from '../primitives'
 import { useImagePicker } from './useImagePicker'
 
 /**
@@ -119,7 +119,7 @@ function PhotoTile({ image, index, count, editable, busy, subject, onRemove, onM
     index > 0 && { label: 'Earlier', name: `Move ${position} earlier`, run: guard(() => onMove(image, index - 1)) },
     index < count - 1 && { label: 'Later', name: `Move ${position} later`, run: guard(() => onMove(image, index + 1)) },
     !isCover && { label: 'Make cover', name: `Make ${position} the cover`, run: guard(() => onMove(image, 0)) },
-  ].filter((move): move is { label: string; name: string; run: () => void } => Boolean(move))
+  ].filter((move): move is Move => Boolean(move))
 
   return (
     <li className={cx(uploaderStyles.tile, isCover && uploaderStyles.cover, uploading && uploaderStyles.uploading)} aria-busy={uploading || undefined}>
@@ -144,24 +144,41 @@ function PhotoTile({ image, index, count, editable, busy, subject, onRemove, onM
                   </button>
                 ))}
               </span>
-              <Menu as="div" className={uploaderStyles.menu}>
-                <MenuButton className={uploaderStyles.tileButton} aria-label={`Move ${position}`} aria-disabled={off || undefined}>
-                  Move
-                </MenuButton>
-                <MenuItems anchor="top start" className={uploaderStyles.menuItems}>
-                  {moves.map((move) => (
-                    <MenuItem key={move.label}>
-                      <button type="button" className={uploaderStyles.menuItem} onClick={move.run}>
-                        {move.label}
-                      </button>
-                    </MenuItem>
-                  ))}
-                </MenuItems>
-              </Menu>
+              <MoveMenu label={`Move ${position}`} moves={moves} off={off} />
             </>
           )}
         </>
       )}
     </li>
+  )
+}
+
+interface Move {
+  label: string
+  name: string
+  run: () => void
+}
+
+/** The ordering buttons folded into one menu for phones (hidden from sm up, where the buttons show). */
+function MoveMenu({ label, moves, off }: { label: string; moves: Move[]; off: boolean }) {
+  const menu = useMenu({ items: moves, onAction: (index) => moves[index]?.run() })
+
+  return (
+    <div className={uploaderStyles.menu}>
+      <button {...menu.buttonProps} className={uploaderStyles.tileButton} aria-label={label} aria-disabled={off || undefined}>
+        Move
+      </button>
+      {menu.open && (
+        <FloatingPortal anchorRef={menu.buttonRef}>
+          <div {...menu.menuProps} className={uploaderStyles.menuItems}>
+            {moves.map((move, index) => (
+              <button key={move.label} type="button" {...menu.itemProps(index)} className={uploaderStyles.menuItem}>
+                {move.label}
+              </button>
+            ))}
+          </div>
+        </FloatingPortal>
+      )}
+    </div>
   )
 }

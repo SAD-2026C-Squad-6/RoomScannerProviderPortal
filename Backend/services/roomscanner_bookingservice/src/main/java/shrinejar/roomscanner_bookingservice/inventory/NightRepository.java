@@ -32,6 +32,16 @@ class NightRepository {
             .single();
     }
 
+    // The number on the busiest night from this one on
+    int findMostHeldFrom(short shardId, UUID roomId, LocalDate from) {
+        return shardClients.get(shardId)
+            .sql("SELECT COALESCE(MAX(held), 0) FROM room_night WHERE room_id = :roomId AND night >= :from")
+            .param("roomId", roomId)
+            .param("from", from)
+            .query(Integer.class)
+            .single();
+    }
+
     void hold(short shardId, UUID roomId, LocalDate checkIn, LocalDate checkOut, int quantity) {
         shardClients.get(shardId)
             .sql("""

@@ -1,6 +1,8 @@
 package shrinejar.roomscanner_bookingservice.room;
 
 import java.sql.Types;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -65,5 +67,61 @@ class RoomRepository {
             .param("providerId", providerId)
             .query(RoomModel.class)
             .optional();
+    }
+
+    void updateQuantity(short shardId, UUID roomId, int quantity) {
+        shardClients.get(shardId)
+            .sql("UPDATE room SET base_quantity = :quantity WHERE room_id = :roomId")
+            .param("quantity", quantity)
+            .param("roomId", roomId)
+            .update();
+    }
+
+    // The oldest first
+    List<RoomModel> findOnSale(short shardId, UUID providerId) {
+        return shardClients.get(shardId)
+            .sql(SELECT_ROOM + "WHERE provider_id = :providerId AND status = 'ON_SALE' ORDER BY created_at, room_id")
+            .param("providerId", providerId)
+            .query(RoomModel.class)
+            .list();
+    }
+
+    void updatePackage(short shardId, UUID roomId, UUID packageId) {
+        shardClients.get(shardId)
+            .sql("UPDATE room SET package_id = :packageId WHERE room_id = :roomId")
+            // Null takes the package off, so the SQL type is given explicitly
+            .param("packageId", packageId, Types.OTHER)
+            .param("roomId", roomId)
+            .update();
+    }
+
+    /** Returns false when it was closed before, or is unknown. Waits for a booking that is just being made. */
+    boolean closeIfOnSale(short shardId, UUID providerId, UUID roomId, OffsetDateTime closedAt) {
+        return shardClients.get(shardId)
+            .sql("""
+                UPDATE room SET status = 'CLOSED', closed_at = :closedAt
+                WHERE room_id = :roomId AND provider_id = :providerId AND status = 'ON_SALE'
+                """)
+            .param("closedAt", closedAt)
+            .param("roomId", roomId)
+            .param("providerId", providerId)
+            .update() == 1;
+    }
+
+    Optional<OffsetDateTime> findClosedAt(short shardId, UUID providerId, UUID roomId) {
+        return shardClients.get(shardId)
+            .sql("SELECT closed_at FROM room WHERE room_id = :roomId AND provider_id = :providerId")
+            .param("roomId", roomId)
+            .param("providerId", providerId)
+            .query(OffsetDateTime.class)
+            .optional();
+    }
+
+    void clearPackage(short shardId, UUID providerId, UUID packageId) {
+        shardClients.get(shardId)
+            .sql("UPDATE room SET package_id = NULL WHERE provider_id = :providerId AND package_id = :packageId")
+            .param("providerId", providerId)
+            .param("packageId", packageId)
+            .update();
     }
 }

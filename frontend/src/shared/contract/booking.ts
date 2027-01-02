@@ -1,5 +1,5 @@
 /**
- * Booking and Payment DTOs. PROPOSED (frontend/context.md §10.2), not a published contract:
+ * Booking and Payment DTOs. PROPOSED by the portal, not a published contract:
  * the bookings service maps these to its own models, so a different shape later means changing
  * this file, the mappers and the mocks only.
  */

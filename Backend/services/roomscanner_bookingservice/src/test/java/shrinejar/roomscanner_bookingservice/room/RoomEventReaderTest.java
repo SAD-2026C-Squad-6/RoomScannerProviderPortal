@@ -12,6 +12,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import shrinejar.roomscanner_bookingservice.room.dto.RoomArchiveRequestedMessage;
 import shrinejar.roomscanner_bookingservice.room.dto.RoomCreatedMessage;
 import shrinejar.roomscanner_bookingservice.shared.kafka.InvalidMessageException;
 import tools.jackson.databind.DeserializationFeature;
@@ -19,7 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 class RoomEventReaderTest {
 
-    // The example in InternalAPIListings.md
+    // The examples in InternalAPIListings.md
     private static final String ROOM_CREATED = """
         {
           "type": "room.created",
@@ -34,6 +35,17 @@ class RoomEventReaderTest {
           "startingQuantity": 3,
           "packageId": null,
           "occurredAt": "2026-12-16T15:33:39.519+07:00"
+        }
+        """;
+
+    private static final String ARCHIVE_REQUESTED = """
+        {
+          "type": "room.archive-requested",
+          "eventId": "707d9405-02e9-4d1a-8717-df81655e83d5",
+          "roomId": "15cead6d-a51a-4359-bdce-afa553fec0d3",
+          "providerId": "11111111-1111-1111-1111-111111111111",
+          "requestId": "7e9b81f4-2b89-4888-acc1-923a5d5261b2",
+          "occurredAt": "2026-12-16T15:33:40.687+07:00"
         }
         """;
 
@@ -66,6 +78,25 @@ class RoomEventReaderTest {
     @CsvSource({"Asia/Ho_Chi_Minh, Asia/Saigon-City", "12000, 120.5", "15cead6d-a51a-4359-bdce-afa553fec0d3, room-1"})
     void refusesAWrongValue(String right, String wrong) {
         assertThatThrownBy(() -> reader.readRoomCreated(ROOM_CREATED.replace(right, wrong)))
+            .isInstanceOf(InvalidMessageException.class);
+    }
+
+    @Test
+    void readsAnArchiveRequest() {
+        assertThat(reader.readType(ARCHIVE_REQUESTED)).isEqualTo("room.archive-requested");
+
+        assertThat(reader.readArchiveRequested(ARCHIVE_REQUESTED)).isEqualTo(new RoomArchiveRequestedMessage(
+            UUID.fromString("15cead6d-a51a-4359-bdce-afa553fec0d3"),
+            UUID.fromString("11111111-1111-1111-1111-111111111111"),
+            UUID.fromString("7e9b81f4-2b89-4888-acc1-923a5d5261b2")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"roomId", "providerId", "requestId"})
+    void refusesAnArchiveRequestWithoutAFieldItNeeds(String field) {
+        assertThatThrownBy(() -> reader.readArchiveRequested(ARCHIVE_REQUESTED.replace("\"" + field + "\"", "\"other\"")))
+            .isInstanceOf(InvalidMessageException.class).hasMessage(field + " is missing");
+        assertThatThrownBy(() -> reader.readArchiveRequested(ARCHIVE_REQUESTED.replaceAll("(\"" + field + "\": )\"[^\"]*\"", "$1\"no-id\"")))
             .isInstanceOf(InvalidMessageException.class);
     }
 

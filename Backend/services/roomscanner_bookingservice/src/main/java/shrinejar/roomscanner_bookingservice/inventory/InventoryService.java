@@ -4,15 +4,20 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import shrinejar.roomscanner_bookingservice.inventory.dto.QuantityRequest;
+import shrinejar.roomscanner_bookingservice.inventory.dto.SellableResponse;
 import shrinejar.roomscanner_bookingservice.inventory.dto.StayRequest;
 import shrinejar.roomscanner_bookingservice.inventory.helper.PriceCalculator;
 import shrinejar.roomscanner_bookingservice.inventory.model.DiscountPackageModel;
@@ -21,31 +26,41 @@ import shrinejar.roomscanner_bookingservice.partner.PartnerError;
 import shrinejar.roomscanner_bookingservice.partner.PartnerException;
 import shrinejar.roomscanner_bookingservice.room.RoomExternalApi;
 import shrinejar.roomscanner_bookingservice.room.model.RoomModel;
+import shrinejar.roomscanner_bookingservice.shared.FieldErrorsException;
+import shrinejar.roomscanner_bookingservice.shared.RefusalException;
+import shrinejar.roomscanner_bookingservice.shared.dto.FieldError;
+import shrinejar.roomscanner_bookingservice.shared.dto.Money;
 import shrinejar.roomscanner_bookingservice.shared.enums.RoomStatus;
+import shrinejar.roomscanner_bookingservice.shared.helper.RoomDate;
+import shrinejar.roomscanner_bookingservice.shared.helper.ShardRouter;
 
 @Service
-class InventoryService implements InventoryExternalApi {
+class InventoryService implements InventoryInternalApi, InventoryExternalApi {
 
     private static final Duration QUOTE_VALID_FOR = Duration.ofMinutes(15);
+    private static final int QUANTITY_MAX = 1000;   // the Catalogue's limit for a new room
 
     private final RoomExternalApi roomExternalApi;
     private final NightRepository nightRepository;
     private final QuoteRepository quoteRepository;
     private final DiscountRepository discountRepository;
     private final Clock clock;
+    private final Map<Short, PlatformTransactionManager> shardTransactionManagers;
 
     InventoryService(
         RoomExternalApi roomExternalApi,
         NightRepository nightRepository,
         QuoteRepository quoteRepository,
         DiscountRepository discountRepository,
-        Clock clock
+        Clock clock,
+        @Qualifier("bookingDBTransactionManagers") Map<Short, PlatformTransactionManager> shardTransactionManagers
     ) {
         this.roomExternalApi = roomExternalApi;
         this.nightRepository = nightRepository;
         this.quoteRepository = quoteRepository;
         this.discountRepository = discountRepository;
         this.clock = clock;
+        this.shardTransactionManagers = shardTransactionManagers;
     }
 
     @Override
@@ -91,6 +106,27 @@ class InventoryService implements InventoryExternalApi {
         nightRepository.release(shardId, roomId, checkIn, checkOut, quantity);
     }
 
+    @Override
+    public SellableResponse changeQuantity(UUID providerId, UUID roomId, QuantityRequest request) {
+        int quantity = checkQuantity(request.baseQuantity());
+        short shardId = ShardRouter.getDestinationShard(providerId);
+
+        return new TransactionTemplate(shardTransactionManagers.get(shardId)).execute(status -> {
+            RoomModel room = roomExternalApi.lock(shardId, providerId, roomId)
+                .orElseThrow(() -> RefusalException.notFound("Room"));
+            if (room.status() == RoomStatus.CLOSED) {
+                throw RefusalException.conflict("ROOM_CLOSED", "This room is no longer on sale.");
+            }
+            int held = nightRepository.findMostHeldFrom(shardId, roomId, today(room));
+            if (quantity < held) {
+                throw RefusalException.conflict("QUANTITY_BELOW_HELD",
+                    "Guests already hold " + held + " of this room on one night. Enter " + held + " or more.");
+            }
+            roomExternalApi.setQuantity(shardId, roomId, quantity);
+            return new SellableResponse(roomId, new Money(room.nightlyRate(), room.currency()), quantity);
+        });
+    }
+
     // The busiest night decides
     private int findFree(short shardId, RoomModel room, LocalDate checkIn, LocalDate checkOut) {
         return room.baseQuantity() - nightRepository.findMostHeld(shardId, room.roomId(), checkIn, checkOut);
@@ -106,7 +142,7 @@ class InventoryService implements InventoryExternalApi {
     }
 
     private LocalDate today(RoomModel room) {
-        return LocalDate.now(clock.withZone(ZoneId.of(room.timeZone())));
+        return RoomDate.at(clock.instant(), room.timeZone());
     }
 
     private static void checkStay(StayRequest stay, LocalDate today) {
@@ -129,5 +165,16 @@ class InventoryService implements InventoryExternalApi {
         if (!details.isEmpty()) {
             throw new PartnerException(new PartnerError(PartnerError.INVALID_REQUEST, "The stay is not valid", details));
         }
+    }
+
+    private static int checkQuantity(Integer quantity) {
+        if (quantity == null) {
+            throw FieldErrorsException.invalid(List.of(new FieldError("baseQuantity", "REQUIRED", "Required")));
+        }
+        if (quantity < 1 || quantity > QUANTITY_MAX) {
+            throw FieldErrorsException.invalid(List.of(
+                new FieldError("baseQuantity", "OUT_OF_RANGE", "Quantity must be between 1 and " + QUANTITY_MAX)));
+        }
+        return quantity;
     }
 }

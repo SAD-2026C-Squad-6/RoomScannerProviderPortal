@@ -1498,15 +1498,17 @@ The answer's `data`:
 
 The Catalogue never stores prices or free rooms. It reads them from Booking and payment's Redis on every call, with a user that may only read these keys (for example `ACL SETUSER catalogue on >... %R~price:v1:* %R~avail:v1:* +@read +@connection`). In `docker/catalogue/.env`, that user is `CATALOGUE_READ_MODEL_USERNAME` and `CATALOGUE_READ_MODEL_PASSWORD`, and the address is `READ_MODEL_REDIS_HOST` and `READ_MODEL_REDIS_PORT`.
 
-Booking and payment writes two keys for every room it sells:
+Booking and payment writes two kinds of key for every room:
 
 | Key | Type | Holds |
 |---|---|---|
 | `price:v1:{roomId}` | string (JSON) | What the room sells for now, in the frontend's `sellable` shape |
-| `avail:v1:{roomId}:{yyyy-mm}` | hash | One field per night of that month (`2027-01-15`), holding how many rooms are still free that night |
+| `avail:v1:{roomId}:{yyyy-mm}` | hash | One field per night of that month (`2027-01-15`), holding how many rooms are still free that night, and the same `version` as the price |
 
 ```json
 {
+  "version": 7,
+  "closed": false,
   "pricePerNight": { "amount": 12000, "currency": "USD" },
   "baseQuantity": 3,
   "discount": { "packageId": "4f1d2c3b-0000-4000-8000-000000000010", "name": "Spring Premium 10%", "type": "PERCENT", "value": 10, "currency": null, "effectiveUntil": null },
@@ -1517,11 +1519,15 @@ Booking and payment writes two keys for every room it sells:
 - **One round trip:** a page reads all its rooms in one pipelined Redis call. For a stay, a room's free count is its lowest over the stay's nights (check-in up to the night before check-out), and a provider's is the sum over its rooms.
 - **Missing key:** the room still shows, as "check availability", and the log gets one `ATTENTION` `READ_MODEL_KEY_MISSING` line per page listing every missing key. Booking and payment should keep both keys for every room on sale.
 - **Redis slow or down:** after 0.5 s the rooms show as "check availability", with a WARN line and no attention entry.
+- **How far ahead:** this month and the 12 after it, in the room's time zone. A month's key disappears one day after the month ends.
+- **When Booking writes:** within about a second of a change to the price, quantity, package, held nights or status. It also writes every room again when it starts and every day at 00:05 UTC, which repairs lost keys.
+- **`version`** goes up with every change. An older version never replaces a newer one, so two copies of Booking can write at the same time. When a restored database is behind Redis, Booking raises the room's version above the one in Redis, writes the room again and logs a warning.
+- **A room that is off sale** has `closed: true` and 0 free rooms on every night.
 - **Format change:** add `v2` keys beside the `v1` ones, so the Catalogue can move over when it is ready.
 
 ### Local testing only
 
-Booking and payment now answers `room.created` itself. It does not send `room.closed` or fill its read model yet, so these still stand in for it. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
+Booking and payment does all of this itself now: it answers `room.created`, sends `room.closed` and fills its read model. These stand in for it when Booking is not running. They exist only when `SPRING_PROFILES_ACTIVE=dev`, so never enable that in the deployment.
 
 | Method | Path | Body | Stands in for |
 |---|---|---|---|
@@ -1533,7 +1539,158 @@ Booking and payment now answers `room.created` itself. It does not send `room.cl
 
 ## Booking and Payment Service
 
-It has no REST endpoints yet. So far it puts new rooms on sale.
+It puts new rooms on sale, manages discount packages and quantities, has the logic for quotes and paid bookings, and lets the receptionist answer bookings. The API Gateway has no route to it yet, and of the Customer Portal's requests only the review check is connected (see [Requests from the Customer Portal](#requests-from-the-customer-portal)).
+
+Every endpoint takes the provider from `X-Provider-Id`, which the gateway sets. Something of another provider answers `404`. Amounts are in cents.
+
+### Discount packages
+
+Only Premium guests get a package's discount, until the provider cancels it. A package takes a whole percentage off the stay, rounded half up to the cent. A change or a cancellation counts for new quotes; a quote or booking already made keeps its price.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| GET | `/api/v1/discounts` | None | A page of packages, running and cancelled, the newest first |
+| POST | `/api/v1/discounts` | `name` (1 to 60 characters), `type` (`PERCENT`), `value` (1 to 50) | `201` with the package |
+| PATCH | `/api/v1/discounts/{packageId}` | `version` as it was loaded, and `name`, `value` or both | The package |
+| POST | `/api/v1/discounts/{packageId}/cancel` | None | The cancelled package. Its rooms go back to full price. Cancelling again changes nothing |
+| GET | `/api/v1/discounts/rooms` | None | A page of the rooms on sale, each with its price and package |
+| PUT | `/api/v1/rooms/{roomId}/discount` | `packageId`, or `null` to take the package off | The room with its price and package |
+
+A package:
+
+```json
+{
+  "packageId": "26969388-7fcf-4c5b-bee6-903d9ff6c1d9",
+  "name": "Winter Saver",
+  "type": "PERCENT",
+  "value": 10,
+  "currency": null,
+  "status": "ACTIVE",
+  "eligibility": "PREMIUM",
+  "roomCount": 2,
+  "version": 1,
+  "createdAt": "2026-12-28T14:09:12.482113Z",
+  "cancelledAt": null
+}
+```
+
+A room:
+
+```json
+{
+  "roomId": "aaaaaaaa-0000-4000-8000-000000000001",
+  "branchId": "986f1f04-11df-4236-936e-87ea12ce2edf",
+  "pricePerNight": { "amount": 12000, "currency": "USD" },
+  "packageId": null
+}
+```
+
+- A page is `{ "items": [...], "nextCursor": null }`. For now everything is on one page, and `limit` and `cursor` are ignored.
+- **Missing:** the Discounts screen also expects `roomName` and `branchName`. Booking does not know them, because `room.created` does not carry them.
+
+### Change how many of a room exist
+
+`PATCH /api/v1/rooms/{roomId}/sellable` with `{ "baseQuantity": 3 }`, from 1 to 1000. The answer has `roomId`, `pricePerNight` and `baseQuantity`. The number cannot go below the rooms guests already hold on any night from today on, in the room's time zone.
+
+### Endpoints for the receptionist
+
+The website's types are in `frontend/src/shared/contract/booking.ts`.
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/v1/bookings` | One list of bookings, in pages |
+| GET | `/api/v1/bookings/counts` | How many bookings each list holds. `branchId` counts one branch |
+| GET | `/api/v1/bookings/{bookingRef}` | One booking with its price, discount and payment |
+| POST | `/api/v1/bookings/{bookingRef}/approve` | Confirms a waiting booking |
+| POST | `/api/v1/bookings/{bookingRef}/cancel` | Declines a waiting booking, or cancels a confirmed one before its first day |
+| POST | `/api/v1/bookings/{bookingRef}/archive` | Puts a completed or cancelled booking away from the lists |
+| POST | `/api/v1/bookings/{bookingRef}/unarchive` | Puts it back |
+| GET | `/api/v1/rooms/{roomId}/bookings` | All bookings of one room, archived ones too, the latest stay first |
+
+`bookingRef` is the provider's bucket and the booking's ID, for example `17-3f9a0b27-c4e1-4d2a-8b6f-0a1b2c3d4e5f`. The Customer Portal gets the same one. The five requests about one booking answer 200 with that booking.
+
+**Filters of `GET /api/v1/bookings`**, all optional:
+
+| Parameter | Meaning |
+|---|---|
+| `status` | `PENDING_APPROVAL`, `CONFIRMED`, `COMPLETED` or `CANCELLED` |
+| `archived` | `true` shows only archived bookings. Otherwise they are left out |
+| `branchId` | One branch |
+| `q` | Up to 100 characters. Every word must be in the guest's name or the reference, ignoring case and accents |
+| `from`, `to` | Dates. Keeps stays with a night from `from` up to, not including, `to` |
+| `cursor`, `limit` | The `nextCursor` of the page before, and 1 to 50 bookings a page (20 when left out). They work for a room's bookings too |
+
+**Order:** the newest request first for `PENDING_APPROVAL`, the next arrival first for `CONFIRMED`, the last archived first for `archived=true`, and the latest stay first for the rest.
+
+- **`COMPLETED`** is worked out, not saved: a confirmed stay from the day after check-out, in the room's time zone.
+- **Rejected orders** are never shown, because they did not become bookings.
+- **`roomName`, `roomType` and `branchName`** are `null`, because `room.created` does not send them.
+- **`payment.status`** stays `HELD` after an approval, because nothing pays the provider yet.
+- **`cancelledBy`** is `PROVIDER` when the receptionist declined or cancelled, `SYSTEM` when a request was declined because its room was archived, and `null` when the booking is not cancelled. `cancelReason` is the reason, or `null` when none was given.
+- **An approval is told to the Customer Portal** in the background, so the answer does not wait for CP ([how](#telling-the-customer-portal-about-a-booking)).
+
+**Cancelling:** the body is optional, `{ "reason": "The room is being repaired." }` with at most 500 characters.
+
+- **A waiting request** can always be declined. **A confirmed stay** can be cancelled until midnight before its first day, in the room's time zone. After that, and for a booking that is already cancelled, the answer is `409` `BOOKING_STATE_CHANGED`.
+- **In one transaction** the booking is `CANCELLED`, its rooms are free again on every night, and the message to [the Customer Portal](#telling-the-customer-portal-about-a-booking) is saved.
+- **The reason** is only for the provider. CP's contract has no field for it, so the guest does not see it.
+- **`payment.status`** is `REFUND_PENDING` from then on. Paying the guest back is not built yet.
+- **Order of locks:** the room first, then the booking, as for a new order and for a room that closes. Keep to it in new code, or two requests can wait for each other.
+
+### Errors
+
+Problem Details with a `code`. Wrong fields are listed in `errors`, as in the Account Service.
+
+| Status | `code` | When |
+|---|---|---|
+| `400` | `INVALID_REQUEST` | A field is missing or wrong, or the request cannot be read |
+| `404` | `NOT_FOUND` | No such package, room or booking of this provider |
+| `409` | `NAME_TAKEN` | A running package has this name. Upper and lower case are the same |
+| `409` | `VERSION_CONFLICT` | The package was changed in the meantime. `current` is the package as it is now |
+| `409` | `PACKAGE_CANCELLED` | A cancelled package cannot be changed or put on a room |
+| `409` | `BOOKING_STATE_CHANGED` | The booking's status does not allow it. `current` is the booking as it is now |
+| `409` | `QUANTITY_BELOW_HELD` | Guests already hold more of this room on one night |
+| `409` | `ROOM_CLOSED` | The room is no longer on sale |
+| `500` | `INTERNAL` | Something failed on the server |
+| `503` | `SERVICE_UNAVAILABLE` | A database cannot be reached. Sending the request again later is safe |
+
+### Quotes and paid bookings
+
+- **A quote** is valid for 15 minutes and holds no rooms. The stay starts today or later in the room's time zone, and has at most as many rooms as adults and children together.
+- **Guests per room** are not checked by Booking: `room.created` sends no capacity. The Customer Portal must offer only rooms that fit the guests (not yet agreed with CP).
+- **A paid order** for a quote holds its rooms on every night and waits as `PENDING_APPROVAL`. It never expires by itself.
+- **The same payment again** gives the same booking.
+- **A paid order that cannot be booked** is kept as `REJECTED`, so that the guest can be paid back (not built yet). The reason is `SOLD_OUT`, `WRONG_AMOUNT`, `QUOTE_EXPIRED`, `STAY_OVER` (Booking read the order on or after the check-out date in the room's time zone), `QUOTE_USED` (another payment already booked the quote) or `OFF_SALE`. Whether a quote has expired depends on when CP sent the order, not on when Booking read it.
+
+### Requests from the Customer Portal
+
+Booking reads `pp.requests` and answers on `pp.responses`, in the format of [Request and reply with the Customer Portal](#request-and-reply-with-the-customer-portal). It passes each request on to its provider's shard first.
+
+- **The same change again** (a quote or a booking) gets the very same reply, and its work is not done twice. A new `sentAt` does not matter. The same `messageId` with another `operation` or other `data` is refused with `INVALID_REQUEST`.
+- **The same read again** (the review check) runs again and shows how things are now. Nothing is saved.
+- **While a database is down**, its requests wait and are answered later, so no paid order is lost.
+- **Any other fault** answers `INTERNAL`, and CP can ask again.
+
+**`booking.eligibility.get`: may this customer review the stay?** Part 6c of CP's contract. `data` is `bookingRef` and `customerId`, and the `bookingRef` alone leads to the shard. The reply:
+
+```json
+{
+  "bookingRef": "52-3f9a0b27-c4e1-4d2a-8b6f-0a1b2c3d4e5f",
+  "customerId": "457dc4b2-c157-57ca-8516-15ec868bbb99",
+  "providerId": "7e9b81f4-2b89-4888-acc1-923a5d5261b2",
+  "eligible": false,
+  "eligibleFrom": "2027-04-12",
+  "timeZone": "Asia/Ho_Chi_Minh",
+  "reason": "STAY_NOT_STARTED",
+  "checkedAt": "2027-04-10T03:00:00Z"
+}
+```
+
+- **Allowed** for an approved stay from midnight of its first day, in the room's time zone, with no end. `reason` is `null` then.
+- **Otherwise `reason`** is the first of these that is true: `NOT_OWNER`, `BOOKING_CANCELLED`, `NOT_CONFIRMED` (still waiting), `STAY_NOT_STARTED`.
+- **Errors:** `NOT_FOUND` for an unknown `bookingRef` or a rejected order, and `INVALID_REQUEST` when a field is missing.
+
+**Not connected yet:** `booking.quote.create` and `booking.create` (parts 7a and 7c of CP's contract). Each needs one bean that implements `PartnerRequestHandler`. Its `shardOf` finds the shard: with `ShardRouter` from a `providerId`, or with `ShardedId` from a `bookingRef`. `booking.create` has only a `quoteId`, which is a UUID in the contract, so a way to carry the shard in it still has to be built.
 
 ### Putting a room on sale
 
@@ -1544,12 +1701,51 @@ It has no REST endpoints yet. So far it puts new rooms on sale.
 
 - **Refused:** a price below 0, a currency other than `USD` or a quantity below 1 is answered with `accepted: false` and a reason, and the room is not saved.
 - **The same message twice:** the saved room stays as it is, and the answer is sent again.
-- **Not checked yet:** `packageId` is saved as it comes, because Booking has no discount packages yet.
-- **Not handled yet:** `room.archive-requested` is skipped. The Catalogue keeps asking, so none is lost.
+- **Not checked:** `packageId` is saved as it comes. A package that is cancelled, unknown or another provider's gives no discount.
+
+### Taking a room off sale
+
+The Catalogue sends `room.archive-requested` when a provider archives a room. It takes the same way to the provider's shard. In one transaction, Booking:
+
+1. Closes the room. From then on it gives no quotes, and a paid order for it is rejected as `OFF_SALE`.
+2. Declines every request that is still waiting: `CANCELLED`, with `cancelledBy: SYSTEM` and a `cancelReason`. Its rooms are free again and [CP is told](#telling-the-customer-portal-about-a-booking). Paying the guest back is not built yet.
+3. Saves the answer for `provider.room.closed` ([format](#from-booking-and-payment-providerroomclosed)).
+
+- **Confirmed stays** are kept.
+- **The same message twice:** nothing changes, and the answer is sent again with the first `closedAt`.
+- **A room Booking does not know** is answered too, so that the Catalogue can archive it.
+
+### Telling the Customer Portal about a booking
+
+An approval, a cancellation by the receptionist, or a request declined because its room was archived, is sent to CP as `booking.outcome.record` on `booking.outcome`, keyed by `cpOrderId`. The format is part 7e of CP's contract (`SharedDocumentation`, `Team12_API_Contract_External.md`). Example of `data`:
+
+```json
+{
+  "outcomeId": "17-b407aabe-4919-4c74-b007-2a4429e402ce",
+  "bookingRef": "17-3f9a0b27-c4e1-4d2a-8b6f-0a1b2c3d4e5f",
+  "cpOrderId": "89105267-fc78-5eed-98e4-85e09ed719ae",
+  "version": 2,
+  "bookingStatus": "CONFIRMED",
+  "cancelledBy": null,
+  "rejectionReason": null,
+  "originalPaymentRef": "pi_01HQd90X",
+  "occurredAt": "2027-03-05T06:30:00Z"
+}
+```
+
+`cancelledBy` is `RECEPTIONIST` for all of these, because CP only knows `CUSTOMER` and `RECEPTIONIST`.
+
+1. The change and the message are saved in one transaction, the message in `outcome_message`.
+2. A job sends it, and sends the identical message again until CP confirms it on `cp.responses`: after 5, 1, 3 and 9 seconds, then every minute.
+3. When CP confirms, it stops. When CP answers `INVALID_REQUEST` or `NOT_FOUND`, or has not confirmed after 64 sends (about an hour), it also stops, and the log gets an `ATTENTION` line with `OUTCOME_NOT_CONFIRMED`. The row keeps the reason in `failure`. A confirmation that comes later still counts.
+
+- **`version`** counts per order: 1 when the order arrives, and one more for each outcome (`booking.outcome_version`).
+- **A send that does not reach Kafka** is not counted.
+- **For rejected orders:** call `OutcomeExternalApi.record` in the transaction of the change. That is not connected yet.
 
 ### Which database a provider is in
 
-`Math.floorMod(providerId.hashCode(), 64)`, with `providerId` as a `UUID`: 0-31 is shard 0 and 32-63 is shard 1. Always use `ShardRouter`, and never call `hashCode` on the ID as text, which gives another number.
+`Math.floorMod(providerId.hashCode(), 64)`, with `providerId` as a `UUID`: 0-31 is shard 0 and 32-63 is shard 1. That number, the bucket, is also in front of every `bookingRef` and `outcomeId`, so `ShardedId` finds the shard without the provider's ID. Always use `ShardRouter`, and never call `hashCode` on the ID as text, which gives another number.
 
 ### When a message fails
 

@@ -79,7 +79,7 @@
                 "group": [
                   "@headlessui/**"
                 ],
-                "message": "Only src/headless may import @headlessui/react."
+                "message": "@headlessui/react is not allowed: use the components in src/headless (built on src/headless/primitives)."
               }
             ]
           }
@@ -121,7 +121,7 @@
                 "group": [
                   "@headlessui/**"
                 ],
-                "message": "Only src/headless may import @headlessui/react."
+                "message": "@headlessui/react is not allowed: use the components in src/headless (built on src/headless/primitives)."
               }
             ]
           }
@@ -216,6 +216,15 @@
                   "@/state/**"
                 ],
                 "message": "Headless components do not read global state; pass data through props."
+              },
+              {
+                "group": [
+                  "@headlessui/**",
+                  "@radix-ui/**",
+                  "react-aria",
+                  "react-aria-components"
+                ],
+                "message": "The headless layer builds its own behaviour in src/headless/primitives; third-party headless UI libraries are not allowed."
               }
             ]
           }
@@ -259,7 +268,7 @@
                 "group": [
                   "@headlessui/**"
                 ],
-                "message": "Only src/headless may import @headlessui/react."
+                "message": "@headlessui/react is not allowed: use the components in src/headless (built on src/headless/primitives)."
               },
               {
                 "group": [
@@ -296,7 +305,7 @@
                 "group": [
                   "@headlessui/**"
                 ],
-                "message": "Only src/headless may import @headlessui/react."
+                "message": "@headlessui/react is not allowed: use the components in src/headless (built on src/headless/primitives)."
               }
             ]
           }
@@ -328,7 +337,7 @@
                 "group": [
                   "@headlessui/**"
                 ],
-                "message": "Only src/headless may import @headlessui/react."
+                "message": "@headlessui/react is not allowed: use the components in src/headless (built on src/headless/primitives)."
               }
             ]
           }

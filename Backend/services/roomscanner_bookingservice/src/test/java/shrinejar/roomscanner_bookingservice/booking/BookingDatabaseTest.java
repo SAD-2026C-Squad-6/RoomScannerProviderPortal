@@ -45,8 +45,8 @@ class BookingDatabaseTest extends DatabaseTest {
     }
 
     private static BookingOrder order(QuoteModel quote, String paymentReference) {
-        return new BookingOrder(PROVIDER_ON_SHARD_0, quote.quoteId(), paymentReference,
-            new Money(quote.totalAmount(), "USD"), "guest-1", "Lan Tran", OffsetDateTime.now());
+        return new BookingOrder(PROVIDER_ON_SHARD_0, quote.quoteId(), "order_" + paymentReference,
+            paymentReference, new Money(quote.totalAmount(), "USD"), "guest-1", "Lan Tran", OffsetDateTime.now());
     }
 
     private List<Integer> held(UUID roomId) {
@@ -111,8 +111,8 @@ class BookingDatabaseTest extends DatabaseTest {
     void aQuoteIsBookedOnceButAWrongPaymentDoesNotUseItUp() {
         UUID roomId = saveRoom(SHARD, PROVIDER_ON_SHARD_0, 5, null);
         QuoteModel quote = quote(roomId);
-        BookingOrder wrongAmount = new BookingOrder(PROVIDER_ON_SHARD_0, quote.quoteId(), "pi_low_" + roomId,
-            new Money(1, "USD"), "guest-1", "Lan Tran", OffsetDateTime.now());
+        BookingOrder wrongAmount = new BookingOrder(PROVIDER_ON_SHARD_0, quote.quoteId(), "order_low_" + roomId,
+            "pi_low_" + roomId, new Money(1, "USD"), "guest-1", "Lan Tran", OffsetDateTime.now());
 
         assertThat(bookingInternalApi.create(SHARD, wrongAmount).rejectReason()).isEqualTo(RejectReason.WRONG_AMOUNT);
         assertThat(bookingInternalApi.create(SHARD, order(quote, "pi_a_" + roomId)).status()).isEqualTo(BookingStatus.PENDING_APPROVAL);

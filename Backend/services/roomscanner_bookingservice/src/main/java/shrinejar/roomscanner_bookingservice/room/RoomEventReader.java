@@ -4,6 +4,7 @@ import java.time.ZoneId;
 
 import org.springframework.stereotype.Component;
 
+import shrinejar.roomscanner_bookingservice.room.dto.RoomArchiveRequestedMessage;
 import shrinejar.roomscanner_bookingservice.room.dto.RoomCreatedMessage;
 import shrinejar.roomscanner_bookingservice.shared.kafka.InvalidMessageException;
 import tools.jackson.core.JacksonException;
@@ -30,12 +31,8 @@ class RoomEventReader {
     }
 
     RoomCreatedMessage readRoomCreated(String message) {
-        RoomCreatedMessage event;
-        try {
-            event = jsonMapper.treeToValue(parse(message), RoomCreatedMessage.class);
-        } catch (JacksonException ex) {
-            throw new InvalidMessageException("A field of room.created has the wrong type", ex);
-        }
+        RoomCreatedMessage event = read(message, RoomCreatedMessage.TYPE, RoomCreatedMessage.class);
+
 
         require("roomId", event.roomId());
         require("providerId", event.providerId());
@@ -50,6 +47,22 @@ class RoomEventReader {
             throw new InvalidMessageException("Unknown timeZone " + event.timeZone());
         }
         return event;
+    }
+
+    RoomArchiveRequestedMessage readArchiveRequested(String message) {
+        RoomArchiveRequestedMessage event = read(message, RoomArchiveRequestedMessage.TYPE, RoomArchiveRequestedMessage.class);
+        require("roomId", event.roomId());
+        require("providerId", event.providerId());
+        require("requestId", event.requestId());
+        return event;
+    }
+
+    private <T> T read(String message, String type, Class<T> as) {
+        try {
+            return jsonMapper.treeToValue(parse(message), as);
+        } catch (JacksonException ex) {
+            throw new InvalidMessageException("A field of " + type + " has the wrong type", ex);
+        }
     }
 
     private JsonNode parse(String message) {

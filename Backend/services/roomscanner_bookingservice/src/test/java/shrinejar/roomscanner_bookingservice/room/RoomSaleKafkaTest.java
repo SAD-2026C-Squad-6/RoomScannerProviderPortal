@@ -46,8 +46,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Rooms go on sale, end to end: the Catalogue's room.created on a real Kafka, the room on its provider's shard in a
- * real PostgreSQL, and the answer back on Kafka. Skipped when Docker is not running.
+ * Rooms go on sale and off again, end to end: the Catalogue's events on a real Kafka, the room on its provider's shard
+ * in a real PostgreSQL, and the answers back on Kafka. Skipped when Docker is not running.
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(webEnvironment = WebEnvironment.NONE, properties = {
@@ -56,7 +56,8 @@ import tools.jackson.databind.json.JsonMapper;
     "spring.kafka.properties.security.protocol=PLAINTEXT",
     "app.db.pool.connection-timeout-ms=1000",
     "app.kafka.retry.interval-ms=100",
-    "app.outbox.relay-delay-ms=200"
+    "app.outbox.relay-delay-ms=200",
+    "app.read-model.writer-enabled=false"
 })
 class RoomSaleKafkaTest {
 
@@ -103,7 +104,8 @@ class RoomSaleKafkaTest {
         asAdmin("CREATE DATABASE shard_0");
         asAdmin("CREATE DATABASE shard_1");
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
-            admin.createTopics(List.of(Topics.ROOM_EVENTS, Topics.ROOM_SELLABLE, Topics.SHARD_0, Topics.SHARD_1, Topics.DEAD_LETTER)
+            admin.createTopics(List.of(Topics.ROOM_EVENTS, Topics.ROOM_SELLABLE, Topics.ROOM_CLOSED, Topics.PARTNER_ANSWERS, Topics.SHARD_0, Topics.SHARD_1,
+                Topics.DEAD_LETTER)
                 .stream().map(name -> new NewTopic(name, 3, (short) 1)).toList()).all().get();
         }
     }
@@ -158,10 +160,35 @@ class RoomSaleKafkaTest {
     }
 
     @Test
+    void anArchivedRoomIsClosedOnceAndEveryRequestIsAnswered() {
+        UUID requestId = UUID.randomUUID();
+        String archiveRequested = """
+            {"type": "room.archive-requested", "eventId": "%s", "roomId": "%s", "providerId": "%s", "requestId": "%s", "occurredAt": "%s"}
+            """.formatted(UUID.randomUUID(), roomId, PROVIDER_ON_SHARD_1, requestId, OffsetDateTime.now());
+
+        send(roomCreated(PROVIDER_ON_SHARD_1, "Australia/Sydney", 12000, "USD", 3, null));
+        send(archiveRequested);
+        waitUntil(() -> messages(Topics.ROOM_CLOSED).size() == 1);
+        send(archiveRequested);
+        waitUntil(() -> messages(Topics.ROOM_CLOSED).size() == 2);
+
+        assertThat(savedRooms(1)).extracting(SavedRoom::status).containsExactly("CLOSED");
+        List<JsonNode> closed = messages(Topics.ROOM_CLOSED).stream().map(message -> jsonMapper.readTree(message.value())).toList();
+        assertThat(closed).allSatisfy(answer -> {
+            assertThat(answer.get("roomId").asString()).isEqualTo(roomId.toString());
+            assertThat(answer.get("requestId").asString()).isEqualTo(requestId.toString());
+            assertThat(answer.get("closedAt")).isEqualTo(closed.getFirst().get("closedAt"));
+        });
+        // The Catalogue reads it like this
+        assertThat(OffsetDateTime.parse(closed.getFirst().get("closedAt").asString()).toInstant())
+            .isBetween(Instant.now().minusSeconds(60), Instant.now());
+    }
+
+    @Test
     void aBrokenMessageIsSetAsideAtOnceAndTheNextOneIsStillHandled() {
         String broken = roomCreated(PROVIDER_ON_SHARD_0, "Mars/Olympus", 5000, "USD", 2, null);
         send(broken);
-        send("{\"type\": \"room.archive-requested\", \"roomId\": \"" + roomId + "\"}");   // not handled yet: skipped
+        send("{\"type\": \"room.painted\", \"roomId\": \"" + roomId + "\"}");   // not for us: skipped
         send(roomCreated(PROVIDER_ON_SHARD_0, "Asia/Ho_Chi_Minh", 5000, "USD", 2, null));
 
         waitForAnswers(1);
